@@ -73,6 +73,18 @@ public sealed class TestDriveManager : MonoBehaviour
         input.Enable();
         fader = gameObject.AddComponent<TestDriveFader>();
         hint = TestDriveHint.Create(transform);
+        gameObject.AddComponent<TestDriveSpeedFx>();
+    }
+
+    /// <summary>The car the visitor sits in at the wheel, the camera they see through and whether it is the headset;
+    /// false (and nulls) whenever they are not seated (outside, in the showroom, or in a transition).</summary>
+    public bool TryGetDrive(out TestDriveVehicle vehicle, out Camera view, out bool xr)
+    {
+        bool seated = state == State.Seated && current != null && current.vehicle != null;
+        vehicle = seated ? current.vehicle : null;
+        view = seated ? player.ViewCamera : null;
+        xr = seated && player.IsXr;
+        return seated && view != null;
     }
 
     private void OnDestroy()

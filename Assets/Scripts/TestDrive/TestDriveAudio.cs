@@ -18,6 +18,7 @@ public sealed class TestDriveAudio : MonoBehaviour
     private volatile bool turbo;
     private volatile int startCue, stopCue, doorOpenCue, doorCloseCue, shiftCue, clickCue;
     private volatile float master = 1f;
+    private volatile float windScale = 1f;
 
     private int startSeen, stopSeen, doorOpenSeen, doorCloseSeen, shiftSeen, clickSeen;
     private double sampleRate = 48000.0;
@@ -114,6 +115,8 @@ public sealed class TestDriveAudio : MonoBehaviour
     }
 
     public void SetMaster(float value) => master = Mathf.Clamp01(value);
+    /// <summary>Gain of the built-in wind layer: 0 while <see cref="TestDriveSpeedFx"/> plays its own wind, else 1.</summary>
+    public void SetWindScale(float value) => windScale = Mathf.Clamp01(value);
     public void PlayStart(bool isElectric) => startCue++;
     public void PlayStop(bool isElectric) => stopCue++;
     public void PlayDoorOpen() => doorOpenCue++;
@@ -155,7 +158,7 @@ public sealed class TestDriveAudio : MonoBehaviour
         bool isElectric = electric, isRunning = running, hornOn = horn;
         int cyl = Mathf.Clamp(cylinders, 2, 8);
         bool hasTurbo = turbo;
-        float idle = Mathf.Max(400f, idleRpm), redline = redlineRpm, gain = master;
+        float idle = Mathf.Max(400f, idleRpm), redline = redlineRpm, gain = master, windGain = windScale;
         // Exhaust voicing per engine: a four's buzzier, higher rasp; a six's deeper body and smoother howl.
         float rpmNow = Mathf.Max(rpmSmooth, 1f), rpmFraction = Mathf.Clamp01(rpmNow / Mathf.Max(1f, redline));
         bool four = cyl <= 4;
@@ -293,7 +296,7 @@ public sealed class TestDriveAudio : MonoBehaviour
             float roadLevel = Mathf.Clamp01(speedSmooth / 30f);
             sample += OnePole(ref lowRoad, Noise(), 180f + 260f * roadLevel, rate) * 0.09f * roadLevel;
             float windLevel = Mathf.Clamp01(speedSmooth / 45f);
-            sample += OnePole(ref lowWind, Noise(), 500f + 900f * windLevel, rate) * 0.07f * windLevel * windLevel;
+            sample += OnePole(ref lowWind, Noise(), 500f + 900f * windLevel, rate) * 0.07f * windLevel * windLevel * windGain;
             float squeal = Mathf.Clamp01((slipSmooth - 0.32f) * 2.2f) * Mathf.Clamp01(speedSmooth / 3f);
             if (squeal > 0.001f)
             {

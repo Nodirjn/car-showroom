@@ -20,6 +20,8 @@ public sealed class TestDriveDayNight : MonoBehaviour
     private readonly List<Light> lamps = new List<Light>();
     private readonly List<float> lampIntensity = new List<float>();
     private readonly List<float> lampRange = new List<float>();
+    // Enabled state at capture: the Quest light budget (AurelleQuestBudget) switches the lanterns off at load.
+    private readonly List<bool> lampEnabled = new List<bool>();
 
     // Original lighting.
     private Quaternion sunRotation;
@@ -102,6 +104,7 @@ public sealed class TestDriveDayNight : MonoBehaviour
                 lamps.Add(l);
                 lampIntensity.Add(l.intensity);
                 lampRange.Add(l.range);
+                lampEnabled.Add(l.enabled);
             }
         }
         captured = true;
@@ -125,7 +128,7 @@ public sealed class TestDriveDayNight : MonoBehaviour
             if (lamps[i] == null) continue;
             lamps[i].intensity = lampIntensity[i];
             lamps[i].range = lampRange[i];
-            lamps[i].enabled = true;
+            lamps[i].enabled = lampEnabled[i];
         }
     }
 
