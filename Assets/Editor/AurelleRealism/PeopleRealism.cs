@@ -16,8 +16,9 @@ using UnityEngine.SceneManagement;
 /// so the model's own materials imported untextured (the pale pedestrians and riders) and the presenter wore flat colour
 /// materials (dark skin, glowing white eyeballs). This tool derives URP textures from those embedded maps, builds
 /// Specular-workflow URP Lit materials per part (skin, eyes, eyelashes, hair, top, bottoms, shoes), remaps the model's
-/// materials to them, dresses Remy Presenter, and dresses every pedestrian and cyclist rider in its own crowd look through
-/// <see cref="ExteriorEnvironmentBuilder.ApplyCrowdLooks"/> (the builder applies the same looks when it regenerates).
+/// materials to them, dresses Remy Presenter (when a scene still has him), and dresses every pedestrian and cyclist
+/// rider in its own crowd look through <see cref="ExteriorEnvironmentBuilder.ApplyCrowdLooks"/> (the builder applies the
+/// same looks when it regenerates).
 /// </para>
 /// <para>
 /// Idempotent: textures are derived only when missing, materials and import settings are rewritten in place with the
@@ -587,11 +588,12 @@ public static class AurelleRealismPeople
 
     private static int DressPresenters(Dictionary<string, Material> remy)
     {
-        int changed = 0;
+        int changed = 0, found = 0;
         foreach (GameObject root in LoadedSceneRoots())
             foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
             {
                 if (t.name != PresenterName) continue;
+                found++;
                 foreach (SkinnedMeshRenderer part in t.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     if (!remy.TryGetValue(part.name, out Material material) || material == null) continue;
@@ -605,6 +607,7 @@ public static class AurelleRealismPeople
                     changed++;
                 }
             }
+        if (found == 0) Debug.Log("AurelleRealismPeople: no " + PresenterName + " in the open scenes, presenter skipped; the crowd still uses the Remy materials.");
         return changed;
     }
 

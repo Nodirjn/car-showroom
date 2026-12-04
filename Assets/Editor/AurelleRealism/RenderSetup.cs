@@ -445,6 +445,19 @@ public static class AurelleRenderSetup
             AddDownlight(grid, "Downlight - Presenter Post", new Vector3(post.x, lightY, post.z), DownlightIntensity, CarDownlightOuter, CarDownlightInner, lens, hall);
             wanted.Add("Downlight - Presenter Post"); added++;
         }
+        else
+        {
+            // Without Remy the post's downlight stays where it is (it is part of the bake); none is added.
+            Transform postLight = grid.Find("Downlight - Presenter Post");
+            if (postLight != null)
+            {
+                Vector3 p = postLight.position;
+                AddDownlight(grid, postLight.name, new Vector3(p.x, lightY, p.z), DownlightIntensity, CarDownlightOuter, CarDownlightInner, lens, hall);
+                wanted.Add(postLight.name); added++;
+                Note("presenter post: no Remy Presenter in the scene, its downlight kept at " + F(p.x) + " " + F(p.z));
+            }
+            else Note("presenter post: no Remy Presenter in the scene, no downlight added");
+        }
         var rows = new List<float>();
         if (cars.Count > 0) rows.Add(cars.Average(c => c.Value.center.z));
         for (float z = baseRow + RowSpacing; z < hall.maxZ - 2.5f; z += RowSpacing) rows.Add(z);
@@ -750,6 +763,7 @@ public static class AurelleRenderSetup
         }
         Transform presenter = FindPath(scene, EnvironmentRootName + "/Showroom Presenter");
         if (presenter != null) foreach (Transform t in presenter.GetComponentsInChildren<Transform>(true)) counts.cleared += ClearGiFlags(t.gameObject);
+        if (presenter == null || presenter.Find("Remy Presenter") == null) Note("presenter: no Remy Presenter in the scene, nothing to keep dynamic");
 
         // 2) Static showroom: architecture, floor, podium and interior furniture, by rule.
         var staticRoots = new List<Transform>();
