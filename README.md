@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="Docs/images/banner.jpg" alt="Aurelle — VR car showroom and city test drive" width="100%" />
+<img src="Docs/images/banner.jpg" alt="Aurelle: VR car showroom and city test drive" width="100%" />
 
-# Aurelle — VR Car Showroom & City Test Drive
+# Aurelle: VR Car Showroom & City Test Drive
 
 **Walk into a premium car dealership in virtual reality, take a concept car apart down to its last bolt, then drive any car on the floor through a living city.**
 
@@ -11,10 +11,10 @@
 ![OpenXR](https://img.shields.io/badge/OpenXR-1.17-7b2ff7)
 ![XR Interaction Toolkit](https://img.shields.io/badge/XRI-3.5-6b4fbb)
 ![C#](https://img.shields.io/badge/C%23-53k%20lines-239120?logo=csharp&logoColor=white)
-![Platform](https://img.shields.io/badge/Meta%20Quest%203%20·%20macOS%20·%20Windows-1c1e21?logo=meta)
+![Platform](https://img.shields.io/badge/Meta%20Quest%203%2C%20macOS%2C%20Windows-1c1e21?logo=meta)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-AR/VR course project · Central Asian University, Tashkent
+AR/VR course project, Central Asian University, Tashkent
 
 </div>
 
@@ -22,9 +22,9 @@ AR/VR course project · Central Asian University, Tashkent
 
 ## Overview
 
-**Aurelle** is a fictional car brand, and this project is its virtual flagship store. A visitor wearing a **Meta Quest 3**, or walking in first person on a desktop, arrives at a glazed showroom, is welcomed by an animated presenter, and can:
+**Aurelle** is a fictional car brand, and this project is its virtual flagship store. A visitor wearing a **Meta Quest 3**, or walking in first person on a desktop, arrives at a glazed showroom and can:
 
-1. **Explore** the hero concept car as an interactive engineering model: switch to X-ray, explode it, and take any of its **1,302 parts** out one level at a time, with descriptions in English and Uzbek.
+1. **Explore** the hero concept car as an interactive engineering model from a glass panel that floats beside it: switch to X-ray, explode it into a showcase of every level, cut it with a section plane, watch it assemble stage by stage, and take any of its **1,302 parts** out one level at a time, with technical callouts, estimated masses and descriptions in English and Uzbek.
 2. **Test-drive** any car in the collection: walk to it, open the door, sit in a head-tracked cabin and drive through a city with a day/night cycle, traffic, pedestrians, enterable shops, a beach and birds.
 
 Everything runs from a single scene. The desktop walkthrough is the default, and the XR rig takes over automatically when a headset is active.
@@ -34,16 +34,15 @@ Everything runs from a single scene. The desktop walkthrough is the default, and
   <img src="Docs/images/concept-2.jpg" width="32%" alt="Hero concept car, silver" />
   <img src="Docs/images/concept-3.jpg" width="32%" alt="Hero concept car, blue" />
 </p>
-<p align="center"><sub>Studio renders made in the project (<code>InteriorPosterRenderer</code>). Hero car: “CarConcept” by Eric Chadwick, Darmstadt Graphics Group GmbH (Khronos glTF Sample Assets), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, rendered and modified.</sub></p>
+<p align="center"><sub>Studio renders made in the project (<code>InteriorPosterRenderer</code>). Hero car: "CarConcept" by Eric Chadwick, Darmstadt Graphics Group GmbH (Khronos glTF Sample Assets), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, rendered and modified.</sub></p>
 
 ## Highlights
 
 | | Feature | What it does |
 | --- | --- | --- |
 | 🏛️ | **Showroom** | Glazed dealership with baked lighting, a studio softbox and planar reflection over the hero car, automatic glass doors and a premium collection (BMW M3 E30, BMW M4 Competition, Tesla Model 3) |
-| 🔧 | **Car Explorer** | A structure tree of **13 systems → 54 assemblies → 1,302 parts**. Normal, X-ray and exploded views. Assemblies fly out toward the visitor along collision-free paths and open level by level |
-| 🧑‍💼 | **Presenter** | Remy, a procedurally animated guide (no animation controller), welcomes the visitor, keeps out of their sight lines and points at the selected part |
-| 🚗 | **Test drive** | Every display car is drivable: door, seat, steering wheel and gauges come from the model's own geometry. Automatic gearbox (P/R/N/D), ABS, traction control and synthesised engine sound per car |
+| 🔧 | **Car Explorer** | A structure tree of **13 systems, 54 assemblies and 1,302 parts**. Normal, X-ray and an exploded showcase of every level. Assemblies fly out toward the visitor along collision-free paths and open level by level. One semi-transparent glass panel beside the car, the same on desktop and in VR, and an Engineer tab with technical callouts, an assembly sequence, a section view and estimated masses |
+| 🚗 | **Test drive** | Every display car is drivable, chosen at a glass Test Drive window floating beside it: door, seat, steering wheel and gauges come from the model's own geometry. Automatic gearbox (P/R/N/D), ABS, traction control and synthesised engine sound per car |
 | 🌆 | **Living city** | 24-minute day/night cycle, street lighting, 24 vehicle types in two-way traffic, pedestrians, cyclists, enterable shops, parks, a beach and sea, pigeons and gulls |
 | 🥽 | **Quest-ready** | One-click Android build, a separate Low quality tier with a draw-call budget for Quest, reduced crowds and lights on the headset |
 
@@ -51,9 +50,11 @@ Everything runs from a single scene. The desktop walkthrough is the default, and
 
 | View | What happens |
 | --- | --- |
-| **Normal** | The assembled car. Click a part and its whole assembly lifts out of the car and comes toward you; click again to open the next level, down to a single part |
+| **Normal** | The assembled car. Click a part and its whole assembly lifts out of the car and comes toward you; click again to open the next level, down to a single part. Turn it, isolate it, or in VR pull a part out by hand and leave it in the air |
 | **X-ray** | The body fades into light-blue glass with bright edges; the V6, suspension, seats and internals stay solid in their own materials |
-| **Exploded** | Every assembly comes out over 1.5 s in three tiers, like a workshop manual |
+| **Exploded** | The whole car comes apart at once, every level, into a frozen showcase that keeps its silhouette: the base on the podium, the cabin lifted, the body hovering and the top shell floating above. The Expand slider sets how far |
+
+The explorer's **glass panel** floats in the room beside the car on your side, never between you and the car and never following your head; it moves round the car only when you do, and folds to a pill when you stand close. Its **Engineer** tab labels the parts in the room with leader lines, their material and estimated mass, builds the car from the exploded showcase in engineering order (frame, suspension, wheels, powertrain, interior, body, glass, trim), cuts it with a section plane with a measuring grid and ruler, and shows the estimated mass of anything selected, computed from the meshes and materials like a CAD weight estimate.
 
 The car's internals (double-wishbone and multi-link suspension, steering, brake hydraulics, transaxle, hybrid module, fuel, cooling and electrics: **1,025 parts, ~283k triangles**) are **generated by an editor tool** in a clean CAD style, measured against the car and checked for interference. Each part carries an English and Uzbek name, a description, its system and its material.
 
@@ -67,28 +68,28 @@ flowchart LR
   end
   DW & XR --> SHOW
   subgraph SHOW["Showroom"]
-    CE[CarExplorerController<br/>structure tree · views · layout] --- HUD[CarExplorerHud<br/>desktop HUD / XR plate]
-    CE --- REMY[ShowroomPresenterAgent<br/>procedural walk, look, point]
+    CE[CarExplorerController<br/>structure tree, views, layout,<br/>assembly, section, mass] --- HUD[CarExplorerHud<br/>glass panel beside the car,<br/>callouts]
     CE --- LOW[Low proxies + Quest budget]
   end
   SHOW -->|G / Start test drive| TD
   subgraph TD["Test drive (built at runtime)"]
-    CAR[Drivable car from any model] --- CITY[City generator<br/>traffic · people · shops · birds]
+    CAR[Drivable car from any model] --- CITY[City generator<br/>traffic, people, shops, birds]
     CITY --- DAY[Day/night cycle]
   end
   subgraph Editor["Editor tools (Aurelle menu)"]
-    REAL[Realism tools<br/>materials · lighting · bake] 
+    REAL[Realism tools<br/>materials, lighting, bake]
     INT[Car Internals builder]
     BUILD[Quest APK build + checks]
+    CHK[Car Explorer checks]
   end
   Editor -. generate assets .-> SHOW
 ```
 
 - **One scene, two modes.** `ExteriorSpawnPlacement` decides desktop or XR before any other script runs, and falls back to desktop if no headset display starts.
-- **Generated content.** The exterior district, the car internals, the bicycles and the realistic materials are built by idempotent editor tools (`Aurelle > …`), so the look can be rebuilt in a fixed order from scripts.
+- **Generated content.** The exterior district, the car internals, the bicycles and the realistic materials are built by idempotent editor tools (the **Aurelle** menu), so the look can be rebuilt in a fixed order from scripts.
 - **Two quality tiers.** PC runs *Ultra* (HDR, Forward+, SSAO, post-processing, planar reflection); Quest runs *Low* with a draw-call budget, LOD culling and the explorer's low-poly proxies.
 
-Details: [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md) · full technical reference: [Docs/REFERENCE.md](Docs/REFERENCE.md).
+Details: [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md); full technical reference: [Docs/REFERENCE.md](Docs/REFERENCE.md).
 
 ## Tech stack
 
@@ -111,12 +112,12 @@ git clone https://github.com/Nodirjn/car-showroom.git
 1. Open the folder in **Unity Hub** with Unity **6000.3.12f1**. For Quest, add **Android Build Support** with OpenJDK and the Android SDK and NDK.
 2. Open `Assets/Scenes/SampleScene.unity` and press **Play**.
 3. On the desktop, walk with **WASD**, look with the mouse, and press **G** while looking at a car to start a test drive.
-4. For the headset, run **Aurelle → Build → Quest APK**, then `adb install -r Builds/Aurelle-Quest.apk` with the Quest in developer mode. The app appears under *Unknown Sources*.
+4. For the headset, run **Aurelle > Build > Quest APK**, then `adb install -r Builds/Aurelle-Quest.apk` with the Quest in developer mode. The app appears under *Unknown Sources*.
 
 ## Controls
 
-**Showroom (desktop):** WASD walk · mouse look · **Tab** free the cursor · **click** a part to take it out or open a level · **F** inspect · **T** X-ray · **O** explode · **R** one step back · **P** structure tree · **Q / U** English / Uzbek · **H** help.
-**Showroom (Quest):** trigger selects along the controller ray · grip grabs a part · **A** next view · **B** one step back · thumbsticks move and turn.
+**Showroom (desktop):** WASD walk, mouse look, **Tab** free the cursor to use the panel, **click** a part to take it out or open a level, **F** inspect, **T** X-ray, **O** explode, **- / =** expand less / more, **X** isolate, **B** place in front of me, **, / .** rotate the part that is out, **R** one step back, **Home** complete car, **1 to 4** panel tabs (Adjust, Explore, Engineer, Options), **P** structure tree, **C** fold the panel, **I** hide it, **Q / U** English / Uzbek, **H** help.
+**Showroom (Quest):** trigger selects along the controller ray and presses the panel, grip grabs a part (let it go and it stays there; let it go at its blue outline and it goes back), **A** next view, **B** one step back, the white bar under the panel moves it, thumbsticks move and turn. With hand tracking: a short pinch selects, pinch and pull takes a part, a fingertip presses the panel.
 
 **Test drive:**
 
@@ -127,7 +128,7 @@ git clone https://github.com/Nodirjn/car-showroom.git
 | Handbrake | Right grip | Space |
 | Door / get in / get out | A / A / B | E |
 | Horn / headlights | Y / X | H / L |
-| Chase camera | — | V |
+| Chase camera | - | V |
 | Back to the showroom | Hold Menu 1.2 s | Hold Backspace |
 
 Every key and button is listed in the [technical reference](Docs/REFERENCE.md#controls) and in [Docs/TEST_DRIVE.md](Docs/TEST_DRIVE.md).
@@ -136,10 +137,10 @@ Every key and button is listed in the [technical reference](Docs/REFERENCE.md#co
 
 ```text
 Assets/Scenes/        SampleScene.unity: the only scene in the build
-Assets/Scripts/       Car Explorer, HUD, presenter, desktop walkthrough, exterior agents, rendering
+Assets/Scripts/       Car Explorer and its glass panel, desktop walkthrough, exterior agents, rendering, presenter component (not in the scene)
 Assets/Scripts/TestDrive/  City test drive, built at runtime
-Assets/Editor/        Realism tools, Car Internals builder, Quest build and checks
-Assets/Models/        Hero car, V6, showroom collection, presenter, generated meshes
+Assets/Editor/        Realism tools, Car Internals builder, Quest build, Car Explorer checks
+Assets/Models/        Hero car, V6, showroom collection, Remy (the crowd's model), generated meshes
 Docs/                 Architecture, technical reference, test drive, credits, images
 ```
 
@@ -159,9 +160,9 @@ The APK builds and its manifest was checked, but it **has not yet been run on a 
 ## Documentation
 
 - [Docs/REFERENCE.md](Docs/REFERENCE.md): getting started in depth, building for Quest, what the scene contains, visual quality, editor tools, all controls, packages, known limitations
-- [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md): scripts, startup order, the Car Explorer and its contracts, the presenter, editor tools, rendering, measured frame cost
+- [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md): scripts, startup order, the Car Explorer, its panel and Engineer tab and their contracts, the presenter, editor tools, rendering, measured frame cost
 - [Docs/TEST_DRIVE.md](Docs/TEST_DRIVE.md): the city test drive, its scripts, controls and tuning
-- [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## License
 

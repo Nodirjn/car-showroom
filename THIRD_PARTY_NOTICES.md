@@ -20,7 +20,7 @@ The MIT License in [LICENSE](LICENSE) covers this project's own code and content
 | Inter font | `Assets/VRTemplateAssets/Fonts/Inter/` | SIL OFL 1.1 | Licence text missing from the folder |
 | Liberation Sans font | `Assets/TextMesh Pro/Fonts/` | SIL OFL 1.1 | Licence text included |
 | VR template content | `Assets/VRTemplateAssets/`, `Assets/Scenes/BasicScene.unity` | Unity template terms | See below |
-| XR Interaction Toolkit 3.5.1 samples | `Assets/Samples/XR Interaction Toolkit/3.5.1/` | Unity Companion License | — |
+| XR Interaction Toolkit 3.5.1 samples | `Assets/Samples/XR Interaction Toolkit/3.5.1/` | Unity Companion License | - |
 | XR Hands 1.8.1 sample | `Assets/Samples/XR Hands/1.8.1/` | Unity Package Distribution License | **Open issue** |
 | Planar reflective deck shader (modified copy of URP 17.3's Lit shader) | `Assets/Scripts/Rendering/AurellePlanarReflectiveLit.shader`, `AurellePlanarReflection.hlsl` | Unity Companion License | See below |
 | Unity packages | `Packages/manifest.json` (downloaded, not stored in the repository) | Per package | See below |
@@ -92,15 +92,15 @@ The MIT License in [LICENSE](LICENSE) covers this project's own code and content
 - The realism car tool (`CarsRealism`) overrides their materials in the scene and in the traffic prefabs with new paint, glass, tyre, trim and interior materials, and gives some traffic cars other paint colours.
 - The materials use resized, compressed copies of the models' own textures (at most 1024 px) in `Assets/Materials/Realism/Cars/Textures/E30`, `M4` and `Tesla`. These copies are modified parts of the CC BY 4.0 models and need the same attribution. The GLB files themselves are unchanged.
 
-### Remy (Mixamo) — open issue
+### Remy (Mixamo): open issue
 
 - **File:** `Assets/Models/Presenter/Remy.fbx`, a Mixamo export of the character Remy ("Mixamo, Inc." and "mixamo.com" in its metadata) with embedded textures.
-- **Used by:** `Remy Presenter` in SampleScene; the exterior builder also instantiates it for the eight pedestrians and the two cyclists' riders.
+- **Used by:** the exterior builder, which instantiates it for the eight pedestrians and the two cyclists' riders; the city test drive copies those people at run time for its own drivers and walkers. The showroom presenter `Remy Presenter`, which used it too, has been removed from SampleScene; its script (`ShowroomPresenterAgent`) stays for a scene that adds him.
 - **Licence:** Adobe's Mixamo terms let you use Mixamo characters and animations in your projects, but, according to Adobe's published guidance, not distribute the raw character or animation files.
 - **Derived files:** `Assets/Models/Presenter/Textures/` holds 19 textures that the realism people tool (`AurelleRealismPeople`) derives from the maps embedded in `Remy.fbx`. They are converted, partly downsampled and remapped; the crowd's neutral garment and hair textures are made from them too. `Remy.fbx.meta` also remaps the model's materials to `Assets/Materials/Realism/People`.
 - **Open issue:** committing the raw FBX to a public repository distributes it, and the derived textures share the issue. Remove the FBX from the public repository (including its history) and have contributors download it from Mixamo, keep the repository private, or replace it with a character whose licence allows redistribution. If `Remy.fbx` is removed, remove `Assets/Models/Presenter/Textures/` as well. The tool derives missing textures again from `Assets/Models/Presenter/Remy.fbx`.
 
-### V6 engine — open issue
+### V6 engine: open issue
 
 - **File:** `Assets/Models/V6_Engine_Prototype.glb`, used as `V6_Engine_Prototype(Clone)` under `CarConcept` in SampleScene (drawn by the Car Explorer in its X-ray and exploded views and when the engine or the front section is taken out).
 - **Provenance:** unknown. The file records only its exporter ("Open CASCADE Technology 7.8") and has no author, copyright or licence information; its node names (for example "Horse 1^Engine assembly") look like a CAD assembly export.
@@ -162,11 +162,12 @@ The first twelve assets come from Poly Haven and the last six from ambientCG. Th
 
 The editor tools generate the following from this project's own code. Except where noted, it contains no third-party data and is project content under the MIT License:
 
-- **Car internals:** the 522 meshes in `Assets/Models/CarInternals/` outside `V6/`, built procedurally by `Assets/Editor/CarInternals`; the 30 `CI_*` materials in `Assets/Materials/CarInternals`; and the 28 surface maps in `Assets/Materials/Realism/CarInternals`, synthesised in C# (`CarTextureSynth.cs`). The tool measures the CarConcept's geometry to fit the parts but copies none of it. The merged V6 copies in `V6/` are the exception ([V6 engine](#v6-engine--open-issue)).
+- **Car internals:** the 522 meshes in `Assets/Models/CarInternals/` outside `V6/`, built procedurally by `Assets/Editor/CarInternals`; the 30 `CI_*` materials in `Assets/Materials/CarInternals`; and the 28 surface maps in `Assets/Materials/Realism/CarInternals`, synthesised in C# (`CarTextureSynth.cs`). The tool measures the CarConcept's geometry to fit the parts but copies none of it. The merged V6 copies in `V6/` are the exception ([V6 engine](#v6-engine-open-issue)).
 - **Hero car textures:** the 19 textures in `Assets/Materials/Realism/Cars/Textures/Concept`, generated by `CarsRealismTextures.cs` and `CarsRealismMeshes.cs` with fixed seeds and no third-party pixels. Their lettering is rasterised from Unity's built-in font (`LegacyRuntime.ttf`, part of the Editor) when the tool runs; no font file is added to the repository. AURELLE is this project's fictional brand.
 - **Bicycles:** the 11 meshes in `Assets/Models/Bicycle` and the 14 materials in `Assets/Materials/Realism/Bicycle`, built by `ExteriorBicycleBuilder`, with no text or logos.
 - **Hero studio:** the softbox and contact-shadow materials and `AurelleHeroContactShadow.png` in `Assets/Materials/Realism/Rendering` (the texture is a blurred footprint rasterised from the CarConcept's meshes, see [CarConcept](#carconcept)), and `Assets/Settings/Rendering/AurelleMirrorRenderer.asset`.
 - **Interior:** the generated glazing film texture `Assets/Materials/Realism/Interior/Textures/Interior_Glass_Manifestation.png`, besides the interior materials and meshes described above.
+- **Car Explorer panel (at run time, not saved):** the panel's sprite atlas and line icons (`CarExplorerHudAtlas`, `CarExplorerHudIcons`, signed distance fields drawn from the project's own shapes) and the section plane's grid texture are generated by code when needed; no image file is added. The panel's text uses the TextMesh Pro default font (Liberation Sans, below).
 
 ## Fonts
 
@@ -177,7 +178,7 @@ The editor tools generate the following from this project's own code. Except whe
 
 - **VR template** (`com.unity.template.vr` 10.0.0, per `templatePackageId` in `ProjectSettings/ProjectSettings.asset`): `Assets/VRTemplateAssets`, `Assets/Scenes/BasicScene.unity` and the XR rig prefabs used by SampleScene. The Unity templates available locally for this Editor version carry the [Unity Companion License](https://unity.com/legal/licenses/unity-companion-license) for Unity-dependent projects; the VR template's own licence file is not part of this repository, so confirm its terms before redistributing this content outside a Unity project.
 - **XR Interaction Toolkit 3.5.1 samples** (`Starter Assets`, `Hands Interaction Demo`): [Unity Companion License](https://unity.com/legal/licenses/unity-companion-license) for Unity-dependent projects. The package's `Third Party Notices.md` lists Apache-2.0 gesture code from Google's ARCore Unity examples.
-- **XR Hands 1.8.1 `HandVisualizer` sample** — open issue: the XR Hands package is licensed under the [Unity Package Distribution License](https://unity3d.com/legal/licenses/Unity_Package_Distribution_License), which covers distributing the package as part of your built project; this repository publishes the sample's scripts, prefabs, models and scene in source form. The XR rig's hand visuals (`Hands Interaction Demo` prefabs) use its hand models, so removing the sample means replacing those references; otherwise keep the repository private or confirm the terms with Unity.
+- **XR Hands 1.8.1 `HandVisualizer` sample** (open issue): the XR Hands package is licensed under the [Unity Package Distribution License](https://unity3d.com/legal/licenses/Unity_Package_Distribution_License), which covers distributing the package as part of your built project; this repository publishes the sample's scripts, prefabs, models and scene in source form. The XR rig's hand visuals (`Hands Interaction Demo` prefabs) use its hand models, so removing the sample means replacing those references; otherwise keep the repository private or confirm the terms with Unity.
 
 ## Shader code derived from Universal RP
 
