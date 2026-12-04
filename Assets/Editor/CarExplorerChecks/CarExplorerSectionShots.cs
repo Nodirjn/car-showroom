@@ -22,7 +22,8 @@ using Object = UnityEngine.Object;
 /// The run opens SampleScene, enters Play Mode on the desktop (an XR start falls back to the desktop first), waits for
 /// the explorer, stands the visitor 2.6 m off the car's front-left (the cut opens toward their eye: the front, the
 /// left side or the top comes off), hides the HUD's panels and renders the car with a temporary camera (the view
-/// camera's settings, post-processing on, 1920 x 1080, without the UI layer) from the front-left (5 m away at 1.7 m)
+/// camera's settings, post-processing on, 1920 x 1080 filtered down from 3840 x 2160 with 4x MSAA, without the UI
+/// layer) from the front-left (5 m away at 1.7 m)
 /// and the left side (4.5 m away at 1.5 m), further back along the same line where the car's box would not fit, and a
 /// close view of the V6 from above its front-left: the car at rest; the section across the length at 0.35, 0.5 and 0.7,
 /// across the width at 0.5, across the height at 0.55; across the width in the X-ray view; and with the front-left
@@ -63,6 +64,10 @@ public static class CarExplorerSectionShots
     private const float LeaveTimeout = 60f;
     private const int ShotWidth = 1920;
     private const int ShotHeight = 1080;
+    // Every shot is rendered at twice its size with 4x MSAA (URP takes the MSAA count from the target), then resolved
+    // and box-filtered 2:1 to ShotWidth x ShotHeight, so thin parts stay continuous.
+    private const int Supersample = 2;
+    private const int ShotMsaa = 4;
     private const int UiLayer = 5;
     private const string GlassMaterialName = "Car Explorer X-Ray (glass)";
     // The cut's glass opacities (CarExplorerSection: the shell and a sheet across the car, any other cut part, a
@@ -318,7 +323,8 @@ public static class CarExplorerSectionShots
         private Transform carRoot;
         private DesktopWalkthroughController walk;
         private Camera shotCamera;
-        private RenderTexture target;
+        // target: twice the shot's size with MSAA, rendered into; small: the shot's size, resolved into and read.
+        private RenderTexture target, small;
         private Behaviour hud;
         private bool hudHidden;
         private readonly List<Canvas> hiddenCanvases = new List<Canvas>();
@@ -391,13 +397,12 @@ public static class CarExplorerSectionShots
                 (stack.Pop() as IDisposable)?.Dispose();
             if (m != null) m.Changed -= CountChange;
             ShowHud();
-            if (target != null)
-            {
-                if (RenderTexture.active == target) RenderTexture.active = null;
-                target.Release();
-                Discard(target);
-            }
+            if (shotCamera != null) shotCamera.targetTexture = null;
+            ReleaseTarget(target);
+            ReleaseTarget(small);
+            target = small = null;
             if (shotCamera != null) Discard(shotCamera.gameObject);
+            AurelleAmbientMotion.Paused = false;
             // A run cut short in the Low measurement.
             ReleaseFineDetail();
             if (batchesRecorder.Valid) batchesRecorder.Dispose();
@@ -419,6 +424,14 @@ public static class CarExplorerSectionShots
             else Object.DestroyImmediate(item);
         }
 
+        private static void ReleaseTarget(RenderTexture texture)
+        {
+            if (texture == null) return;
+            if (RenderTexture.active == texture) RenderTexture.active = null;
+            texture.Release();
+            Discard(texture);
+        }
+
         private void CountChange() => changes++;
 
         private void Check(bool ok, string text)
@@ -431,6 +444,8 @@ public static class CarExplorerSectionShots
 
         private IEnumerator Run()
         {
+            // The rims' sweep and the posters' drift stand still at their authored state: the shots are repeatable.
+            AurelleAmbientMotion.Paused = true;
             double end = Now + 90.0;
             while (Now < end && (CarExplorerModels.Current == null || CarExplorerModels.Current.Root == null))
                 yield return null;
@@ -1564,12 +1579,20 @@ public static class CarExplorerSectionShots
             to.volumeTrigger = shotCamera.transform;
             to.dithering = from.dithering;
             to.stopNaN = from.stopNaN;
-            target = new RenderTexture(ShotWidth, ShotHeight, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            target = new RenderTexture(ShotWidth * Supersample, ShotHeight * Supersample, 24, RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.sRGB)
             {
                 name = "Car Explorer Section Shot",
-                antiAliasing = 1
+                antiAliasing = ShotMsaa,
+                filterMode = FilterMode.Bilinear
             };
             target.Create();
+            small = new RenderTexture(ShotWidth, ShotHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            {
+                name = "Car Explorer Section Shot Resolved",
+                antiAliasing = 1
+            };
+            small.Create();
             shotCamera.targetTexture = target;
             shotCamera.aspect = (float)ShotWidth / ShotHeight;
         }
@@ -1682,8 +1705,10 @@ public static class CarExplorerSectionShots
         {
             shotCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(look - position, Vector3.up));
             shotCamera.Render();
+            // The MSAA resolve and a 2:1 box filter (a bilinear tap at the corner shared by four source pixels).
+            Graphics.Blit(target, small);
             RenderTexture previous = RenderTexture.active;
-            RenderTexture.active = target;
+            RenderTexture.active = small;
             var image = new Texture2D(ShotWidth, ShotHeight, TextureFormat.RGB24, false);
             image.ReadPixels(new Rect(0f, 0f, ShotWidth, ShotHeight), 0, 0, false);
             image.Apply(false);

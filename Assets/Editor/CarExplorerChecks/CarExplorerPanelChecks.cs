@@ -58,6 +58,13 @@ public static class CarExplorerPanelChecks
     private const float WrapUpAfter = 840f;
     private const float EnterPlayTimeout = 120f;
     private const float LeaveTimeout = 60f;
+    // Shots render with 4x MSAA (URP takes the MSAA count from the target) and are resolved to the shot's size before
+    // they are read. Those whose layout does not depend on the target's pixel size (the full-HD desktop views without
+    // callouts and the XR panel) render at twice the size and are box-filtered 2:1; the smaller desktop sizes and the
+    // callouts stay at their own size, because the HUD's scaler (compact layout, scale floor) and the callouts'
+    // minimum text size are measured in the target's pixels.
+    private const int ShotMsaa = 4;
+    private const int Supersample = 2;
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     // Play Mode reloads the script domain (the project's Enter Play Mode options), so everything the run needs on the
@@ -749,6 +756,7 @@ public static class CarExplorerPanelChecks
         {
             Application.logMessageReceived -= onLog;
             CarExplorerHud.EditorPreviewXrLayout = false;
+            AurelleAmbientMotion.Paused = false;
             if (subscribed && Alive) m.Changed -= onChanged;
             subscribed = false;
             try
@@ -881,6 +889,9 @@ public static class CarExplorerPanelChecks
 
         private IEnumerator Setup()
         {
+            // The rims' sweep and the posters' drift stand still at their authored state (C2 lets them run while it
+            // counts the allocations at rest): the shots are repeatable.
+            AurelleAmbientMotion.Paused = true;
             double end = Now + 90.0;
             while (Now < end && (CarExplorerModels.Current == null || CarExplorerModels.Current.Root == null))
                 yield return null;
@@ -1636,12 +1647,15 @@ public static class CarExplorerPanelChecks
 
         // -------------------------------------------------------------- screenshots
 
-        private static RenderTexture NewTarget(int width, int height)
+        // A target `scale` times the shot's size (Shoot reads it back at the shot's size), with `msaa` samples.
+        private static RenderTexture NewTarget(int width, int height, int scale = 1, int msaa = ShotMsaa)
         {
-            var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            var target = new RenderTexture(width * scale, height * scale, 24, RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.sRGB)
             {
                 name = "Car Explorer Checks Shot",
-                antiAliasing = 1
+                antiAliasing = msaa,
+                filterMode = FilterMode.Bilinear
             };
             target.Create();
             return target;
@@ -1664,17 +1678,24 @@ public static class CarExplorerPanelChecks
             return null;
         }
 
-        // Renders the camera into its target, reads it back and writes the PNG; false for a single-colour image.
-        private static bool Shoot(Camera view, RenderTexture target, string file)
+        // Renders the camera into its target (made by NewTarget with the same `scale`), resolves it to the shot's size
+        // (the MSAA resolve, and for a scale of 2 a 2:1 box filter: a bilinear tap at the corner shared by four source
+        // pixels), reads it back and writes the PNG; false for a single-colour image.
+        private static bool Shoot(Camera view, RenderTexture target, string file, int scale = 1)
         {
             Canvas.ForceUpdateCanvases();
             view.Render();
+            int width = target.width / scale, height = target.height / scale;
+            RenderTexture resolved = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.sRGB);
+            Graphics.Blit(target, resolved);
             RenderTexture previous = RenderTexture.active;
-            RenderTexture.active = target;
-            var image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
-            image.ReadPixels(new Rect(0f, 0f, target.width, target.height), 0, 0, false);
+            RenderTexture.active = resolved;
+            var image = new Texture2D(width, height, TextureFormat.RGB24, false);
+            image.ReadPixels(new Rect(0f, 0f, width, height), 0, 0, false);
             image.Apply(false);
             RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(resolved);
             bool flat = IsFlat(image);
             File.WriteAllBytes(Path.Combine(Output, file), image.EncodeToPNG());
             Discard(image);
@@ -1759,7 +1780,10 @@ public static class CarExplorerPanelChecks
                 foreach (Vector2Int size in DesktopSizes)
                 {
                     string label = size.x + "x" + size.y;
-                    shot = NewTarget(size.x, size.y);
+                    // Full HD and up at twice the size: the canvas scales by exactly 2 there, above its floor and
+                    // never compact, so the layout is the same in canvas units.
+                    int scale = size.x >= 1920 && size.y >= 1080 ? Supersample : 1;
+                    shot = NewTarget(size.x, size.y, scale);
                     view.targetTexture = shot;
                     canvas.renderMode = RenderMode.ScreenSpaceCamera;
                     canvas.worldCamera = view;
@@ -1768,7 +1792,8 @@ public static class CarExplorerPanelChecks
                     // The visitor turned to read the panel beside the car (a turn of the head leaves it in place).
                     if (hasStand && walk != null) walk.PlaceBody(standFeet, ReadingYaw(hud, view));
                     yield return Wait(0.3f, 4);
-                    Vector2 pixels = ((RectTransform)canvas.transform).rect.size * canvas.scaleFactor;
+                    // In the shot's pixels (a target drawn at twice the size counts half).
+                    Vector2 pixels = ((RectTransform)canvas.transform).rect.size * canvas.scaleFactor / scale;
                     bool sizeOk = Mathf.Abs(pixels.x - size.x) < 2f && Mathf.Abs(pixels.y - size.y) < 2f;
                     bool floating = FloatingPanel(hud, view, out string panelText);
                     int written = 0, flat = 0;
@@ -1780,7 +1805,7 @@ public static class CarExplorerPanelChecks
                         yield return Wait(0.45f, 4);
                         string file = "desktop_" + label + "_" + (language == 1 ? "uz" : "en") + "_" + TabNames[page] +
                                       "_" + (selected == 0 ? "selected" : "none") + ".png";
-                        if (Shoot(view, shot, file)) written++;
+                        if (Shoot(view, shot, file, scale)) written++;
                         else flat++;
                         if (language == 0 && page == 1)
                             Note("SHOT-D", label + " " + (selected == 0 ? "part selected" : "nothing selected") +
@@ -1791,7 +1816,7 @@ public static class CarExplorerPanelChecks
                     ApplyShotState(hud, 1, true, false);
                     hud.SetHelp(true);
                     yield return Wait(0.45f, 4);
-                    if (Shoot(view, shot, "desktop_" + label + "_en_help.png")) written++;
+                    if (Shoot(view, shot, "desktop_" + label + "_en_help.png", scale)) written++;
                     else flat++;
                     hud.SetHelp(false);
                     // The same view as the game shows it: the camera's post-processing and HDR (the panel is in the
@@ -1800,14 +1825,17 @@ public static class CarExplorerPanelChecks
                     if (cameraData != null) cameraData.renderPostProcessing = post;
                     view.allowHDR = hdr;
                     yield return Wait(0.3f, 3);
-                    if (Shoot(view, shot, "desktop_" + label + "_en_explore-about_selected_post.png")) written++;
+                    if (Shoot(view, shot, "desktop_" + label + "_en_explore-about_selected_post.png", scale))
+                        written++;
                     else flat++;
                     if (cameraData != null) cameraData.renderPostProcessing = false;
                     view.allowHDR = false;
                     Result(sizeOk && flat == 0 && floating, "SHOT-D", label + ": " + written + " images; the canvas " +
                                                                       "measured " + F(pixels.x) + " x " +
                                                                       F(pixels.y) + " px at scale " +
-                                                                      F(canvas.scaleFactor) + "; " + panelText +
+                                                                      F(canvas.scaleFactor / scale) +
+                                                                      (scale > 1 ? " (drawn " + scale + "x)" : "") +
+                                                                      "; " + panelText +
                                                                       (flat > 0
                                                                           ? "; " + flat + " single-colour images"
                                                                           : ""));
@@ -2012,7 +2040,7 @@ public static class CarExplorerPanelChecks
                 shotCamera.clearFlags = CameraClearFlags.SolidColor;
                 shotCamera.backgroundColor = XrBackdrop;
                 shotCamera.orthographic = true;
-                shot = NewTarget(XrSize.x, XrSize.y);
+                shot = NewTarget(XrSize.x, XrSize.y, Supersample);
                 shotCamera.targetTexture = shot;
                 int written = 0, flat = 0;
                 for (int language = 0; language < 2; language++)
@@ -2025,7 +2053,7 @@ public static class CarExplorerPanelChecks
                     FrameWorldCanvas(shotCamera, (RectTransform)hud.WorldCanvas.transform);
                     string file = "xr_" + XrSize.x + "x" + XrSize.y + "_" + (language == 1 ? "uz" : "en") + "_" +
                                   TabNames[page] + "_" + (selected == 0 ? "selected" : "none") + ".png";
-                    if (Shoot(shotCamera, shot, file)) written++;
+                    if (Shoot(shotCamera, shot, file, Supersample)) written++;
                     else flat++;
                 }
                 ApplyShotState(hud, 1, true, false);
@@ -2034,7 +2062,8 @@ public static class CarExplorerPanelChecks
                 if (WorldCanvasShown(hud))
                 {
                     FrameWorldCanvas(shotCamera, (RectTransform)hud.WorldCanvas.transform);
-                    if (Shoot(shotCamera, shot, "xr_" + XrSize.x + "x" + XrSize.y + "_en_help.png")) written++;
+                    if (Shoot(shotCamera, shot, "xr_" + XrSize.x + "x" + XrSize.y + "_en_help.png", Supersample))
+                        written++;
                     else flat++;
                 }
                 hud.SetHelp(false);
@@ -2204,7 +2233,8 @@ public static class CarExplorerPanelChecks
             if (view == null) return;
             wideView = view;
             wideSaved = view.targetTexture;
-            wideTarget = NewTarget(1920, 1080);
+            // Measured, never read back: no MSAA.
+            wideTarget = NewTarget(1920, 1080, 1, 1);
             view.targetTexture = wideTarget;
         }
 
@@ -2475,7 +2505,7 @@ public static class CarExplorerPanelChecks
                 if (hidden) hud.SetPanelsHidden(false);
                 if (cameraData != null) cameraData.renderPostProcessing = false;
                 view.allowHDR = false;
-                shot = NewTarget(1920, 1080);
+                shot = NewTarget(1920, 1080, Supersample);
                 view.targetTexture = shot;
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = view;
@@ -2493,12 +2523,12 @@ public static class CarExplorerPanelChecks
                     }
                     walk.PlaceBody(feet, yaw);
                     yield return Wait(1f, 10);
-                    if (Shoot(view, shot, "desktop_satellite_" + names[i] + "_car.png")) written++;
+                    if (Shoot(view, shot, "desktop_satellite_" + names[i] + "_car.png", Supersample)) written++;
                     else flat++;
                     string carView = PanelNote(hud, view);
                     if (hud.PanelFolded)
                     {
-                        if (Shoot(view, shot, "desktop_satellite_" + names[i] + ".png")) written++;
+                        if (Shoot(view, shot, "desktop_satellite_" + names[i] + ".png", Supersample)) written++;
                         else flat++;
                         notes.Add(names[i] + " (" + F(Horizontal(feet, carBounds.center)) + " m from the centre): " +
                                   carView);
@@ -2506,7 +2536,7 @@ public static class CarExplorerPanelChecks
                     }
                     walk.PlaceBody(feet, ReadingYaw(hud, view));
                     yield return Wait(0.5f, 6);
-                    if (Shoot(view, shot, "desktop_satellite_" + names[i] + ".png")) written++;
+                    if (Shoot(view, shot, "desktop_satellite_" + names[i] + ".png", Supersample)) written++;
                     else flat++;
                     notes.Add(names[i] + " (" + F(Horizontal(feet, carBounds.center)) + " m from the centre): " +
                               carView + "; turned to read it " + PanelNote(hud, view));
@@ -2573,8 +2603,8 @@ public static class CarExplorerPanelChecks
 
         // Expand as the visitor sees it, against the explorer's own plan of the exploded showcase (ShowcasePlan). A
         // part's spot at an amount is its rest position plus the showcase offset of every level above it, its
-        // assembly's included, each at its own share: the timed explode's stagger read at amount x explodeDuration
-        // (the outer shell first, every deeper level after its parent), eased; the assembly's own offset lifts first
+        // assembly's included, each at its own share: the timed explode's stagger read at amount x the showcase's
+        // explode length (explodeDuration, at least ShowcaseExplodeSeconds) (the outer shell first, every deeper level after its parent), eased; the assembly's own offset lifts first
         // and then moves out when it rises ShowcaseLiftFirst or more, every deeper level's goes straight.
         // First one entry into the exploded view by Expand, at 0.5 (where E4 expects the V6 again), 0.25, 0.75 and 1:
         // every part on its spot within SpotTolerance, unturned and unscaled, some of them part way at 0.5, the plan
@@ -2936,7 +2966,12 @@ public static class CarExplorerPanelChecks
 
             public void ReadPlan()
             {
-                Duration = (float)durationField.GetValue(controller);
+                // The runtime reads the scrub against the showcase's explode length: explodeDuration, at least
+                // ShowcaseExplodeSeconds (GetExplodeShare).
+                FieldInfo showcaseSeconds = typeof(CarExplorerController).GetField("ShowcaseExplodeSeconds",
+                    BindingFlags.NonPublic | BindingFlags.Static);
+                Duration = Mathf.Max((float)durationField.GetValue(controller),
+                    showcaseSeconds != null ? (float)showcaseSeconds.GetValue(null) : 0f);
                 MaxDelay = 0f;
                 Levels = 0;
                 Deepest = 0;
@@ -2968,7 +3003,7 @@ public static class CarExplorerPanelChecks
             }
 
             // A level's share of its showcase offset at an amount: its stagger delay over the timed explode's span,
-            // read at amount x explodeDuration and eased; all of it at 1.
+            // read at amount x the showcase's explode length (Duration) and eased; all of it at 1.
             public float Share(int i, float amount)
             {
                 if (amount >= 1f) return 1f;
@@ -4246,11 +4281,18 @@ public static class CarExplorerPanelChecks
         private IEnumerator C2()
         {
             yield return ResetToRest();
-            yield return Wait(1f, 30);
-            ProfilerRecorder recorder = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
-            bool valid = recorder.Valid;
+            // At rest as a visitor sees it: the ambient motion (the rims' sweep, the posters' drift) runs while the
+            // frames are counted, so its per-frame code is in them.
+            bool paused = AurelleAmbientMotion.Paused;
+            AurelleAmbientMotion.Paused = false;
+            ProfilerRecorder recorder = default;
+            bool started = false, valid = false;
             try
             {
+                yield return Wait(1f, 30);
+                recorder = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+                started = true;
+                valid = recorder.Valid;
                 if (valid)
                 {
                     yield return null;
@@ -4264,7 +4306,8 @@ public static class CarExplorerPanelChecks
             }
             finally
             {
-                recorder.Dispose();
+                if (started) recorder.Dispose();
+                AurelleAmbientMotion.Paused = paused;
             }
             if (!valid)
             {
@@ -4282,7 +4325,7 @@ public static class CarExplorerPanelChecks
             double average = (double)total / gcSamples.Length;
             string numbers = "idle at rest " + gcSamples.Length + " frames: " + F(average) + " B per frame on " +
                              "average, " + max + " B at most, " + allocating + " frames allocating (Play Mode in " +
-                             "the editor, editor allocations included)";
+                             "the editor, editor allocations included; ambient motion running)";
             Note("C2", numbers);
             string baselineText = Environment.GetEnvironmentVariable("AAC_GC_BASELINE");
             if (max == 0)

@@ -19,7 +19,8 @@ using Object = UnityEngine.Object;
 ///   Unity -batchmode -projectPath PROJECT -executeMethod CarExplorerExplodeShots.Run
 /// The run opens SampleScene, enters Play Mode on the desktop (an XR start falls back to the desktop first), waits for
 /// the explorer, stands the visitor away from the car, hides the HUD's panels and renders the car with a temporary
-/// camera (the view camera's settings, post-processing on, 1920 x 1080, without the UI layer) from three viewpoints
+/// camera (the view camera's settings, post-processing on, 1920 x 1080 filtered down from 3840 x 2160 with 4x MSAA,
+/// without the UI layer) from three viewpoints
 /// round the car (front-left 5.5 m away at 1.7 m, the right side 5 m away at 1.6 m, a high three-quarter rear 6 m away
 /// at 3.2 m, each further back along its line where the car's box in that state, plus 10 %, would not fit the frame,
 /// all looking at a point a little above the car's centre), from the visitor's own eye at their stand, and from
@@ -53,6 +54,8 @@ using Object = UnityEngine.Object;
 /// move in the car's axes) to $AAC_OUT (default: AAC_Out in the project folder). Last, ResetAll: every transform under
 /// the car must be back in the pose recorded at the start, and every renderer in its state (PASS / FAIL). A batch run
 /// exits with 0 when every check passed, else 1; the whole run is limited to 15 minutes.
+/// RunFixedAngles shoots only fixed world-space angles (see there); RunAmbientMotion checks the ambient motion at rest
+/// (see there).
 /// </summary>
 public static class CarExplorerExplodeShots
 {
@@ -77,7 +80,21 @@ public static class CarExplorerExplodeShots
     private const float LeaveTimeout = 60f;
     private const int ShotWidth = 1920;
     private const int ShotHeight = 1080;
+    // Every shot is rendered at twice its size with 4x MSAA (URP takes the MSAA count from the target), then resolved
+    // and box-filtered 2:1 to ShotWidth x ShotHeight, so thin parts (wires, spokes, sill flanges) stay continuous.
+    private const int Supersample = 2;
+    private const int ShotMsaa = 4;
     private const int UiLayer = 5;
+    // RunFixedAngles: only the fixed world-space angles (no sweeps, no sequences but the stage-4 capture).
+    private const string KeyFixed = "CarExplorerExplodeShots.FixedOnly";
+    private const string FixedStatsFile = "fixed_stats.txt";
+    private const string FixedMenuPath = "Aurelle/Checks/Car Explorer Fixed Angles";
+    // RunAmbientMotion: only the ambient motion at rest (the rims' sweep, the posters' drift), paused and running.
+    private const string KeyAmbient = "CarExplorerExplodeShots.AmbientOnly";
+    // The rim spots' local poses in the scene as opened in the editor (the authored transforms), recorded before Play.
+    private const string KeyAuthoredRims = "CarExplorerExplodeShots.AuthoredRims";
+    private const string AmbientStatsFile = "ambient_stats.txt";
+    private const string AmbientMenuPath = "Aurelle/Checks/Car Explorer Ambient Motion";
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     // Play Mode reloads the script domain, so the run's state on the way in and out lives in SessionState.
@@ -99,6 +116,30 @@ public static class CarExplorerExplodeShots
         Begin(false);
     }
 
+    [MenuItem(FixedMenuPath, false, 502)]
+    private static void RunFixedFromMenu()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogWarning(LogPrefix + "Leave Play Mode first; the shots start from the editor.");
+            return;
+        }
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        Begin(false, true);
+    }
+
+    [MenuItem(AmbientMenuPath, false, 503)]
+    private static void RunAmbientFromMenu()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogWarning(LogPrefix + "Leave Play Mode first; the shots start from the editor.");
+            return;
+        }
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        Begin(false, false, true);
+    }
+
     /// <summary>
     /// Batch entry point: -executeMethod CarExplorerExplodeShots.Run (with graphics, without -quit). Ends the editor
     /// with exit code 0 when the car came back exactly to rest, else 1. Outside batch mode it runs like the menu item.
@@ -108,7 +149,40 @@ public static class CarExplorerExplodeShots
         Begin(Application.isBatchMode);
     }
 
-    private static void Begin(bool exitWhenDone)
+    /// <summary>
+    /// Batch entry point for the fixed before / after angles: -executeMethod CarExplorerExplodeShots.RunFixedAngles.
+    /// The same start as Run (rest recorded, the visitor stood away, the HUD hidden), then only fixed world-space
+    /// poses with their own field of view, no auto-framing: rest (A1-A8), X-ray (A1, A5, A7), exploded (A1-A7) and
+    /// 1.6 s into the fourth assembly stage from the showcase (A1, A3), each as fixed_STATE_ANGLE.png, with
+    /// fixed_stats.txt (quality level, view and the four rig lights' intensities per state). Ambient motion is
+    /// paused, and the street outside the glass stands still (its traffic, pedestrians, cyclists and signals switched
+    /// off in the run's first frame), so two runs on the same tree give the same images. Ends with ResetAll and the
+    /// rest comparison (exit code 0 when the car came back exactly to rest).
+    /// </summary>
+    public static void RunFixedAngles()
+    {
+        Begin(Application.isBatchMode, true);
+    }
+
+    /// <summary>
+    /// Batch entry point for the ambient motion at rest: -executeMethod CarExplorerExplodeShots.RunAmbientMotion. The
+    /// same start as Run, then, in fixed steps of 1/30 s of game time: paused, the rim spots must stand exactly on
+    /// their authored local transforms (recorded in the editor before Play) and no poster may carry a property block;
+    /// running, the rims swing (their yaw round the pivot, measured) and exactly the three posters carry one; the desktop
+    /// spawn view (A7) is shot 6.5 s and 19.5 s after the start (the swing at +28 and -28 degrees, 13 s apart: the
+    /// paint's highlights must have moved: a mean absolute difference of at least 2/255 over the hero car's box on the
+    /// screen), the posters with them (all three, and the middle one close up); paused again, everything must be back
+    /// exactly (rims, property blocks, and the A7 shot equal to the first paused one within 1/255 over the hero car's
+    /// box: the street traffic outside the glass moves on). The managed allocations per frame paused and running are
+    /// noted. Writes ambient_*.png and ambient_stats.txt; ends with ResetAll and the rest comparison (exit code 0 when
+    /// every check passed).
+    /// </summary>
+    public static void RunAmbientMotion()
+    {
+        Begin(Application.isBatchMode, false, true);
+    }
+
+    private static void Begin(bool exitWhenDone, bool fixedOnly = false, bool ambientOnly = false)
     {
         try
         {
@@ -117,17 +191,23 @@ public static class CarExplorerExplodeShots
                 output = Path.Combine(Path.GetDirectoryName(Application.dataPath), "AAC_Out");
             output = Path.GetFullPath(output);
             Directory.CreateDirectory(output);
-            foreach (string old in Directory.GetFiles(output, "explode_*.png"))
+            SessionState.SetBool(KeyFixed, fixedOnly);
+            SessionState.SetBool(KeyAmbient, ambientOnly && !fixedOnly);
+            foreach (string old in Directory.GetFiles(output,
+                         fixedOnly ? "fixed_*.png" : ambientOnly ? "ambient_*.png" : "explode_*.png"))
                 File.Delete(old);
             SessionState.SetString(KeyOutput, output);
             SessionState.SetBool(KeyBatch, exitWhenDone);
             SessionState.SetFloat(KeyStart, (float)EditorApplication.timeSinceStartup);
-            File.WriteAllText(StatsPath, "# Car Explorer explode shots, " +
+            File.WriteAllText(StatsPath, (fixedOnly ? "# Car Explorer fixed angles, " :
+                                          ambientOnly ? "# Car Explorer ambient motion, " :
+                                          "# Car Explorer explode shots, ") +
                 DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv) + ", Unity " + Application.unityVersion + ", " +
                 ScenePath + "\n");
             Scene active = SceneManager.GetActiveScene();
             if (active.path != ScenePath || active.isDirty)
                 EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            SessionState.SetString(KeyAuthoredRims, AmbientOnly ? AuthoredRims() : "");
             // A batch run measures the scripts it started with: files that change on disk meanwhile are not imported,
             // so no compile can start on the way into Play Mode.
             if (exitWhenDone) AssetDatabase.DisallowAutoRefresh();
@@ -164,7 +244,37 @@ public static class CarExplorerExplodeShots
 
     private static string Output =>
         SessionState.GetString(KeyOutput, Path.Combine(Path.GetDirectoryName(Application.dataPath), "AAC_Out"));
-    private static string StatsPath => Path.Combine(Output, StatsFile);
+    private static bool FixedOnly => SessionState.GetBool(KeyFixed, false);
+    private static bool AmbientOnly => SessionState.GetBool(KeyAmbient, false);
+    private static string StatsPath =>
+        Path.Combine(Output, FixedOnly ? FixedStatsFile : AmbientOnly ? AmbientStatsFile : StatsFile);
+
+    // The rim spots' names (a contract with the lighting setup and the ambient motion).
+    private static readonly string[] RimNames = { "Showroom Rim Spot", "Showroom Rim Spot Right" };
+
+    // "name=x,y,z,qx,qy,qz,qw" (round-trip floats) per rim, '|' between, "name=missing" where the scene has none.
+    private static string AuthoredRims()
+    {
+        GameObject rig = GameObject.Find("Showroom Lighting");
+        var text = new StringBuilder();
+        foreach (string name in RimNames)
+        {
+            if (text.Length > 0) text.Append('|');
+            text.Append(name).Append('=');
+            Transform rim = rig != null ? rig.transform.Find(name) : null;
+            if (rim == null)
+            {
+                text.Append("missing");
+                continue;
+            }
+            Vector3 p = rim.localPosition;
+            Quaternion q = rim.localRotation;
+            float[] values = { p.x, p.y, p.z, q.x, q.y, q.z, q.w };
+            for (int i = 0; i < values.Length; i++)
+                text.Append(i > 0 ? "," : "").Append(values[i].ToString("R", Inv));
+        }
+        return text.ToString();
+    }
     private static float Elapsed =>
         (float)(EditorApplication.timeSinceStartup - SessionState.GetFloat(KeyStart, 0f));
 
@@ -332,7 +442,8 @@ public static class CarExplorerExplodeShots
         private Transform carRoot;
         private DesktopWalkthroughController walk;
         private Camera shotCamera;
-        private RenderTexture target;
+        // target: twice the shot's size with MSAA, rendered into; small: the shot's size, resolved into and read.
+        private RenderTexture target, small;
         private Behaviour hud;
         private bool hudHidden;
         private readonly List<Canvas> hiddenCanvases = new List<Canvas>();
@@ -416,15 +527,51 @@ public static class CarExplorerExplodeShots
             while (stack.Count > 0)
                 (stack.Pop() as IDisposable)?.Dispose();
             ShowHud();
-            if (target != null)
-            {
-                if (RenderTexture.active == target) RenderTexture.active = null;
-                target.Release();
-                Discard(target);
-            }
+            if (shotCamera != null) shotCamera.targetTexture = null;
+            ReleaseTarget(target);
+            ReleaseTarget(small);
+            target = small = null;
             if (shotCamera != null) Discard(shotCamera.gameObject);
             if (sweepRoot != null) Discard(sweepRoot);
             Time.captureDeltaTime = 0f;
+            AurelleAmbientMotion.Paused = false;
+            foreach (Behaviour item in frozen)
+                if (item != null)
+                    item.enabled = true;
+            frozen.Clear();
+        }
+
+        // The street's movers (traffic, pedestrians, cyclists) and its signals, switched off in the run's first frame:
+        // they stand where the scene's start put them, so a shot does not depend on where the traffic happens to be
+        // when it is taken (a bus passing the glass in one run and not in the next). Switched on again at the end.
+        private readonly List<Behaviour> frozen = new List<Behaviour>();
+
+        private void FreezeStreet()
+        {
+            Freeze(Object.FindObjectsByType<ExteriorTrafficCarAgent>(FindObjectsSortMode.None));
+            Freeze(Object.FindObjectsByType<ExteriorPedestrianAgent>(FindObjectsSortMode.None));
+            Freeze(Object.FindObjectsByType<ExteriorCyclistAgent>(FindObjectsSortMode.None));
+            Freeze(Object.FindObjectsByType<ExteriorTrafficSignal>(FindObjectsSortMode.None));
+            WriteLine("the street stands still for the shots: " + frozen.Count + " movers and signals switched off " +
+                      "in frame " + Time.frameCount + " at " + F(Time.time) + " s of game time");
+        }
+
+        private void Freeze(Behaviour[] items)
+        {
+            foreach (Behaviour item in items)
+            {
+                if (item == null || !item.enabled) continue;
+                item.enabled = false;
+                frozen.Add(item);
+            }
+        }
+
+        private static void ReleaseTarget(RenderTexture texture)
+        {
+            if (texture == null) return;
+            if (RenderTexture.active == texture) RenderTexture.active = null;
+            texture.Release();
+            Discard(texture);
         }
 
         private static void Discard(Object item)
@@ -438,6 +585,10 @@ public static class CarExplorerExplodeShots
 
         private IEnumerator Run()
         {
+            // The rims' sweep and the posters' drift stand still at their authored state: the shots are repeatable.
+            AurelleAmbientMotion.Paused = true;
+            // The fixed angles and the ambient check: the street outside the glass stands still too.
+            if (FixedOnly || AmbientOnly) FreezeStreet();
             double end = Now + 90.0;
             while (Now < end && (CarExplorerModels.Current == null || CarExplorerModels.Current.Root == null))
                 yield return null;
@@ -520,6 +671,18 @@ public static class CarExplorerExplodeShots
 
             HideHud();
             MakeCamera();
+            if (FixedOnly || AmbientOnly)
+            {
+                yield return FixedOnly ? FixedAngles() : AmbientMotion();
+                ShowHud();
+                m.ResetAll();
+                yield return Settle(30f);
+                yield return Wait(0.3f, 10);
+                bool back = CompareRest("after ResetAll");
+                WriteLine(shots + " shots written");
+                Passed = back && sequencesPassed;
+                yield break;
+            }
             ShootViews("rest");
 
             // Expand 50 %: the gesture is held (BeginAdjust every frame) until the parts stop.
@@ -2008,6 +2171,487 @@ public static class CarExplorerExplodeShots
             hiddenCanvases.Clear();
         }
 
+        // -------------------------------------------------------------- the fixed angles
+
+        // World-space poses, the same before and after a change (hero centre (1.079, 0.525, 2.238), the car faces +z,
+        // right is +x): eye, point looked at and vertical field of view. A1 the visitor's first view (front-left), A2 a
+        // low front-left three-quarter close up, A3 the right profile, A4 high at the rear-left three-quarter, A5 the
+        // engine bay from above the front, A6 the front-left wheel and brake corner, A7 the desktop spawn (the editor
+        // view), A8 the lower front bumper.
+        private static readonly string[] FixedNames = { "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8" };
+        private static readonly Vector3[] FixedEyes =
+        {
+            new Vector3(-2.00f, 1.55f, 5.89f), new Vector3(-1.55f, 1.35f, 5.35f), new Vector3(6.60f, 1.35f, 2.24f),
+            new Vector3(-3.82f, 3.80f, -3.64f), new Vector3(0.49f, 1.93f, 5.76f), new Vector3(-2.29f, 1.18f, 4.89f),
+            new Vector3(4.30f, 3.30f, 7.30f), new Vector3(2.35f, 0.62f, 6.55f)
+        };
+        private static readonly Vector3[] FixedLooks =
+        {
+            new Vector3(1.08f, 0.98f, 2.24f), new Vector3(1.08f, 0.95f, 2.10f), new Vector3(1.08f, 1.05f, 2.24f),
+            new Vector3(1.08f, 0.98f, 2.24f), new Vector3(1.07f, 0.61f, 3.96f), new Vector3(-0.36f, 0.44f, 3.49f),
+            new Vector3(0.94f, 0.92f, 1.63f), new Vector3(1.08f, 0.32f, 4.35f)
+        };
+        private static readonly float[] FixedFov = { 50f, 50f, 40f, 50f, 50f, 50f, 47f, 35f };
+        // The studio rig's four lights (a contract with the lighting setup, the exhibit lighting and the ambient motion).
+        private static readonly string[] RigLights =
+            { "Showroom Key Spot", "Showroom Rim Spot", "Showroom Rim Spot Right", "Showroom Side Fill" };
+
+        // Rest (A1-A8), X-ray (A1, A5, A7), exploded (A1-A7) and 1.6 s into the fourth assembly stage (A1, A3); the
+        // exhibit lighting's fade has finished before each still state is shot.
+        private IEnumerator FixedAngles()
+        {
+            float fov = shotCamera.fieldOfView;
+            try
+            {
+                yield return Settle(20f);
+                yield return Wait(0.3f, 10);
+                ShootFixed("rest", 0, 1, 2, 3, 4, 5, 6, 7);
+
+                m.SetView(CarExplorerView.XRay);
+                yield return Settle(20f);
+                yield return Wait(1.2f, 10);
+                ShootFixed("xray", 0, 4, 6);
+
+                m.ResetAll();
+                yield return Settle(20f);
+                m.SetView(CarExplorerView.Exploded);
+                yield return Settle(20f);
+                yield return Wait(1.5f, 10);
+                ShootFixed("exploded", 0, 1, 2, 3, 4, 5, 6);
+
+                yield return FixedStage4();
+            }
+            finally
+            {
+                shotCamera.fieldOfView = fov;
+            }
+        }
+
+        // The assembly from the exploded showcase in fixed steps of game time (as the sweep runs it), shot ShotInto into
+        // its fourth stage (the V6 coming down), then stopped.
+        private IEnumerator FixedStage4()
+        {
+            if (!m.CanPlayAssembly)
+            {
+                Fail("fixed angles: the assembly sequence cannot start from the exploded showcase");
+                yield break;
+            }
+            bool shot = false;
+            Time.captureDeltaTime = SweepStep;
+            try
+            {
+                // Every frame of the sequence in the fixed step, its first included: the parts stand in the same place
+                // at the shot in every run.
+                yield return null;
+                yield return null;
+                m.PlayAssembly(true);
+                if (!m.AssemblyPlaying)
+                {
+                    Fail("fixed angles: PlayAssembly(true) did not start");
+                    yield break;
+                }
+                int stage = int.MinValue;
+                double stageStart = Time.timeAsDouble;
+                double end = Now + 150.0;
+                while (m.AssemblyPlaying && Now < end)
+                {
+                    int current = m.AssemblyStage;
+                    if (current != stage)
+                    {
+                        stage = current;
+                        stageStart = Time.timeAsDouble;
+                    }
+                    if (current == 3 && Time.timeAsDouble - stageStart >= ShotInto)
+                    {
+                        ShootFixed("stage4", 0, 2);
+                        shot = true;
+                        break;
+                    }
+                    yield return null;
+                }
+                if (!shot) Fail("fixed angles: the fourth assembly stage was not reached");
+                if (m.AssemblyPlaying) m.StopAssembly();
+            }
+            finally
+            {
+                Time.captureDeltaTime = 0f;
+            }
+            yield return Settle(20f);
+        }
+
+        private void ShootFixed(string state, params int[] angles)
+        {
+            WriteFixedState(state);
+            shotCamera.orthographic = false;
+            foreach (int i in angles)
+            {
+                shotCamera.fieldOfView = FixedFov[i];
+                Vector3 eye = FixedEyes[i];
+                shotCamera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(FixedLooks[i] - eye, Vector3.up));
+                RenderNow("fixed_" + state + "_" + FixedNames[i] + ".png", eye);
+            }
+        }
+
+        // The quality level, the view and the rig lights as shot.
+        private void WriteFixedState(string state)
+        {
+            int level = QualitySettings.GetQualityLevel();
+            string[] names = QualitySettings.names;
+            var line = new StringBuilder("STATE " + state + ": quality " + level +
+                                         (level >= 0 && level < names.Length ? " (" + names[level] + ")" : "") +
+                                         ", view " + m.View + ", ExplodeAmount " + F(m.ExplodeAmount) +
+                                         ", assembly stage " + m.AssemblyStage + ", ambient motion " +
+                                         (AurelleAmbientMotion.Paused ? "paused" : "running") + "; rig lights:");
+            GameObject rig = GameObject.Find("Showroom Lighting");
+            foreach (string name in RigLights)
+            {
+                Transform node = rig != null ? rig.transform.Find(name) : null;
+                Light light = node != null ? node.GetComponent<Light>() : null;
+                line.Append(' ').Append(name).Append(' ');
+                if (light == null) line.Append("missing");
+                else
+                    line.Append(F(light.intensity)).Append(light.isActiveAndEnabled ? "" : " (off)")
+                        .Append(" at ").Append(V(node.position));
+                line.Append(';');
+            }
+            WriteLine(line.ToString());
+        }
+
+        // -------------------------------------------------------------- the ambient motion at rest
+
+        // The A7 shots 13 s apart must differ by at least this mean absolute difference (of 255) over the hero car's
+        // box on the screen: the paint's highlights moved (the street traffic outside moves too, so the whole frame is
+        // only noted). Two shots of the same state differ by under 0.4 (the fixed angles' determinism).
+        private const double MinHighlightMove = 2.0;
+        // 6.5 s of game time: the swing at its largest (+28 degrees on the left rim); 13 s more: -28 degrees.
+        private const int SwingQuarterFrames = 195;
+        private const int SwingHalfFrames = 390;
+        private const int GcFrames = 60;
+
+        private IEnumerator AmbientMotion()
+        {
+            float fov = shotCamera.fieldOfView;
+            var sweep = Object.FindAnyObjectByType<AurelleHeroLightSweep>();
+            var drift = Object.FindAnyObjectByType<AurelleDisplayDrift>();
+            WriteLine("ambient motion: rim sweep " + (sweep == null ? "missing" :
+                          (sweep.isActiveAndEnabled ? "enabled" : "disabled") + (sweep.Ready ? ", ready" : ", not ready") +
+                          ", pivot " + V(sweep.Pivot)) + "; poster drift " + (drift == null ? "missing" :
+                          (drift.isActiveAndEnabled ? "enabled, " : "disabled, ") + drift.ScreenCount + " posters") +
+                      "; quality " + QualitySettings.GetQualityLevel() + "; authored rims " +
+                      SessionState.GetString(KeyAuthoredRims, ""));
+            if (sweep == null || !sweep.Ready) Fail("ambient: the rim sweep is not running");
+            if (drift == null || drift.ScreenCount != 3) Fail("ambient: the poster drift has not found 3 posters");
+            Renderer[] all = Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+            ProfilerRecorder gc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+            try
+            {
+                shotCamera.fieldOfView = FixedFov[6];
+                yield return Settle(20f);
+                yield return Wait(0.3f, 10);
+                Time.captureDeltaTime = SweepStep;
+
+                // Paused (as the tools run): the rims on their authored transforms, no poster with a property block.
+                CheckRimsAuthored("paused");
+                int pausedBlocks = CountBlocks(all);
+                CheckPosterBlocks(drift, false, "paused");
+                Color32[] paused = ShootAmbient("ambient_paused_A7.png", 6);
+                ShootPosters(drift, "paused");
+                yield return MeasureGc(gc, "paused");
+
+                // Running from the swing's start (yaw 0): its largest swing either way, 13 s apart.
+                AurelleAmbientMotion.Paused = false;
+                yield return Frames(SwingQuarterFrames - GcFrames - 1);
+                yield return MeasureGc(gc, "running");
+                yield return null;
+                float yawA = sweep != null ? sweep.Yaw : 0f;
+                WriteRims("running, 6.5 s", sweep, yawA);
+                int runningBlocks = CountBlocks(all);
+                CheckPosterBlocks(drift, true, "running");
+                Check(runningBlocks - pausedBlocks == 3, "ambient: " + (runningBlocks - pausedBlocks) +
+                                                         " more renderers with a property block running than paused " +
+                                                         "(" + runningBlocks + " against " + pausedBlocks +
+                                                         "; 3 expected: the posters, leaving SRP batching)");
+                Color32[] early = ShootAmbient("ambient_running_6.5s_A7.png", 6);
+                RectInt carBox = CarScreenBox();
+                ShootPosters(drift, "running_6.5s");
+                yield return Frames(SwingHalfFrames);
+                float yawB = sweep != null ? sweep.Yaw : 0f;
+                WriteRims("running, 19.5 s", sweep, yawB);
+                Color32[] late = ShootAmbient("ambient_running_19.5s_A7.png", 6);
+                ShootPosters(drift, "running_19.5s");
+                Check(Mathf.Abs(yawA - AurelleHeroLightSweep.Amplitude) < 0.5f &&
+                      Mathf.Abs(yawB + AurelleHeroLightSweep.Amplitude) < 0.5f,
+                    "ambient: the left rim's swing " + F(yawA) + " deg at 6.5 s and " + F(yawB) + " deg at 19.5 s " +
+                    "(expected +" + F(AurelleHeroLightSweep.Amplitude) + " and -" +
+                    F(AurelleHeroLightSweep.Amplitude) + ")");
+                double whole = Difference(early, late, new RectInt(0, 0, ShotWidth, ShotHeight), out double wholeShare);
+                double moved = Difference(early, late, carBox, out double movedShare);
+                Check(moved >= MinHighlightMove, "ambient: A7 13 s apart, running: mean absolute difference " +
+                                                 moved.ToString("0.###", Inv) + "/255 over the hero car's box " +
+                                                 carBox.width + " x " + carBox.height + " px at (" + carBox.x + ", " +
+                                                 carBox.y + ") from the bottom left, " +
+                                                 (100.0 * movedShare).ToString("0.##", Inv) +
+                                                 " % of its pixels off by more than 8 (the highlights moved: at " +
+                                                 "least " + MinHighlightMove.ToString("0.#", Inv) + "/255); the " +
+                                                 "whole frame " + whole.ToString("0.###", Inv) + "/255, " +
+                                                 (100.0 * wholeShare).ToString("0.##", Inv) + " %");
+
+                // Paused again: exactly back, the image equal to the first paused one.
+                AurelleAmbientMotion.Paused = true;
+                yield return null;
+                yield return null;
+                CheckRimsAuthored("paused again");
+                int backBlocks = CountBlocks(all);
+                CheckPosterBlocks(drift, false, "paused again");
+                Check(backBlocks == pausedBlocks, "ambient: " + backBlocks + " renderers with a property block paused " +
+                                                  "again, " + pausedBlocks + " paused at first");
+                Color32[] again = ShootAmbient("ambient_repaused_A7.png", 6);
+                // Over the hero car's box (the street outside the glass moves on meanwhile; the whole frame is noted).
+                double back = Difference(paused, again, carBox, out double backShare);
+                double backWhole = Difference(paused, again, new RectInt(0, 0, ShotWidth, ShotHeight),
+                    out double backWholeShare);
+                Check(back < 1.0, "ambient: A7 paused again against paused at first: mean absolute difference " +
+                                  back.ToString("0.###", Inv) + "/255 over the hero car's box, " +
+                                  (100.0 * backShare).ToString("0.##", Inv) + " % of its pixels off by more than 8 " +
+                                  "(under 1/255); the whole frame " + backWhole.ToString("0.###", Inv) + "/255, " +
+                                  (100.0 * backWholeShare).ToString("0.##", Inv) + " %");
+            }
+            finally
+            {
+                gc.Dispose();
+                Time.captureDeltaTime = 0f;
+                AurelleAmbientMotion.Paused = true;
+                shotCamera.fieldOfView = fov;
+            }
+        }
+
+        private static IEnumerator Frames(int count)
+        {
+            for (int i = 0; i < count; i++) yield return null;
+        }
+
+        private void Check(bool ok, string text)
+        {
+            if (ok) WriteLine("PASS " + text);
+            else Fail(text);
+        }
+
+        // A7 (the desktop spawn) with its own field of view; the image's pixels.
+        private Color32[] ShootAmbient(string file, int angle)
+        {
+            shotCamera.orthographic = false;
+            shotCamera.fieldOfView = FixedFov[angle];
+            Vector3 eye = FixedEyes[angle];
+            shotCamera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(FixedLooks[angle] - eye, Vector3.up));
+            return RenderNow(file, eye, true);
+        }
+
+        // The rear wall's posters: all three (the wall), and the middle one close up, from the showroom's side.
+        private void ShootPosters(AurelleDisplayDrift drift, string state)
+        {
+            if (drift == null || drift.ScreenCount == 0) return;
+            Bounds wall = drift.GetScreen(0).bounds;
+            for (int i = 1; i < drift.ScreenCount; i++) wall.Encapsulate(drift.GetScreen(i).bounds);
+            MeshRenderer middle = drift.GetScreen(drift.ScreenCount / 2);
+            Vector3 facing = Vector3.ProjectOnPlane(middle.transform.forward, Vector3.up);
+            if (facing.sqrMagnitude < 1e-6f) facing = Vector3.forward;
+            facing.Normalize();
+            if (Vector3.Dot(carCenter - wall.center, facing) < 0f) facing = -facing;
+            Vector3 right = Vector3.Cross(Vector3.up, facing).normalized;
+            const float fov = 40f;
+            float tanHalf = Mathf.Tan(0.5f * fov * Mathf.Deg2Rad) * ShotWidth / ShotHeight;
+            shotCamera.orthographic = false;
+            shotCamera.fieldOfView = fov;
+            ShootFacing(wall, facing, right, tanHalf, 1.08f, "ambient_" + state + "_posters.png");
+            ShootFacing(middle.bounds, facing, right, tanHalf, 1.2f, "ambient_" + state + "_poster-middle.png");
+        }
+
+        private void ShootFacing(Bounds box, Vector3 facing, Vector3 right, float tanHalf, float margin, string file)
+        {
+            float halfWidth = Mathf.Abs(box.extents.x * right.x) + Mathf.Abs(box.extents.z * right.z);
+            Vector3 eye = box.center + facing * (halfWidth * margin / tanHalf);
+            shotCamera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(box.center - eye, Vector3.up));
+            RenderNow(file, eye);
+        }
+
+        // Each rim's local transform against the one recorded in the editor before Play: equal to the last bit.
+        private void CheckRimsAuthored(string when)
+        {
+            string recorded = SessionState.GetString(KeyAuthoredRims, "");
+            GameObject rig = GameObject.Find("Showroom Lighting");
+            int found = 0, exact = 0;
+            var notes = new StringBuilder();
+            foreach (string entry in recorded.Split('|'))
+            {
+                int at = entry.IndexOf('=');
+                if (at <= 0) continue;
+                string name = entry.Substring(0, at), values = entry.Substring(at + 1);
+                Transform rim = rig != null ? rig.transform.Find(name) : null;
+                if (values == "missing")
+                {
+                    notes.Append(' ').Append(name).Append(rim == null ? " missing (as in the editor);" : " appeared;");
+                    continue;
+                }
+                found++;
+                string[] parts = values.Split(',');
+                if (rim == null || parts.Length != 7)
+                {
+                    notes.Append(' ').Append(name).Append(" not found;");
+                    continue;
+                }
+                var authored = new float[7];
+                for (int i = 0; i < 7; i++) authored[i] = float.Parse(parts[i], NumberStyles.Float, Inv);
+                Vector3 p = rim.localPosition;
+                Quaternion q = rim.localRotation;
+                float[] now = { p.x, p.y, p.z, q.x, q.y, q.z, q.w };
+                float worst = 0f;
+                bool same = true;
+                for (int i = 0; i < 7; i++)
+                {
+                    same &= now[i] == authored[i];
+                    worst = Mathf.Max(worst, Mathf.Abs(now[i] - authored[i]));
+                }
+                if (same) exact++;
+                notes.Append(' ').Append(name).Append(same ? " exactly authored" : " off by up to " +
+                                                             worst.ToString("G4", Inv)).Append(" at ")
+                    .Append(V(rim.position)).Append(';');
+            }
+            Check(found > 0 && exact == found, "ambient " + when + ": " + exact + " of " + found +
+                                               " rims exactly on their authored local transforms;" + notes);
+        }
+
+        // Each rim's swing round the pivot (the turn of its offset from the pivot, seen from above), against the
+        // authored pose.
+        private void WriteRims(string when, AurelleHeroLightSweep sweep, float yaw)
+        {
+            if (sweep == null) return;
+            string recorded = SessionState.GetString(KeyAuthoredRims, "");
+            var line = new StringBuilder("ambient " + when + ": the sweep's yaw " + F(yaw) + " deg;");
+            for (int r = 0; r < 2; r++)
+            {
+                Transform rim = sweep.GetRim(r);
+                line.Append(' ').Append(RimNames[r]);
+                int at = recorded.IndexOf(RimNames[r] + "=", StringComparison.Ordinal);
+                if (rim == null || at < 0 || rim.parent == null)
+                {
+                    line.Append(" missing;");
+                    continue;
+                }
+                string values = recorded.Substring(at + RimNames[r].Length + 1).Split('|')[0];
+                string[] parts = values.Split(',');
+                if (parts.Length != 7)
+                {
+                    line.Append(" missing;");
+                    continue;
+                }
+                var local = new Vector3(float.Parse(parts[0], NumberStyles.Float, Inv),
+                    float.Parse(parts[1], NumberStyles.Float, Inv), float.Parse(parts[2], NumberStyles.Float, Inv));
+                Vector3 authored = rim.parent.TransformPoint(local);
+                Vector3 from = Vector3.ProjectOnPlane(authored - sweep.Pivot, Vector3.up);
+                Vector3 to = Vector3.ProjectOnPlane(rim.position - sweep.Pivot, Vector3.up);
+                line.Append(" turned ").Append(F(Vector3.SignedAngle(from, to, Vector3.up))).Append(" deg round the " +
+                    "pivot (seen from above, + clockwise), at ").Append(V(rim.position)).Append(';');
+            }
+            WriteLine(line.ToString());
+        }
+
+        private static int CountBlocks(Renderer[] renderers)
+        {
+            int count = 0;
+            foreach (Renderer renderer in renderers)
+                if (renderer != null && renderer.HasPropertyBlock())
+                    count++;
+            return count;
+        }
+
+        private void CheckPosterBlocks(AurelleDisplayDrift drift, bool expected, string when)
+        {
+            if (drift == null) return;
+            int with = 0;
+            var slots = new StringBuilder();
+            for (int i = 0; i < drift.ScreenCount; i++)
+            {
+                MeshRenderer screen = drift.GetScreen(i);
+                if (screen != null && screen.HasPropertyBlock()) with++;
+                slots.Append(i > 0 ? ", " : "").Append(drift.GetSlot(i)).Append(" of ")
+                    .Append(screen != null ? screen.sharedMaterials.Length : 0);
+            }
+            Check(with == (expected ? drift.ScreenCount : 0), "ambient " + when + ": " + with + " of " +
+                                                               drift.ScreenCount + " posters with a property block " +
+                                                               "(material slots " + slots + ")");
+        }
+
+        // The managed allocations per frame over GcFrames frames (the editor's own included).
+        private IEnumerator MeasureGc(ProfilerRecorder gc, string label)
+        {
+            if (!gc.Valid)
+            {
+                WriteLine("NOTE ambient " + label + ": the GC counter is not available here");
+                yield break;
+            }
+            yield return null;
+            long total = 0, max = 0;
+            int allocating = 0;
+            for (int i = 0; i < GcFrames; i++)
+            {
+                yield return null;
+                long bytes = gc.LastValue;
+                total += bytes;
+                max = Math.Max(max, bytes);
+                if (bytes > 0) allocating++;
+            }
+            WriteLine("ambient " + label + ": managed allocations over " + GcFrames + " frames: " +
+                      ((double)total / GcFrames).ToString("0.#", Inv) + " B per frame on average, " + max +
+                      " B at most, " + allocating + " frames allocating (Play Mode in the editor, editor included)");
+        }
+
+        // The hero car's box (rest) on the shot as the camera stands, in shot pixels from the bottom left (the rows of
+        // GetPixels32).
+        private RectInt CarScreenBox()
+        {
+            float xMin = float.MaxValue, yMin = float.MaxValue, xMax = float.MinValue, yMax = float.MinValue;
+            Vector3 min = carBounds.min, max = carBounds.max;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var point = new Vector3((corner & 1) == 0 ? min.x : max.x, (corner & 2) == 0 ? min.y : max.y,
+                    (corner & 4) == 0 ? min.z : max.z);
+                Vector3 screen = shotCamera.WorldToScreenPoint(point);
+                // The camera draws into the target at Supersample times the shot's size.
+                float x = screen.x * ShotWidth / shotCamera.pixelWidth, y = screen.y * ShotHeight / shotCamera.pixelHeight;
+                xMin = Mathf.Min(xMin, x);
+                yMin = Mathf.Min(yMin, y);
+                xMax = Mathf.Max(xMax, x);
+                yMax = Mathf.Max(yMax, y);
+            }
+            int x0 = Mathf.Clamp(Mathf.FloorToInt(xMin), 0, ShotWidth - 1), y0 = Mathf.Clamp(Mathf.FloorToInt(yMin), 0,
+                ShotHeight - 1);
+            int x1 = Mathf.Clamp(Mathf.CeilToInt(xMax), x0 + 1, ShotWidth), y1 = Mathf.Clamp(Mathf.CeilToInt(yMax), y0 + 1,
+                ShotHeight);
+            return new RectInt(x0, y0, x1 - x0, y1 - y0);
+        }
+
+        // The mean absolute difference of two shots in a box (0-255 over the colour channels), and the share of its
+        // pixels off by more than 8 in a channel.
+        private static double Difference(Color32[] a, Color32[] b, RectInt box, out double share)
+        {
+            share = 0.0;
+            if (a == null || b == null || a.Length != b.Length || a.Length != ShotWidth * ShotHeight || box.width <= 0 ||
+                box.height <= 0)
+                return -1.0;
+            long sum = 0, off = 0;
+            for (int y = box.yMin; y < box.yMax; y++)
+            for (int x = box.xMin; x < box.xMax; x++)
+            {
+                int i = y * ShotWidth + x;
+                int dr = Math.Abs(a[i].r - b[i].r), dg = Math.Abs(a[i].g - b[i].g), db = Math.Abs(a[i].b - b[i].b);
+                sum += dr + dg + db;
+                if (dr > 8 || dg > 8 || db > 8) off++;
+            }
+            long count = (long)box.width * box.height;
+            share = (double)off / count;
+            return (double)sum / (3.0 * count);
+        }
+
         // -------------------------------------------------------------- rendering
 
         private void MakeCamera()
@@ -2031,12 +2675,20 @@ public static class CarExplorerExplodeShots
             to.volumeTrigger = shotCamera.transform;
             to.dithering = from.dithering;
             to.stopNaN = from.stopNaN;
-            target = new RenderTexture(ShotWidth, ShotHeight, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            target = new RenderTexture(ShotWidth * Supersample, ShotHeight * Supersample, 24, RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.sRGB)
             {
                 name = "Car Explorer Explode Shot",
-                antiAliasing = 1
+                antiAliasing = ShotMsaa,
+                filterMode = FilterMode.Bilinear
             };
             target.Create();
+            small = new RenderTexture(ShotWidth, ShotHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            {
+                name = "Car Explorer Explode Shot Resolved",
+                antiAliasing = 1
+            };
+            small.Create();
             shotCamera.targetTexture = target;
             shotCamera.aspect = (float)ShotWidth / ShotHeight;
         }
@@ -2217,19 +2869,24 @@ public static class CarExplorerExplodeShots
             RenderNow(file, position);
         }
 
-        private void RenderNow(string file, Vector3 position)
+        // Renders the shot camera into file; with keepPixels, also returns the image's pixels.
+        private Color32[] RenderNow(string file, Vector3 position, bool keepPixels = false)
         {
             shotCamera.Render();
+            // The MSAA resolve and a 2:1 box filter (a bilinear tap at the corner shared by four source pixels).
+            Graphics.Blit(target, small);
             RenderTexture previous = RenderTexture.active;
-            RenderTexture.active = target;
+            RenderTexture.active = small;
             var image = new Texture2D(ShotWidth, ShotHeight, TextureFormat.RGB24, false);
             image.ReadPixels(new Rect(0f, 0f, ShotWidth, ShotHeight), 0, 0, false);
             image.Apply(false);
             RenderTexture.active = previous;
+            Color32[] pixels = keepPixels ? image.GetPixels32() : null;
             File.WriteAllBytes(Path.Combine(Output, file), image.EncodeToPNG());
             Discard(image);
             shots++;
             WriteLine("shot " + file + " from " + V(position));
+            return pixels;
         }
     }
 }
