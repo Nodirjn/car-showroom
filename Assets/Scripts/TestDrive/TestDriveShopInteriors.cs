@@ -512,7 +512,7 @@ public sealed class TestDriveShopInteriors : MonoBehaviour
                 c.Box(c.Glow(new Color(0.85f, 0.92f, 1f), 0.8f), new Vector3(w * 0.5f - 1.105f, FloorY + 1.05f, z), new Vector3(0.01f, 1.7f, 0.7f));
                 for (int lvl = 0; lvl < 4; lvl++)
                     for (int k = 0; k < 5; k++)
-                        c.Cyl(c.M(ProductColours[(lvl * 5 + k + (int)(z * 3)) % ProductColours.Length], 0.1f, 0.7f), new Vector3(w * 0.5f - 1.0f, FloorY + 0.4f + lvl * 0.42f, z - 0.28f + k * 0.14f), 0.035f, 0.25f);
+                        c.Cyl(c.M(ProductColours[((lvl * 5 + k + (int)(z * 3)) % ProductColours.Length + ProductColours.Length) % ProductColours.Length], 0.1f, 0.7f), new Vector3(w * 0.5f - 1.0f, FloorY + 0.4f + lvl * 0.42f, z - 0.28f + k * 0.14f), 0.035f, 0.25f);
             }
         else
         {
