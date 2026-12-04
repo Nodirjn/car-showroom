@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using UnityEngine;
 
 /// <summary>One HUD string in English and Uzbek (Latin script).</summary>
 public readonly struct HudString
@@ -65,6 +66,15 @@ public static class CarExplorerHudText
     public static readonly HudString StatusOut = new HudString("OUT OF THE CAR", "CHIQARILGAN");
     public static readonly HudString StatusApart = new HudString("APART", "AJRATILGAN");
     public static readonly HudString StatusMoving = new HudString("MOVING", "HARAKATDA");
+    public static readonly HudString StatusIsolated = new HudString("ISOLATED", "ALOHIDA");
+    public static readonly HudString StatusDropped = new HudString("MOVED BY HAND", "QO‘LDA SURILGAN");
+
+    // Indexed by CarExplorerView: the strip's chip with nothing selected (none in the normal view).
+    public static readonly HudString[] ViewChips =
+    {
+        new HudString(string.Empty, string.Empty), new HudString("X-RAY", "RENTGEN"),
+        new HudString("EXPLODED VIEW", "AJRATILGAN KO‘RINISH")
+    };
 
     public static readonly HudString TakeOut = new HudString("Take out", "Chiqarish");
     public static readonly HudString Explode = new HudString("Explode", "Ajratish");
@@ -73,6 +83,17 @@ public static class CarExplorerHudText
     public static readonly HudString Reset = new HudString("Reset", "Asl holat");
     public static readonly HudString Inspect = new HudString("Inspect", "Yaqindan ko‘rish");
     public static readonly HudString ExitInspect = new HudString("Exit inspect", "Yurishga qaytish");
+
+    // The Adjust page: tiles, sliders and pills, and the strip's Back arrow.
+    public static readonly HudString Isolate = new HudString("Isolate", "Alohida ko‘rsatish");
+    public static readonly HudString TakeApart = new HudString("Take apart", "Qismlarga ajratish");
+    public static readonly HudString PlaceInFront = new HudString("Place in front of me", "Oldimga keltirish");
+    public static readonly HudString ReturnParts = new HudString("Return parts", "Qismlarni qaytarish");
+    public static readonly HudString Expand = new HudString("Expand", "Yoyish");
+    public static readonly HudString Rotate = new HudString("Rotate", "Burish");
+    public static readonly HudString Back = new HudString("Back", "Orqaga");
+    public static readonly HudString ResetPose = new HudString("Reset pose", "Joylashuvni tiklash");
+    public static readonly HudString ResetAll = new HudString("Reset all", "Asl holat");
 
     public static readonly HudString StructureTab = new HudString("Structure", "Tuzilma");
     public static readonly HudString ExploreChip = new HudString("Click a part to explore", "Qismni bosib o‘rganing");
@@ -84,19 +105,155 @@ public static class CarExplorerHudText
         "Avtomobildagi qismni yoki TUZILMA ro‘yxatidagi qatorni tanlang. " +
         "Ajratish tanlangan bo‘lakni bosqichma-bosqich ochadi.");
 
-    public static readonly HudString GreetingTitle = new HudString("Remy · Consultant", "Remy · Konsultant");
-    public static readonly HudString GreetingBody = new HudString(
-        "Welcome to Aurelle! Select any part of the car, or a row in STRUCTURE, and I will explain how it works.",
-        "Aurelle ko‘rgazma zaliga xush kelibsiz! Avtomobilning istalgan qismini yoki TUZILMA ro‘yxatidagi " +
-        "qatorni tanlang, men uning qanday ishlashini tushuntiraman.");
+    // Indexed by CarExplorerPanelTab: Adjust, Explore, Engineer, Options.
+    public static readonly HudString[] Tabs =
+    {
+        new HudString("Adjust", "Amallar"), new HudString("Explore", "O‘rganish"),
+        new HudString("Engineer", "Muhandis"), new HudString("Options", "Sozlamalar")
+    };
+    public static readonly HudString About = new HudString("About", "Tavsif");
+
+    public static readonly HudString OverviewHintDesktop = new HudString(
+        "Click a part of the car to select it, or open Structure above. Adjust has the tools: explode, X-ray, " +
+        "isolate, take out.",
+        "Tanlash uchun avtomobil qismini bosing yoki yuqoridagi Tuzilmani oching. Amallar bo‘limida asboblar bor: " +
+        "ajratish, rentgen, alohida ko‘rsatish, chiqarish.");
+    public static readonly HudString OverviewHintXr = new HudString(
+        "Point at a part of the car and pinch, or pull the trigger, to select it. Structure lists every part. " +
+        "Adjust has the tools: explode, X-ray, isolate, take out.",
+        "Tanlash uchun avtomobil qismiga qaratib chimdang yoki tetikni bosing. Tuzilmada barcha qismlar bor. " +
+        "Amallar bo‘limida asboblar bor: ajratish, rentgen, alohida ko‘rsatish, chiqarish.");
+
+    // The Engineer page: the callouts, the assembly sequence, the section and the estimated data.
+    public static readonly HudString Callouts = new HudString("Callouts", "Izohlar");
+    public static readonly HudString Assemble = new HudString("Assemble", "Yig‘ib ko‘rsatish");
+    public static readonly HudString Disassemble = new HudString("Disassemble", "Ajratib ko‘rsatish");
+    public static readonly HudString Section = new HudString("Section", "Kesim");
+    public static readonly HudString SectionAt = new HudString("Cut at", "Kesim joyi");
+    public static readonly HudString AssemblyCaption = new HudString("ASSEMBLY", "YIG‘ISH");
+    public static readonly HudString SectionCaption = new HudString("SECTION", "KESIM");
+    public static readonly HudString DataCaption = new HudString("ENGINEERING DATA", "TEXNIK KO‘RSATKICHLAR");
+    public static readonly HudString MassCaption = new HudString("Mass", "Massa");
+    public static readonly HudString Heaviest = new HudString("Heaviest", "Eng og‘iri");
+    public static readonly HudString ShareCaption = new HudString("Share", "Ulushi");
+    /// <summary>A part's share of the unit above it: the percentage, then the unit's name.</summary>
+    public static readonly HudString ShareFormat = new HudString("{0} of {1}", "{1} massasining {0}");
+    public static readonly HudString NotGiven = new HudString("Not given", "Ko‘rsatilmagan");
+    public static readonly HudString Measuring = new HudString("measuring...", "o‘lchanmoqda...");
+    public static readonly HudString NotDrawn = new HudString("not shown now", "hozir ko‘rinmaydi");
+    /// <summary>After a callout's mass when the label stands for several identical parts.</summary>
+    public static readonly HudString Each = new HudString(" each", " har biri");
+    /// <summary>
+    /// The vehicle's estimated mass on the Engineer page: the estimate, then what it counts (the modelled parts
+    /// only, without fluids, the battery's charge or paint).
+    /// </summary>
+    public static readonly HudString VehicleMassFormat =
+        new HudString("{0}, modelled parts, dry", "{0}, modeldagi qismlar, quruq");
+    /// <summary>A material the estimate assumed (the part names none of its own): the class's name.</summary>
+    public static readonly HudString AssumedFormat = new HudString("{0} (assumed)", "{0} (taxminiy)");
+
+    // Indexed by CarExplorerMaterialClass.
+    public static readonly HudString[] MaterialClasses =
+    {
+        new HudString("Unknown material", "Aniqlanmagan material"), new HudString("Steel", "Po‘lat"),
+        new HudString("Cast iron", "Cho‘yan"), new HudString("Aluminium", "Alyuminiy"),
+        new HudString("Magnesium alloy", "Magniy qotishmasi"), new HudString("Titanium", "Titan"),
+        new HudString("Zinc alloy", "Rux qotishmasi"), new HudString("Copper", "Mis"),
+        new HudString("Brass or bronze", "Latun yoki bronza"), new HudString("Copper cable", "Mis kabel"),
+        new HudString("Rubber", "Rezina"), new HudString("Plastic", "Plastmassa"),
+        new HudString("Glass-filled plastic", "Shisha tolali plastmassa"), new HudString("Glass", "Shisha"),
+        new HudString("Leather and foam", "Charm va ko‘pik"), new HudString("Textile", "Mato"),
+        new HudString("Carbon fibre", "Uglerod tola"), new HudString("Ceramic", "Keramika"),
+        new HudString("Filter media", "Filtr materiali")
+    };
+
+    /// <summary>
+    /// The words of a part's name that tell mirrored or repeated twins apart, any case: the end (front, rear) at 0 and
+    /// 1, the side (left, right) at 2 and 3. The callouts drop them to name a group of twins ("Wheel x4"). Each
+    /// language's own.
+    /// </summary>
+    public static readonly string[] SideWordsEnglish = { "front", "rear", "left", "right" };
+    public static readonly string[] SideWordsUzbek = { "old", "orqa", "chap", "o‘ng" };
+    /// <summary>
+    /// The assembly sequence's caption: the stage's number, the number of stages and the stage's name.
+    /// </summary>
+    public static readonly HudString StageFormat =
+        new HudString("Stage {0} of {1}: {2}", "{0}-bosqich ({1} tadan): {2}");
+    /// <summary>The caption while no sequence plays: the number of stages.</summary>
+    public static readonly HudString StagesIdleFormat = new HudString("{0} stages, from frame to trim",
+        "{0} bosqich: ramadan bezaklargacha");
+
+    // Indexed by CarExplorerAssemblyStage.
+    public static readonly HudString[] AssemblyStages =
+    {
+        new HudString("Frame", "Rama"), new HudString("Suspension", "Osma"),
+        new HudString("Wheels", "G‘ildiraklar"), new HudString("Powertrain", "Kuch agregati"),
+        new HudString("Interior", "Salon"), new HudString("Body", "Kuzov"), new HudString("Glass", "Oynalar"),
+        new HudString("Trim", "Bezaklar")
+    };
+
+    // Indexed by CarExplorerSectionAxis.
+    public static readonly HudString[] SectionAxes =
+    {
+        new HudString("Length", "Uzunlik"), new HudString("Width", "Kenglik"), new HudString("Height", "Balandlik")
+    };
+
+    /// <summary>
+    /// An estimated mass as the panel and the callouts show it: "est. 420 g", "est. 12.4 kg", "est. 1,262 kg" (Uzbek
+    /// "taxm. 12,4 kg", "taxm. 1 262 kg").
+    /// </summary>
+    public static string EstimatedMass(float kilograms, bool uzbek)
+    {
+        string prefix = uzbek ? "taxm. " : "est. ";
+        System.Globalization.NumberFormatInfo format = uzbek ? UzbekNumbers : EnglishNumbers;
+        if (kilograms < 1f)
+            return prefix + Mathf.Max(1f, Mathf.Round(kilograms * 1000f)).ToString("0", format) + " g";
+        if (kilograms < 100f) return prefix + kilograms.ToString("0.0", format) + " kg";
+        return prefix + kilograms.ToString("#,0", format) + " kg";
+    }
+
+    private static readonly System.Globalization.NumberFormatInfo EnglishNumbers =
+        System.Globalization.CultureInfo.InvariantCulture.NumberFormat;
+    private static readonly System.Globalization.NumberFormatInfo UzbekNumbers =
+        new System.Globalization.NumberFormatInfo { NumberDecimalSeparator = ",", NumberGroupSeparator = " " };
+
+    // The Options page.
+    public static readonly HudString LanguageCaption = new HudString("LANGUAGE", "TIL");
+    // Each language's name in its own language, the same in both columns.
+    public static readonly HudString EnglishName = new HudString("English", "English");
+    public static readonly HudString UzbekName = new HudString("O‘zbekcha", "O‘zbekcha");
+    public static readonly HudString PanelCaption = new HudString("PANEL", "PANEL");
+    public static readonly HudString BringPanel = new HudString("Bring panel to me", "Panelni chaqirish");
+    public static readonly HudString FollowMe = new HudString("Follow me", "Men bilan yurish");
+    public static readonly HudString HelpLabel = new HudString("Help", "Yordam");
+    public static readonly HudString HidePanels = new HudString("Hide panels", "Panellarni yashirish");
+    public static readonly HudString PanelFollowsNote = new HudString(
+        "The panel stands beside the car on your side. Move it with the bar under it; it then stays where you put it.",
+        "Panel avtomobil yonida, siz turgan tomonda turadi. Uni ostidagi tutqich bilan ko‘chiring; keyin u siz " +
+        "qo‘ygan joyda qoladi.");
+    public static readonly HudString PanelPinnedNote = new HudString(
+        "The panel stays where you put it. Follow me or Bring panel to me puts it back beside the car.",
+        "Panel siz qo‘ygan joyda turadi. Men bilan yurish yoki Panelni chaqirish uni avtomobil yoniga qaytaradi.");
+    public static readonly HudString DesktopOptionsNote = new HudString(
+        "Keys 1 to 4 switch the tabs; H opens the help.",
+        "1 dan 4 gacha tugmalar bo‘limlarni almashtiradi; H yordamni ochadi.");
+    /// <summary>Options note on the floating desktop panel.</summary>
+    public static readonly HudString FloatingOptionsNote = new HudString(
+        "The panel stands beside the car. 1 to 4 switch the tabs, C folds the panel, H opens the help; drag the " +
+        "white bar under it to move it.",
+        "Panel avtomobil yonida turadi. 1 dan 4 gacha tugmalar bo‘limlarni almashtiradi, C panelni yig‘adi, H " +
+        "yordamni ochadi; ko‘chirish uchun ostidagi oq tutqichni suring.");
 
     public static readonly HudString HelpTitle = new HudString("Controls", "Boshqaruv");
     public static readonly HudString HelpDesktop = new HudString("KEYBOARD AND MOUSE", "KLAVIATURA VA SICHQONCHA");
     public static readonly HudString HelpXr = new HudString("XR CONTROLLERS", "XR KONTROLLERLARI");
+    public static readonly HudString HelpHands = new HudString("HANDS", "QO‘LLAR");
     public static readonly HudString HelpCloseDesktop = new HudString(
         "H or click outside to close", "Yopish uchun H yoki tashqariga bosing");
     public static readonly HudString HelpCloseXr = new HudString(
-        "Point and pull the trigger outside to close", "Yopish uchun tashqariga qaratib tetikni bosing");
+        "Press ? again to close", "Yopish uchun ? tugmasini yana bosing");
+    public static readonly HudString HelpCloseFloating = new HudString(
+        "H or ? again to close", "Yopish uchun H yoki ? tugmasini yana bosing");
 
     public static readonly HudString CursorLocked = new HudString("free the cursor", "kursorni bo‘shatish");
     public static readonly HudString CursorFree = new HudString("look around", "atrofga qarash");
@@ -111,14 +268,13 @@ public static class CarExplorerHudText
         new HudKey("H", "help", "yordam")
     };
 
-    /// <summary>Desktop hint near the car while something is selected: F frames it with the inspect camera.</summary>
+    /// <summary>Desktop hint near the car while something is selected.</summary>
     public static readonly HudKey[] HintNearSelected =
     {
-        new HudKey("WASD", "move", "yurish"), new HudKey("Mouse", "Sichqoncha", "look", "qarash"),
-        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("F", "inspect", "yaqindan ko‘rish"),
-        new HudKey("T", "X-ray", "rentgen"), new HudKey("O", "explode", "ajratish"), new HudKey("R", "back", "orqaga"),
-        new HudKey("Tab", "cursor", "kursor"), new HudKey("I", "hide panels", "panellarni yashirish"),
-        new HudKey("H", "help", "yordam")
+        new HudKey("WASD", "move", "yurish"), new HudKey("Click", "Bosish", "select", "tanlash"),
+        new HudKey("F", "inspect", "yaqindan ko‘rish"), new HudKey("X", "isolate", "alohida"),
+        new HudKey("B", "bring", "keltirish"), new HudKey("R", "back", "orqaga"),
+        new HudKey("Tab", "cursor", "kursor"), new HudKey("H", "help", "yordam")
     };
 
     /// <summary>Desktop hint near the car while the visitor has hidden the panels (I).</summary>
@@ -175,6 +331,15 @@ public static class CarExplorerHudText
         new HudKey("Menu", "Menyu", "reset", "asl holat")
     };
 
+    /// <summary>XR hint line while tracked hands are in use (at most four entries).</summary>
+    public static readonly HudKey[] HintXrHands =
+    {
+        new HudKey("Pinch", "Chimdish", "select", "tanlash"),
+        new HudKey("Pinch and pull", "Chimdib tortish", "take a part", "qismni olish"),
+        new HudKey("Fingertip", "Barmoq uchi", "press the panel", "panelni bosish"),
+        new HudKey("Bar", "Tutqich", "move the panel", "panelni ko‘chirish")
+    };
+
     public static readonly HudKey[] HelpDesktopKeys =
     {
         new HudKey("WASD", "Walk (arrow keys too)", "Yurish (strelkalar ham)"),
@@ -182,34 +347,108 @@ public static class CarExplorerHudText
             "Kursor qulflanganda atrofga qarash"),
         new HudKey("Click", "Bosish", "Select a part: screen centre, or the pointer when the cursor is free",
             "Qismni tanlash: ekran markazi yoki erkin kursor"),
-        new HudKey("2× click", "2× bosish", "A row in STRUCTURE: take it apart one level",
-            "TUZILMA qatori: bir bosqich ajratish"),
+        new HudKey("Row", "Qator", "Structure: click a row to select it, again for its card; its icon takes it apart",
+            "Tuzilma: qatorni bosing, u tanlanadi; yana bossangiz, tavsifi ochiladi; belgisi uni ajratadi"),
         new HudKey("F", "Inspect the selection: drag to orbit, right-drag to pan, wheel to zoom; F or Esc walks on",
             "Tanlanganni yaqindan ko‘rish: sudrab aylantiring, o‘ng tugma bilan suring, g‘ildirak bilan " +
             "yaqinlashtiring; F yoki Esc — yurishga qaytish"),
         new HudKey("T", "X-ray on / off", "Rentgenni yoqish / o‘chirish"),
         new HudKey("O", "Explode the whole car", "Butun avtomobilni ajratish"),
         new HudKey("R", "One step back", "Bir qadam orqaga"),
+        new HudKey("X", "Isolate the selection / show the whole car",
+            "Tanlanganni alohida ko‘rsatish / butun avtomobil"),
+        new HudKey("B", "Place the selection in front of me", "Tanlanganni oldimga keltirish"),
+        new HudKey("- / =", "Expand the exploded car less / more", "Ajratilgan avtomobilni kamroq / ko‘proq yoyish"),
+        new HudKey(", / .", "Rotate the unit that is out", "Chiqarilgan bo‘lakni burish"),
+        new HudKey("Home", "Complete car (reset all)", "To‘liq avtomobil (asl holat)"),
+        new HudKey("1 2 3 4", "Tabs: Adjust, Explore, Engineer, Options",
+            "Bo‘limlar: Amallar, O‘rganish, Muhandis, Sozlamalar"),
         new HudKey("Esc", "Clear the selection, free the cursor", "Tanlovni bekor qilish, kursorni bo‘shatish"),
         new HudKey("Tab", "Free / lock the cursor to use the panels",
             "Panellar uchun kursorni bo‘shatish / qulflash"),
         new HudKey("E", "Entrance doors: they open as you approach; E opens or closes them by hand",
             "Kirish eshiklari yaqinlashganda o‘zi ochiladi; E — qo‘lda ochish / yopish"),
-        new HudKey("P", "STRUCTURE tree: open / close", "TUZILMA daraxti: ochish / yopish"),
+        new HudKey("P", "Explore: Structure list on / off", "O‘rganish: Tuzilma ro‘yxatini ochish / yopish"),
         new HudKey("I", "Hide / show all panels", "Barcha panellarni yashirish / ko‘rsatish"),
         new HudKey("Q / U", "English / Uzbek", "Inglizcha / O‘zbekcha"),
         new HudKey("H", "This help", "Ushbu yordam")
     };
 
+    /// <summary>XR help with controllers.</summary>
     public static readonly HudKey[] HelpXrKeys =
     {
-        new HudKey("Trigger", "Tetik", "Select a part, press a panel button", "Qismni tanlash, panel tugmasini bosish"),
-        new HudKey("Grip", "Yon tugma", "Grab a part and look at it closely", "Qismni ushlab, yaqindan ko‘rish"),
+        new HudKey("Trigger", "Tetik",
+            "Select a part along the ray: it comes out, or its next level opens; press panel buttons",
+            "Nur bo‘ylab qismni tanlash: u chiqadi yoki keyingi bosqichi ochiladi; panel tugmalarini bosish"),
+        new HudKey("Grip", "Yon tugma",
+            "Grab a part; let go and it stays there, let go at its blue outline and it goes back",
+            "Qismni ushlash; qo‘yib yuborsangiz, o‘sha joyda qoladi, ko‘k izida qo‘yib yuborsangiz, joyiga qaytadi"),
         new HudKey("A", "Next view: normal, X-ray, exploded", "Keyingi ko‘rinish: oddiy, rentgen, ajratilgan"),
         new HudKey("B", "One step back", "Bir qadam orqaga"),
         new HudKey("Menu", "Menyu", "Complete car (left controller)", "To‘liq avtomobil (chap kontroller)"),
+        new HudKey("Stick", "Joystik", "Scroll a list on the panel", "Paneldagi ro‘yxatni aylantirish"),
+        new HudKey("Bar", "Tutqich",
+            "Point at the white bar under the panel and hold the trigger, or grip it up close, to move the panel",
+            "Panelni ko‘chirish uchun uning ostidagi oq tutqichga qaratib tetikni bosib turing yoki yaqindan yon " +
+            "tugma bilan ushlang"),
         new HudKey("Sticks", "Joystiklar", "Move and turn", "Yurish va burilish")
     };
+
+    /// <summary>XR help while tracked hands are in use.</summary>
+    public static readonly HudKey[] HelpHandsKeys =
+    {
+        new HudKey("Pinch", "Chimdish",
+            "Point at a part and pinch briefly: it is selected and comes out, or its next level opens",
+            "Qismga qaratib qisqa chimdang: u tanlanadi va chiqadi yoki keyingi bosqichi ochiladi"),
+        new HudKey("Pinch and pull", "Chimdib tortish",
+            "Hold the pinch and move the hand: the part comes with it; let go and it stays there",
+            "Chimdib turib qo‘lni siljiting: qism u bilan birga keladi; qo‘yib yuborsangiz, o‘sha joyda qoladi"),
+        new HudKey("Blue outline", "Ko‘k iz",
+            "Let go of a part at its blue outline to put it back; Return parts on Adjust brings them all back",
+            "Qismni joyiga qaytarish uchun uni ko‘k izida qo‘yib yuboring; Amallar bo‘limidagi Qismlarni qaytarish " +
+            "hammasini qaytaradi"),
+        new HudKey("Fingertip", "Barmoq uchi",
+            "Close up, touch the panel: tabs, tiles and buttons; slide a slider along its track",
+            "Yaqindan panelga teging: bo‘limlar, plitkalar va tugmalar; slayderni yo‘lagi bo‘ylab suring"),
+        new HudKey("Point and pinch", "Qaratib chimdish",
+            "Use the panel from further away with the hand's ray",
+            "Panelni uzoqroqdan qo‘l nuri bilan boshqaring"),
+        new HudKey("Bar", "Tutqich",
+            "Pinch the white bar under the panel to move it; it then stays where you put it",
+            "Panelni ko‘chirish uchun uning ostidagi oq tutqichni chimdang; keyin u siz qo‘ygan joyda qoladi"),
+        new HudKey("Back", "Orqaga",
+            "One step back: the arrow at the top left of the panel",
+            "Bir qadam orqaga: panelning yuqori chap burchagidagi strelka")
+    };
+
+    /// <summary>
+    /// The floating desktop panel's help, in its page area: the keyboard and mouse in short rows, two columns of ten
+    /// (moving and selecting, then the car and the panel; I hides the panel, C folds it to its strip and opens it).
+    /// </summary>
+    public static readonly HudKey[] HelpFloatingKeys =
+    {
+        new HudKey("WASD", "Walk (arrow keys too)", "Yurish (strelkalar ham)"),
+        new HudKey("Mouse", "Sichqoncha", "Look around", "Atrofga qarash"),
+        new HudKey("Tab", "Free / lock the cursor", "Kursorni bo‘shatish / qulflash"),
+        new HudKey("Click", "Bosish", "Select a part", "Qismni tanlash"),
+        new HudKey("F", "Inspect the selection", "Yaqindan ko‘rish"),
+        new HudKey("Esc", "Clear the selection", "Tanlovni bekor qilish"),
+        new HudKey("R", "One step back", "Bir qadam orqaga"),
+        new HudKey("Home", "Complete car (reset all)", "To‘liq avtomobil (asl holat)"),
+        new HudKey("E", "Entrance doors", "Kirish eshiklari"),
+        new HudKey("Q / U", "English / Uzbek", "Inglizcha / O‘zbekcha"),
+        new HudKey("T", "X-ray on / off", "Rentgenni yoqish / o‘chirish"),
+        new HudKey("O", "Explode the whole car", "Butun avtomobilni ajratish"),
+        new HudKey("- / =", "Expand less / more", "Kamroq / ko‘proq yoyish"),
+        new HudKey("X", "Isolate the selection", "Alohida ko‘rsatish"),
+        new HudKey("B", "Place it in front of me", "Oldimga keltirish"),
+        new HudKey(", / .", "Rotate the unit that is out", "Chiqarilgan bo‘lakni burish"),
+        new HudKey("1 2 3 4", "Panel tabs", "Panel bo‘limlari"),
+        new HudKey("P", "Structure list on / off", "Tuzilma ro‘yxatini ochish / yopish"),
+        new HudKey("I / C", "Hide / fold the panel", "Panelni yashirish / yig‘ish"),
+        new HudKey("H", "This help", "Ushbu yordam")
+    };
+
     // ------------------------------------------------------------------ materials
 
     private static Dictionary<string, string> materialTerms;

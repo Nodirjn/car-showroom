@@ -7,9 +7,9 @@ using UnityEngine.Rendering;
 // - the normal view: the car's own parts (95 renderers);
 // - the X-ray overview: the inner content (the V6 and the internals, 738 renderers at Low) and the car's solid parts
 //   (the glass shell stays as it is).
-// Both need the view at rest with nothing out, apart, moving, gliding back or grabbed, and no part of theirs selected,
-// hovered, dimmed or ghosted (no property block). In every other state, and in the frame a change starts, the parts
-// draw themselves as before. The parts stay enabled behind a proxy (forceRenderingOff only), so picking treats them as
+// Both need the view at rest with nothing out, apart, moving, gliding back, grabbed or cut by the section, and no part
+// of theirs selected, hovered, dimmed or ghosted (no property block). In every other state, and in the frame a change
+// starts, the parts draw themselves as before. The parts stay enabled behind a proxy (forceRenderingOff only), so picking treats them as
 // visible, and their transforms and materials are never touched. A part whose mesh has no CPU access draws itself.
 public partial class CarExplorerController
 {
@@ -37,11 +37,15 @@ public partial class CarExplorerController
 
     private static bool IsHiddenByLowProxy(Renderer renderer) => lowProxyHidden.Contains(renderer);
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetLowProxyStatics() => lowProxyHidden.Clear();
+
     private void LateUpdate()
     {
         if (!initialized || QualitySettings.GetQualityLevel() > LowProxyMaxQualityLevel)
             return;
-        bool atRest = takenOut == null && openPath.Count == 0 && transitionT >= 1f && returningParts.Count == 0 && !ghostAnimating;
+        bool atRest = takenOut == null && openPath.Count == 0 && transitionT >= 1f && returningParts.Count == 0 &&
+                      !ghostAnimating && !scrubbing && !adjusting && !sectionOn;
         bool normal = atRest && view == CarExplorerView.Normal;
         bool xray = atRest && view == CarExplorerView.XRay;
         if (xray)
@@ -66,11 +70,18 @@ public partial class CarExplorerController
 
     private bool IsLowProxyClean(LowProxy proxy)
     {
+        // The isolation switches renderers off, a part left where it was released stands off its place and the
+        // section's cut hides parts: none of them is a property block, and the proxy would draw the whole car at rest
+        // over them.
+        if (isolated != null || droppedParts.Count > 0 || sectionOn)
+            return false;
         List<Part> candidates = proxy.Built ? proxy.Parts : parts;
         foreach (Part part in candidates)
         {
             if (!proxy.Built && !IsInLowProxy(proxy, part)) continue;
-            if (part.Tint != 0 || (part.GrabInteractable != null && part.GrabInteractable.isSelected))
+            // A hand's pinch that is not a hold yet keeps the part still (CarExplorerXrInput): it does not count.
+            if (part.Tint != 0 || part.Section != SectionCut.None ||
+                (part.GrabInteractable != null && part.GrabInteractable.isSelected && !part.GrabFrozen))
                 return false;
             foreach (Renderer renderer in part.Renderers)
                 if (renderer != null && renderer.HasPropertyBlock())

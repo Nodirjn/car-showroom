@@ -4,9 +4,9 @@ using UnityEngine;
 /// Soft ambient-occlusion shadow under the hero car: a transparent quad on the podium deck carrying a texture the
 /// render setup tool generates from the car's footprint (Assets/Materials/Realism/Rendering). It works at every
 /// quality level (URP Unlit, alpha blended). The car's parts move, the footprint does not, so the shadow fades out
-/// while the Car Explorer has anything out of the car or exploded, stays out while those parts travel back, and fades
-/// back in once the car is whole and at rest. The X-ray view keeps it (the car is still there). Reads
-/// <see cref="CarExplorerModels.Current"/> only; allocation-free per frame.
+/// while the Car Explorer has anything out of the car or exploded, or draws one node alone (isolated), stays out while
+/// those parts travel back, and fades back in once the car is whole and at rest. The X-ray view keeps it (the car is
+/// still there). Reads <see cref="CarExplorerModels.Current"/> only; allocation-free per frame.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class AurelleHeroContactShadow : MonoBehaviour
@@ -42,7 +42,8 @@ public sealed class AurelleHeroContactShadow : MonoBehaviour
     {
         ICarExplorerModel model = CarExplorerModels.Current;
         if (model == null) { partsWereOut = false; return opacity; }
-        bool partsOut = model.View == CarExplorerView.Exploded || model.TakenOut != null;
+        // An isolated car is not the whole car either (only one node's parts are drawn).
+        bool partsOut = model.View == CarExplorerView.Exploded || model.TakenOut != null || model.IsIsolated;
         if (partsOut) { partsWereOut = true; return 0f; }
         // Parts that are still travelling back keep the shadow off until the car is whole again.
         if (model.IsMoving && partsWereOut) return 0f;

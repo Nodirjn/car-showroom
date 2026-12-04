@@ -535,8 +535,8 @@ public sealed class DesktopWalkthroughController : MonoBehaviour, ICarExplorerSt
     {
         if (mouse == null || !mouse.leftButton.wasPressedThisFrame) return;
         bool locked = Cursor.lockState == CursorLockMode.Locked;
-        // Clicks on the HUD are the HUD's (its tree has its own double click).
-        if (!locked && CarExplorerModels.PointerOverHud)
+        // Clicks on the HUD are the HUD's (its tree has its own double click), the crosshair's over the panel too.
+        if (CarExplorerModels.PointerOverHud)
         {
             lastClickTime = float.NegativeInfinity;
             return;

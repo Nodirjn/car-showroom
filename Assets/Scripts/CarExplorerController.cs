@@ -22,6 +22,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// cabin, wheels, floor and internals show through it in their own materials.</item>
 /// <item>Exploded (O) - every assembly out of the car as one unit, in 3D around it.</item>
 /// </list>
+/// In the normal and X-ray views a section plane can cut the car open toward the visitor (CarExplorerSection).
 /// Drill-down: a click on a part takes its assembly out of the car in one piece; the next click on it makes the
 /// assembly come apart one level, and every further click opens the level that holds the clicked part, down to the
 /// single part. Every transform and material is restored exactly. Implements <see cref="ICarExplorerModel"/> for the
@@ -72,6 +73,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         public Quaternion ReturnFromRotation;
         public Vector3 ReturnFromScale;
         public float ReturnT = 1f;
+        // Panel manipulation (CarExplorerManipulation, CarExplorerXrInput): hidden by the isolation, left where it was
+        // released, moved aside by a dropped part, held still by a hand's pinch that is not a hold yet, and the ghost
+        // that marks its slot while it is out.
+        public bool IsolationHidden, Dropped, DisplacedByDrop, GrabFrozen;
+        public GameObject SlotGhost;
+        // The section view (CarExplorerSection): what the cut does to it, its row in the section's tables, its track,
+        // whether it is on the move or stands away from its place, and its glass records (made with the tables).
+        public SectionCut Section;
+        public int SectionIndex = -1;
+        public MotionTrack Track;
+        public bool SectionMoving, SectionAway, SectionBoxQueued;
+        public GhostRenderer[] Ghosts;
     }
 
     private enum AssemblyKind
@@ -141,6 +154,11 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         public Collider[] InnerColliders;
         public bool InnerShown = true;
         public bool InnerNeededDuringMove;
+        // Panel manipulation (CarExplorerManipulation): the visitor's turn of a taken-out assembly, what the isolation
+        // draws, parts of other assemblies it carries, a scrub's touch, and its inner parts.
+        public float UserYaw;
+        public bool IsolationShows, CarriesForeign, ScrubChanged;
+        public Part[] InnerParts;
     }
 
     private sealed class ControllerPose
@@ -171,6 +189,10 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         public Quaternion FromRotationResidual;
         public Vector3 FromScale;
         public bool Moving;
+        // The part this track moves, or null.
+        public Part Part;
+        // A scrub measured a residual on it (CaptureResiduals): written while the residual fades.
+        public bool ScrubResidual;
     }
 
     // One renderer of the body shell and its glass state (X-ray view).
@@ -188,6 +210,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         public bool GlassPhaseActive;
         // Inner layers (trims, inner hood and hatch panels, seals) are fainter glass than the outer skin.
         public float GlassOpacity = 1f;
+        // The section's glass (CarExplorerSection.GetGhostOpacity): its opacity, and whether it holds the glass now.
+        public float CutOpacity;
+        public bool CutLook;
         public float Amount;
         public float Target;
     }
@@ -272,8 +297,6 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private Camera originCamera;
     private Transform originCameraParent;
     private Transform originCache;
-    private Transform rayInteractorRig;
-    private readonly List<XRRayInteractor> rayInteractors = new List<XRRayInteractor>();
     private float showroomFloorHeight;
     // The view, the assembly out of the car (as one unit or apart; in the exploded view the one taken apart in
     // place), the levels that are apart (openPath, outermost first), the selection and the HUD's hover.
@@ -361,6 +384,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private Quaternion placementRotation = Quaternion.identity;
     private Quaternion placementInverse = Quaternion.identity;
     private float placementTanX = 1f, placementTanY = 0.5f, placementNear = 0.05f;
+    // XR: the part of the view the HUD's panel covers (CarExplorerModels.HudOccluder), zero size when none counts.
+    private Rect placementOccluder;
     private bool walkViewKnown;
     private Camera walkCamera;
     private Vector3 walkEye;
@@ -553,15 +578,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     public IReadOnlyList<CarStructureNode> OpenPath => openPathInfo;
     public CarStructureNode Selected => selected != null ? selected.Info : null;
     public bool Uzbek => showUzbek;
-    public bool IsMoving => transitionT < 1f || ghostAnimating;
+    public bool IsMoving => transitionT < 1f || ghostAnimating || scrubbing || adjusting;
     public bool IsXr => IsXrView();
     public Camera ViewCamera => viewCamera;
     public bool GreetingShown => greetingShown;
+
+    // Every command that starts a move or ends the isolation ends a slider's gesture first (EndAdjust).
 
     public void SetView(CarExplorerView next)
     {
         if (!initialized)
             return;
+        EndAdjust();
         ChangeView(next);
     }
 
@@ -569,7 +597,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     {
         if (!initialized)
             return;
-        SelectNode(NodeOf(node), null);
+        Node target = NodeOf(node);
+        // A new selection stops the assembly sequence where it is, now rather than on the next frame (PollAssembly).
+        if (target != selected)
+            StopAssemblyForCommand();
+        // A node outside the isolated one ends the isolation; inside it, an ancestor, or nothing keep it.
+        if (isolated != null && target != null && !SharesParts(isolated, target))
+        {
+            EndAdjust();
+            ApplyIsolation(null);
+            NotifyChanged();
+        }
+        SelectNode(target, null);
     }
 
     public void Open(CarStructureNode node)
@@ -579,6 +618,12 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         Node target = NodeOf(node);
         if (target == null)
             return;
+        EndAdjust();
+        if (isolated != null && !SharesParts(isolated, target))
+        {
+            ApplyIsolation(null);
+            NotifyChanged();
+        }
         if (target.Assembly == null)
         {
             // The vehicle and the systems never move as a unit: they are only explained.
@@ -590,7 +635,10 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
 
     public void CloseTo(int levels)
     {
-        if (!initialized || levels < 0 || levels >= openPath.Count)
+        if (!initialized)
+            return;
+        EndAdjust();
+        if (levels < 0 || levels >= openPath.Count)
             return;
         openPath.RemoveRange(levels, openPath.Count - levels);
         AfterLevelsChanged();
@@ -599,9 +647,16 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
 
     public void PutBack()
     {
-        if (!initialized || takenOut == null)
+        if (!initialized)
+            return;
+        EndAdjust();
+        if (takenOut == null)
             return;
         Node assembly = takenOut;
+        // It turns back home on the way (the planned turn is 0 in the car).
+        assembly.UserYaw = 0f;
+        turnRoomNode = null;
+        turnRoomRefused = false;
         takenOut = null;
         openPath.Clear();
         SyncOpenPathInfo();
@@ -615,9 +670,16 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     {
         if (!initialized)
             return;
+        EndAdjust();
         HideGreeting(greetingShown);
         StopVoice();
-        if (openPath.Count > 0)
+        // The section and the isolation are usually the last things turned on, and their end the most visible single
+        // step; the section first, since it is drawn over everything else (the isolated node too).
+        if (sectionOn)
+            EndSection();
+        else if (isolated != null)
+            ApplyIsolation(null);
+        else if (openPath.Count > 0)
             CloseTo(openPath.Count - 1);
         else if (takenOut != null)
             PutBack();
@@ -632,8 +694,19 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     {
         if (!initialized)
             return;
+        EndAdjust();
         SelectNode(null, null);
         StopVoice();
+        EndSection();
+        if (isolated != null)
+            ApplyIsolation(null);
+        // Flags and ghosts only: the move below brings every dropped part home (the explode amount and any scrub end
+        // with ChangeView and BeginMotion).
+        ClearAllDrops();
+        if (takenOut != null)
+            takenOut.UserYaw = 0f;
+        turnRoomNode = null;
+        turnRoomRefused = false;
         takenOut = null;
         openPath.Clear();
         SyncOpenPathInfo();
@@ -672,11 +745,15 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         bounds = default;
         if (node == null || node.AllParts.Count == 0)
             return false;
-        // Inner content the current state does not draw (the V6 in the closed car) has nothing to frame.
+        // Inner content the current state does not draw (the V6 in the closed car) has nothing to frame (the
+        // isolation can draw it: IsInnerNeededAtRest).
         if (node.Assembly != null && node.Assembly.Inner && !IsInnerNeededAtRest(node.Assembly))
             return false;
-        bounds = GetPlannedBounds(node, true);
-        return true;
+        // Nor has a node the isolation hides.
+        if (isolated != null && !SharesParts(isolated, node))
+            return false;
+        // Nor one the section hides: while either hides parts only the drawn ones count (false when none is drawn).
+        return TryGetPlannedBounds(node, true, isolated != null || sectionHiddenCount > 0, true, out bounds);
     }
 
     private Node NodeOf(CarStructureNode info)
@@ -762,7 +839,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         EnsureXRGrabbables();
         SchedulePickScene();
         InitializeCameraNavigation();
-        DestroyStaleRuntimeObject("Car Explorer X-Ray Light");
+        DestroyStaleRuntimeObjects();
         BuildInputActions();
         initialized = true;
     }
@@ -790,6 +867,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         // Leave no highlight, pointing gesture or voice behind while the explorer is off, and the car exactly as
         // authored: assembled, in its own materials, every renderer as found.
         SetLowProxyShown(false);
+        EndSection();
         hovered = null;
         dimFocus = null;
         SelectNode(null, null);
@@ -797,6 +875,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             ClearHighlight(part);
         StopVoice();
         ReleaseGrabbedParts();
+        ResetXrInput();
+        ResetManipulation();
         SnapToRest();
         SyncOpenPathInfo();
         RestoreInnerRendering();
@@ -837,9 +917,11 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         TrackWalkingView();
         CompletePickScene();
         AnimateParts();
+        AnimateScrub();
         UpdateGhosts();
         UpdateXRayLight();
         UpdateGrabReturns();
+        UpdateSection();
         UpdateCameraNavigation();
         UpdatePresenterGreeting();
         bool moving = IsMoving;
@@ -848,18 +930,29 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             wasMoving = moving;
             NotifyChanged();
         }
+        // A gesture the HUD no longer feeds (a lost pointer-up) ends by itself.
+        if (adjusting && Time.unscaledTime - adjustTouchTime > AdjustTimeout &&
+            Time.frameCount - adjustTouchFrame > AdjustTimeoutFrames)
+            EndAdjust();
 
+        // While a slider's gesture runs the explorer's own state keys, buttons and picks wait (the panel owns the
+        // moment); the language and Esc stay.
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null)
         {
-            if (keyboard.tKey.wasPressedThisFrame) ToggleXRay();
-            if (keyboard.oKey.wasPressedThisFrame) ExplodeAll();
-            if (keyboard.rKey.wasPressedThisFrame) Back();
+            if (!adjusting)
+            {
+                if (keyboard.tKey.wasPressedThisFrame) ToggleXRay();
+                if (keyboard.oKey.wasPressedThisFrame) ExplodeAll();
+                if (keyboard.rKey.wasPressedThisFrame) Back();
+                // Arrow keys belong to the walkthrough.
+                if (keyboard.rightBracketKey.wasPressedThisFrame || keyboard.pageUpKey.wasPressedThisFrame)
+                    ExplodeAll();
+                if (keyboard.leftBracketKey.wasPressedThisFrame || keyboard.pageDownKey.wasPressedThisFrame)
+                    Back();
+            }
             if (keyboard.qKey.wasPressedThisFrame) SetLanguage(false);
             if (keyboard.uKey.wasPressedThisFrame) SetLanguage(true);
-            // Arrow keys belong to the walkthrough.
-            if (keyboard.rightBracketKey.wasPressedThisFrame || keyboard.pageUpKey.wasPressedThisFrame) ExplodeAll();
-            if (keyboard.leftBracketKey.wasPressedThisFrame || keyboard.pageDownKey.wasPressedThisFrame) Back();
             if (keyboard.escapeKey.wasPressedThisFrame)
             {
                 DismissGreeting();
@@ -877,21 +970,19 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         else
             pointerArmed = false;
 
-        if (selectAction != null && selectAction.WasPressedThisFrame() && !CarExplorerModels.PointerOverHud &&
-            !IsRayOverUi(InteractorHandedness.Right))
-            ProcessRay(GetSelectionRay(rightControllerPose));
-        if (leftSelectAction != null && leftSelectAction.WasPressedThisFrame() && !CarExplorerModels.PointerOverHud &&
-            !IsRayOverUi(InteractorHandedness.Left))
-            ProcessRay(GetSelectionRay(leftControllerPose));
+        UpdateXrPicks();
 
-        if (explodeAction != null && explodeAction.WasPressedThisFrame()) Explode();
-        if (restoreAction != null && restoreAction.WasPressedThisFrame()) Back();
-        if (resetAction != null && resetAction.WasPressedThisFrame()) ResetAll();
+        if (!adjusting)
+        {
+            if (explodeAction != null && explodeAction.WasPressedThisFrame()) Explode();
+            if (restoreAction != null && restoreAction.WasPressedThisFrame()) Back();
+            if (resetAction != null && resetAction.WasPressedThisFrame()) ResetAll();
+        }
     }
 
     // A left click on the car. A locked cursor sits under the walkthrough crosshair; Mouse.position can be stale then
     // (macOS). A free pointer over the HUD clicks the HUD, not the car (CarExplorerModels.PointerOverHud is the HUD's
-    // own word for it, EventSystem covers any other UI). While the inspect camera orbits on a left drag
+    // own word for it, EventSystem covers any other UI); so does the crosshair over the floating panel. While the inspect camera orbits on a left drag
     // (CarExplorerInspect.Active), the click picks on release, and only when the pointer moved less than ClickSlop
     // pixels since the press.
     private void HandleDesktopPointer(bool pressed, bool released, Vector2 delta, Vector2 position)
@@ -900,7 +991,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         if (pressed)
         {
             pointerArmed = false;
-            if (!locked && IsPointerOverUi())
+            // Locked, the click is at the crosshair: over the floating panel it is the panel's (PointerOverHud), not
+            // the car's.
+            if (adjusting || (locked ? CarExplorerModels.PointerOverHud : IsPointerOverUi()))
                 return;
             Vector2 at = locked ? new Vector2(Screen.width * 0.5f, Screen.height * 0.5f) : position;
             bool second = Time.unscaledTime - lastPressTime <= 0.4f && (at - lastPressPosition).sqrMagnitude <= 36f;
@@ -942,25 +1035,6 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private Ray GetPointerRay(bool locked, Vector2 position)
     {
         return locked ? viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)) : viewCamera.ScreenPointToRay(position);
-    }
-
-    // An XR ray that points at the HUD presses the HUD (XRI's UI interaction), not the car behind it.
-    private bool IsRayOverUi(InteractorHandedness hand)
-    {
-        Transform rig = GetXrOrigin(viewCamera);
-        if (rig == null)
-            return false;
-        if (rig != rayInteractorRig)
-        {
-            rayInteractorRig = rig;
-            rayInteractors.Clear();
-            rig.GetComponentsInChildren(true, rayInteractors);
-        }
-        foreach (XRRayInteractor interactor in rayInteractors)
-            if (interactor != null && interactor.isActiveAndEnabled && interactor.handedness == hand &&
-                interactor.IsOverUIGameObject())
-                return true;
-        return false;
     }
 
     private Ray GetSelectionRay(ControllerPose pose)
@@ -1061,22 +1135,29 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // ---------------------------------------------------------------- views and drill-down
 
     /// <summary>
-    /// The next view: normal -> X-ray -> exploded (XR A button). In the exploded view it does nothing.
+    /// The next view: normal -> X-ray -> exploded (XR A button). In the exploded view below the full amount (Expand)
+    /// it finishes the explode; at the full amount it does nothing.
     /// </summary>
     public void Explode()
     {
         if (!initialized)
             return;
+        EndAdjust();
         if (view == CarExplorerView.Normal)
             ChangeView(CarExplorerView.XRay);
         else if (view == CarExplorerView.XRay)
             ChangeView(CarExplorerView.Exploded);
+        else if (view == CarExplorerView.Exploded && explodeTarget < 1f)
+            ChangeView(CarExplorerView.Exploded);
     }
 
-    /// <summary>Straight to the exploded view from any view (O, ] or PageUp).</summary>
+    /// <summary>Straight to the full exploded view from any view (O, ] or PageUp).</summary>
     public void ExplodeAll()
     {
-        if (!initialized || view == CarExplorerView.Exploded)
+        if (!initialized)
+            return;
+        EndAdjust();
+        if (view == CarExplorerView.Exploded && explodeTarget >= 1f)
             return;
         ChangeView(CarExplorerView.Exploded);
     }
@@ -1089,6 +1170,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     {
         if (!initialized)
             return;
+        EndAdjust();
         ChangeView(view == CarExplorerView.Normal ? CarExplorerView.XRay : CarExplorerView.Normal);
     }
 
@@ -1109,6 +1191,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     {
         if (!initialized)
             return;
+        EndAdjust();
         PutBack();
         SelectNode(null, null);
     }
@@ -1116,24 +1199,47 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private void ChangeView(CarExplorerView next, bool force = false)
     {
         CarExplorerView previous = view;
+        // In the exploded view below the full amount (Expand), the exploded view again finishes the explode, staggered
+        // from where the parts are.
+        if (next == CarExplorerView.Exploded && previous == CarExplorerView.Exploded && explodeTarget < 1f)
+        {
+            explodeTarget = 1f;
+            StartStateMove(true);
+            NotifyChanged();
+            return;
+        }
         if (next == previous && !force)
             return;
+        // The exploded view draws no cut (CanSection).
+        if (next == CarExplorerView.Exploded)
+            EndSection();
         bool before = previous == CarExplorerView.Exploded;
         // The exploded view shows every assembly as one unit; leaving it, they all go home.
         if (next == CarExplorerView.Exploded || before)
         {
+            if (next == CarExplorerView.Exploded)
+            {
+                // An amount of 0 (Expand) returns to the view the exploded view was entered from.
+                if (!before)
+                    viewBeforeExplode = previous;
+                if (takenOut != null)
+                    takenOut.UserYaw = 0f;
+                turnRoomNode = null;
+                turnRoomRefused = false;
+            }
             takenOut = null;
             openPath.Clear();
             SyncOpenPathInfo();
         }
         view = next;
         currentLevel = (int)next;
+        explodeTarget = next == CarExplorerView.Exploded ? 1f : 0f;
         if (next == CarExplorerView.Exploded)
             FitExplodeLayout();
         bool staggered = next == CarExplorerView.Exploded || before;
         StartStateMove(staggered, before && next != CarExplorerView.Exploded);
         if (selected != null && takenOut == null && next == CarExplorerView.Normal && selected.Assembly != null &&
-            selected.Assembly.Inner)
+            selected.Assembly.Inner && !IsInnerNeededAtRest(selected.Assembly))
             SelectNode(null, null);
         NotifyChanged();
     }
@@ -1173,25 +1279,13 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         if (takenOut != assembly)
         {
             // Another assembly goes back while this one comes out (or, in the exploded view, comes apart in place).
-            takenOut = assembly;
-            openPath.Clear();
-            changed = true;
-            if (view != CarExplorerView.Exploded)
+            if (view != CarExplorerView.Exploded && (!fromTree || target == assembly))
             {
-                if (assembly.Enclosed && view == CarExplorerView.Normal)
-                {
-                    view = CarExplorerView.XRay;
-                    currentLevel = (int)view;
-                }
-                assembly.FocusOffset = ComputeFocusOffset(assembly, assembly.RestBounds);
-                if (!fromTree || target == assembly)
-                {
-                    SyncOpenPathInfo();
-                    StartStateMove(false);
-                    SelectNode(assembly, clicked);
-                    return;
-                }
+                TakeOut(assembly, assembly, clicked);
+                return;
             }
+            PrepareTakeOut(assembly);
+            changed = true;
         }
 
         BuildChain(target, chainScratch);
@@ -1254,6 +1348,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private void AfterLevelsChanged()
     {
         SyncOpenPathInfo();
+        // Other open levels turn another circle: room to turn is looked for again.
+        ForgetTurnRoom();
         // When the taken-out assembly has to move to a new place, its open levels come out again from there.
         if (RefitTakenOut())
             foreach (Node node in openPath)
@@ -1280,14 +1376,19 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private void CaptureInnerRendering(Node assembly)
     {
         List<Renderer> renderers = new List<Renderer>();
+        List<Part> owners = new List<Part>();
         List<Collider> colliders = new List<Collider>();
         foreach (Part part in assembly.AllParts)
         {
             renderers.AddRange(part.Renderers);
+            for (int i = 0; i < part.Renderers.Length; i++)
+                owners.Add(part);
             if (part.OwnsCollider && part.SelectionCollider != null)
                 colliders.Add(part.SelectionCollider);
         }
         assembly.InnerRenderers = renderers.ToArray();
+        // The part of each renderer (the isolation hides parts, not renderers).
+        assembly.InnerParts = owners.ToArray();
         assembly.InnerColliders = colliders.ToArray();
         assembly.InnerEnabled = new bool[assembly.InnerRenderers.Length];
         assembly.InnerShadows = new ShadowCastingMode[assembly.InnerRenderers.Length];
@@ -1300,9 +1401,13 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
 
     // Content inside the body (the V6 alone is 182 draws of 627k triangles) is drawn only where it can be seen: in the
     // X-ray and exploded views, while its assembly is out, while the front section over the bay is out (the bay's
-    // content), and during a move that starts or ends in such a state. It never casts shadows.
+    // content), while the isolated node lies in it or holds it (of it only the isolated parts are drawn), while the
+    // section cuts the car (of it only what the cut keeps), and during a move that starts or ends in such a state. It
+    // never casts shadows.
     private bool IsInnerNeededAtRest(Node assembly)
     {
+        if ((isolated != null && assembly.IsolationShows) || sectionOn)
+            return true;
         if (view != CarExplorerView.Normal || takenOut == assembly)
             return true;
         return takenOut != null && takenOut.Kind == AssemblyKind.Front && assembly.InBay;
@@ -1325,6 +1430,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private void UpdateInnerRendering(bool force = false)
     {
         bool moving = transitionT < 1f;
+        bool dropsCleared = false;
         foreach (Node assembly in assemblies)
         {
             if (!assembly.Inner || assembly.InnerRenderers == null)
@@ -1337,13 +1443,44 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             {
                 Renderer renderer = assembly.InnerRenderers[i];
                 if (renderer == null) continue;
-                renderer.enabled = visible && assembly.InnerEnabled[i];
+                renderer.enabled = visible && assembly.InnerEnabled[i] && !assembly.InnerParts[i].IsolationHidden;
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
-            // Hidden parts must not catch rays or grabs either.
-            foreach (Collider collider in assembly.InnerColliders)
-                if (collider != null) collider.enabled = visible;
+            // Hidden parts must not catch rays or grabs either (the own colliders of AllParts are InnerColliders).
+            foreach (Part part in assembly.AllParts)
+                if (part.OwnsCollider && part.SelectionCollider != null)
+                    part.SelectionCollider.enabled =
+                        visible && !part.IsolationHidden && part.Section != SectionCut.Hidden;
+            // A part left where it was released that is no longer drawn is home at once (it is hidden).
+            if (!visible && droppedParts.Count > 0)
+                dropsCleared |= SnapDroppedPartsHome(assembly);
         }
+        // A forced pass follows the isolation's change, which switched every part's box by its own rule.
+        if (force)
+            KeepSectionBoxesOff();
+        if (dropsCleared)
+            NotifyChanged();
+    }
+
+    private bool SnapDroppedPartsHome(Node assembly)
+    {
+        bool any = false;
+        for (int i = droppedParts.Count - 1; i >= 0; i--)
+        {
+            Part part = droppedParts[i];
+            if (part.Assembly != assembly)
+                continue;
+            ClearDrop(part);
+            returningParts.Remove(part);
+            if (part.Target != null)
+            {
+                part.Target.localPosition = part.HomeLocalPosition;
+                part.Target.localRotation = part.HomeLocalRotation;
+                part.Target.localScale = part.HomeLocalScale;
+            }
+            any = true;
+        }
+        return any;
     }
 
     private void RestoreInnerRendering()
@@ -1429,22 +1566,35 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         return true;
     }
 
-    // Glass for the shell in the X-ray view, except the assembly that is out (shown solid); solid everywhere else.
+    // Glass for the shell in the X-ray view, except the assembly that is out, a part left where it was released (or
+    // hung under one) and, while something is isolated, every part it shows (shown solid: the glass is there to see
+    // inside the body; alone, the part is what is looked at); for any part the section's plane runs through, in
+    // every view; and while the assembly sequence plays, for the stages it shows as glass (IsAssemblyGlass); solid
+    // everywhere else.
     private void SetGhostTargets()
     {
         foreach (GhostRenderer ghost in ghostRenderers)
-        {
-            ghost.Target = view == CarExplorerView.XRay && ghost.Part.Assembly != takenOut ? 1f : 0f;
-            if (ghost.Amount != ghost.Target)
-                ghostAnimating = true;
-        }
+            RetargetGhost(ghost);
+    }
+
+    private void RetargetGhost(GhostRenderer ghost)
+    {
+        if (ghost == null)
+            return;
+        Part part = ghost.Part;
+        bool xray = part.IsShell && view == CarExplorerView.XRay && part.Assembly != takenOut &&
+                    !part.DisplacedByDrop && (isolated == null || part.IsolationHidden);
+        ghost.Target = xray || part.Section == SectionCut.Glass || IsAssemblyGlass(part) ? 1f : 0f;
+        if (ghost.Amount != ghost.Target)
+            ghostAnimating = true;
     }
 
     // Fades with the glass; a downward spot over the car, so it lights the cabin and the bay (and the display
-    // just around the car, as a showroom spot would) without reaching the rest of the room.
+    // just around the car, as a showroom spot would) without reaching the rest of the room. The section's cut opens the
+    // same cabin and bay, so it is on with it too.
     private void UpdateXRayLight()
     {
-        float target = view == CarExplorerView.XRay && xrayLightIntensity > 0f ? 1f : 0f;
+        float target = (view == CarExplorerView.XRay || sectionOn) && xrayLightIntensity > 0f ? 1f : 0f;
         if (xrayLightLevel == target)
             return;
         xrayLightLevel = Mathf.MoveTowards(xrayLightLevel, target, Time.deltaTime / Mathf.Max(0.05f, ghostFadeDuration));
@@ -1496,17 +1646,19 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         Renderer renderer = ghost.Renderer;
         if (renderer == null)
             return;
+        // A part the section's cut hides stays hidden whatever its glass does.
+        bool cutAway = ghost.Part.Section == SectionCut.Hidden;
         if (ghost.Amount <= 0f)
         {
             if (ghost.Swapped)
                 Unswap(ghost);
-            renderer.forceRenderingOff = false;
+            renderer.forceRenderingOff = cutAway;
             return;
         }
         if (!ghost.Swapped && !Swap(ghost))
         {
             // No glass shader on this platform: the shell is simply hidden past half way.
-            renderer.forceRenderingOff = ghost.Amount >= 0.5f;
+            renderer.forceRenderingOff = cutAway || ghost.Amount >= 0.5f;
             return;
         }
         bool glass = ghost.Amount >= 1f;
@@ -1639,7 +1791,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             MaterialPropertyBlock block = ghost.Blocks[i];
             block.SetFloat(GhostFadeId, ghost.Amount);
             block.SetFloat(GhostHighlightId, highlight);
-            block.SetFloat(GhostGlassOpacityId, Mathf.Max(ghost.GlassOpacity, highlight));
+            block.SetFloat(GhostGlassOpacityId, GetGhostOpacity(ghost, highlight));
             renderer.SetPropertyBlock(block, i);
         }
     }
@@ -1662,9 +1814,11 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         ghostAnimating = false;
     }
 
+    // Glass now or heading for it: the X-ray shell, a part the section's plane runs through, a stage the assembly
+    // sequence shows as glass.
     private bool IsGhosted(Part part)
     {
-        if (part == null || !part.IsShell)
+        if (part == null || (!part.IsShell && part.Section != SectionCut.Glass && !IsAssemblyGlass(part)))
             return false;
         foreach (Renderer renderer in part.Renderers)
             if (renderer != null && ghostByRenderer.TryGetValue(renderer, out GhostRenderer ghost) &&
@@ -1790,8 +1944,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // The nearest visible part wins. Parts with a readable mesh are hit exactly (their meshes in the picking scene),
     // the others by their boxes. In the X-ray view the glass shell lets the ray through to the solid parts behind it
     // and is chosen only when nothing solid is behind it. Any other geometry in front blocks
-    // the selection; a world-space UI in front (UI layer) takes the click.
-    private void ProcessRay(Ray ray)
+    // the selection; a world-space UI in front (UI layer) takes the click, and so does a UI that the caller saw
+    // nearer along the ray (uiDistance).
+    private void ProcessRay(Ray ray, float uiDistance = float.PositiveInfinity)
     {
         if (!initialized || ray.direction.sqrMagnitude < 0.5f)
             return;
@@ -1805,6 +1960,12 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         Part glass = null;
         for (int i = 0; i < count; i++)
         {
+            if (rayEntries[i].Distance > uiDistance)
+            {
+                if (glass != null)
+                    break;
+                return;
+            }
             Collider hitCollider = rayEntries[i].Collider;
             if (hitCollider == null)
                 continue;
@@ -2213,10 +2374,14 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             ownedInteractionManager = managerObject.AddComponent<XRInteractionManager>();
             interactionManager = ownedInteractionManager;
         }
-        // Grabs wait for a move to end. The X-ray glass lets grabs through to the solid parts behind it, as it lets
-        // the selection ray through (ProcessRay).
-        partGrabFilter = new XRSelectFilterDelegate((interactor, interactable) => transitionT >= 1f &&
-            !(partByTransform.TryGetValue(interactable.transform, out Part part) && IsGhosted(part)));
+        // A held part stays held (XRI re-tests the filter every frame for held selections and would end the grab
+        // without a cancel); new grabs wait for moves, scrubs and gestures to end, and never take hidden or glass parts
+        // (the X-ray glass lets grabs through to the solid parts behind it, as it lets the selection ray through).
+        partGrabFilter = new XRSelectFilterDelegate((interactor, interactable) =>
+            (interactable.isSelected && interactable.interactorsSelecting.Contains(interactor)) ||
+            (transitionT >= 1f && !scrubbing && !adjusting &&
+             (!partByTransform.TryGetValue(interactable.transform, out Part part) ||
+              (IsPartVisible(part) && !IsGhosted(part)))));
 
         foreach (Part part in parts)
         {
@@ -2262,36 +2427,40 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         grab.unparentTransformOnGrab = false;
         grab.retainTransformParent = false;
         grab.selectFilters.Add(partGrabFilter);
-        grab.firstSelectEntered.AddListener(_ => OnPartGrabbed(part, grab.transform));
-        grab.lastSelectExited.AddListener(_ => OnPartReleased(part, grab.transform));
+        grab.firstSelectEntered.AddListener(args => OnPartGrabbed(part, grab.transform, args));
+        grab.lastSelectExited.AddListener(args => OnPartReleased(part, grab.transform, args));
     }
 
-    private void OnPartGrabbed(Part part, Transform grabbed)
+    private void OnPartGrabbed(Part part, Transform grabbed, SelectEnterEventArgs args)
     {
         if (this == null || grabbed == null || !isActiveAndEnabled) return;
-        // Grabs only start between moves, so the current pose is the pose of the current state,
-        // unless the part is still gliding back from an earlier release.
-        if (!returningParts.Remove(part))
+        // In the hand the part is drawn as it is (the section classifies it again where it is let go of).
+        OnSectionGrab(part, true);
+        // Grabs only start between moves, so the current pose is the pose of the current state, unless the part is
+        // still gliding back from an earlier release, or was left where it was released: its slot stays its home (and
+        // keeps its ghost).
+        bool wasReturning = returningParts.Remove(part);
+        if (!wasReturning && !part.Dropped)
         {
             part.HomeLocalPosition = grabbed.localPosition;
             part.HomeLocalRotation = grabbed.localRotation;
             part.HomeLocalScale = grabbed.localScale;
         }
+        // A hand's pinch is held still until it turns out to be a hold (CarExplorerXrInput); it is selected then.
+        if (BeginHandGrab(part, args)) return;
         // A grab explains the part; nothing else moves.
         SelectNode(part.Leaf, part);
     }
 
-    private void OnPartReleased(Part part, Transform released)
+    // Let go of far enough from its slot, the part stays where it is (dropped, CarExplorerManipulation); else, and
+    // after any grab a command, tracking loss or the select filter cut, it goes home.
+    private void OnPartReleased(Part part, Transform released, SelectExitEventArgs args)
     {
+        // First, always: a hand's pinch held still is let go of (tracking back on) and classified.
+        HandRelease kind = EndHandGrab(part, args);
         if (this == null || released == null) return;
-        if (released.localPosition == part.HomeLocalPosition && released.localRotation == part.HomeLocalRotation &&
-            released.localScale == part.HomeLocalScale)
-            return;
-        part.ReturnFromPosition = released.localPosition;
-        part.ReturnFromRotation = released.localRotation;
-        part.ReturnFromScale = released.localScale;
-        part.ReturnT = 0f;
-        if (!returningParts.Contains(part)) returningParts.Add(part);
+        ResolveRelease(part, released, args, kind);
+        OnSectionGrab(part, false);
     }
 
     private void UpdateGrabReturns()
@@ -2302,23 +2471,29 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             Transform target = part.GrabInteractable != null ? part.GrabInteractable.transform : null;
             if (target == null) { returningParts.RemoveAt(i); continue; }
             part.ReturnT = Mathf.Min(1f, part.ReturnT + Time.deltaTime / GrabReturnDuration);
+            if (part.ReturnT >= 1f)
+            {
+                // The slot exactly (a lerp to 1 can end a hair off).
+                target.localPosition = part.HomeLocalPosition;
+                target.localRotation = part.HomeLocalRotation;
+                target.localScale = part.HomeLocalScale;
+                returningParts.RemoveAt(i);
+                continue;
+            }
             float eased = part.ReturnT * part.ReturnT * (3f - 2f * part.ReturnT);
             target.localPosition = Vector3.Lerp(part.ReturnFromPosition, part.HomeLocalPosition, eased);
             target.localRotation = Quaternion.Slerp(part.ReturnFromRotation, part.HomeLocalRotation, eased);
             target.localScale = Vector3.Lerp(part.ReturnFromScale, part.HomeLocalScale, eased);
-            if (part.ReturnT >= 1f) returningParts.RemoveAt(i);
         }
     }
 
-    private void ReleaseGrabbedParts()
+    // Every held part is let go of. forMove: a move (or a scrub) follows that brings them home on their residuals, and
+    // the parts gliding home finish on it too; else (the isolation) a cancelled part glides home.
+    private void ReleaseGrabbedParts(bool forMove = true)
     {
-        foreach (Part part in parts)
-        {
-            XRGrabInteractable grab = part.GrabInteractable;
-            if (grab == null || !grab.isSelected) continue;
-            XRInteractionManager manager = grab.interactionManager != null ? grab.interactionManager : interactionManager;
-            if (manager != null) manager.CancelInteractableSelection((IXRSelectInteractable)grab);
-        }
+        CancelGrabs(forMove, false);
+        if (!forMove)
+            return;
         // The move animates every track on from wherever it is now; a part transform that is not a track (none
         // today) keeps gliding back to its place on its parent.
         for (int i = returningParts.Count - 1; i >= 0; i--)
@@ -2326,6 +2501,34 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             Transform target = returningParts[i].Target;
             if (target == null || trackByTransform.ContainsKey(target))
                 returningParts.RemoveAt(i);
+        }
+    }
+
+    // XRI raises the exit synchronously from the cancel, with cancellingGrabs set, so a grab a command cut never
+    // counts as the visitor letting go (OnPartReleased). droppedOnly: only parts left where they were released and held
+    // again; hiddenOnly: only parts no longer drawn.
+    private void CancelGrabs(bool forMove, bool droppedOnly, bool hiddenOnly = false)
+    {
+        bool wasCancelling = cancellingGrabs, wasForMove = cancellingForMove;
+        cancellingGrabs = true;
+        cancellingForMove = forMove;
+        try
+        {
+            foreach (Part part in parts)
+            {
+                XRGrabInteractable grab = part.GrabInteractable;
+                if (grab == null || !grab.isSelected || (droppedOnly && !part.Dropped) ||
+                    (hiddenOnly && IsPartVisible(part)))
+                    continue;
+                XRInteractionManager manager = grab.interactionManager != null ? grab.interactionManager
+                    : interactionManager;
+                if (manager != null) manager.CancelInteractableSelection((IXRSelectInteractable)grab);
+            }
+        }
+        finally
+        {
+            cancellingGrabs = wasCancelling;
+            cancellingForMove = wasForMove;
         }
     }
 
@@ -2379,12 +2582,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         return found;
     }
 
-    private static void DestroyStaleRuntimeObject(string objectName)
+    // The explorer's runtime scene objects (the X-ray light, slot ghosts, the isolation blocker, the section plane),
+    // found in one pass.
+    private static readonly string[] StaleRuntimeObjectNames =
+        { "Car Explorer X-Ray Light", SlotGhostName, IsolationBlockerName, SectionPlaneName };
+
+    private static void DestroyStaleRuntimeObjects()
     {
         // Runtime objects can survive Enter Play Mode without a scene reload; never touch assets.
         foreach (GameObject candidate in Resources.FindObjectsOfTypeAll<GameObject>())
         {
-            if (candidate == null || !candidate.scene.IsValid() || candidate.name != objectName)
+            if (candidate == null || !candidate.scene.IsValid() ||
+                Array.IndexOf(StaleRuntimeObjectNames, candidate.name) < 0)
                 continue;
             candidate.SetActive(false);
             Destroy(candidate);
@@ -2511,11 +2720,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         DestroyLowProxy();
         if (initialized)
         {
+            EndSection();
+            ReleaseGrabbedParts();
+            ResetXrInput();
+            ResetManipulation();
             SnapToRest();
             RestoreInnerRendering();
             SetFineDetailHidden(false);
         }
+        DestroyManipulationObjects();
+        DestroySectionObjects();
         DestroyPickScene();
+        DisposeMassJob();
         foreach (Part part in parts)
             if (part.OwnsCollider && part.SelectionCollider != null)
                 Destroy(part.SelectionCollider);

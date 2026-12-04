@@ -735,6 +735,8 @@ public sealed partial class CarExplorerController
         }
         foreach (Node assembly in assemblies)
             SetUpAssembly(assembly);
+        SetUpShowcase();
+        SetUpAssemblyStages();
         BuildTracks();
 
         int shell = 0;

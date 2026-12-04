@@ -4,57 +4,47 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// The STRUCTURE panel of the Car Explorer HUD: the vehicle, its systems, assemblies, sub-assemblies and parts as an
-/// expandable tree. Only the rows in view exist, a pool re-bound as the list scrolls (row k always shows the indices
-/// k, k + pool, ...), so scrolling one row rebinds one row and a tree of a thousand nodes costs what a short one does.
-/// The path to the selection, the assembly that is out and every level that is apart open by themselves. A name too
-/// long for its row is cut so that it still tells the row from its siblings ("Rocker Arm A… 5"); fitted names are
-/// cached per node, language and width. On the XR plate the panel has its own header (STRUCTURE, the part count and a
-/// chevron that folds it to that line); on the desktop the HUD's STRUCTURE tab in the top bar opens and closes it, so
-/// the panel is the list alone and is hidden while collapsed.
+/// The structure tree of the panel's Explore page: the vehicle, its systems, assemblies, sub-assemblies and parts as
+/// an expandable list. Only the rows in view exist, a pool re-bound as the list scrolls (row k always shows the
+/// indices k, k + pool, ...), so scrolling one row rebinds one row and a tree of a thousand nodes costs what a short
+/// one does. The path to the selection, the assembly that is out and every level that is apart open by themselves.
+/// A name too long for its row is cut so that it still tells the row from its siblings ("Rocker Arm A... 5"); fitted
+/// names are cached per node, language and width. Each row is one raycast target with three zones (chevron, name,
+/// open icon) told apart by the press position: the chevron expands or collapses, the name selects (a second press
+/// on the selected row shows its card), the open icon takes the node out or apart. There is no double click. The
+/// list sits on its own nested canvas, so scrolling and row hover re-batch only the rows; sizes come from the
+/// panel's metrics (touch-size rows in XR).
 /// </summary>
 public sealed class CarExplorerHudTree
 {
+    /// <summary>Row height of the desktop (Pointer) metrics.</summary>
     public const float RowHeight = 32f;
     public const float HeaderHeight = 48f;
     public const float BottomPadding = 8f;
-    // Above the first row when the panel has no header (the desktop).
-    private const float ListTop = 8f;
-    // Systems and assemblies step in 14 units a level, deeper levels 10, so a part six levels down keeps its name.
+    // The older layout's steps: systems and assemblies 14 units a level, deeper levels 10.
     private const float Indent = 14f;
     private const float DeepIndent = 10f;
     private const float RowInset = 8f;
-    // Name column: after the chevron or bullet, and before the count, the out / apart dot and the explode button.
-    private const float NameLead = 26f;
-    private const float BranchTrail = 100f;
-    // A narrow panel (the HUD's compact layout) drops the part-count column, so names keep 36 units more.
-    private const float NarrowBranchTrail = 64f;
-    private const float LeafTrail = 28f;
     public const string Ellipsis = "…";
-    private const float DoubleClickSeconds = 0.4f;
 
     public readonly RectTransform Panel;
-    private readonly CarExplorerHud hud;
+    // The panel's host (the HUD).
+    private readonly ICarExplorerHudHost host;
+    private readonly Canvas canvas;
     private readonly RectTransform viewport;
     private readonly RectTransform content;
     private readonly ScrollRect scroll;
-    private readonly Image thumb;
-    private readonly TextMeshProUGUI title;
-    private readonly TextMeshProUGUI total;
+    private readonly CarExplorerHudScrollbar scrollbar;
     private readonly List<CarExplorerHudRow> rows = new List<CarExplorerHudRow>();
     private readonly List<int> rowIndex = new List<int>();
     private readonly List<CarStructureNode> visible = new List<CarStructureNode>();
     private readonly HashSet<CarStructureNode> pathOpen = new HashSet<CarStructureNode>();
     private readonly HashSet<CarStructureNode> userOpen = new HashSet<CarStructureNode>();
     private readonly HashSet<CarStructureNode> userClosed = new HashSet<CarStructureNode>();
+    private readonly System.Action<CarExplorerHudRow, CarExplorerHudRow.Zone> onZoneClicked;
+    private readonly System.Action<CarExplorerHudRow, CarExplorerHudPointerInfo, bool> onPointerHover;
     private CarStructureNode root;
-    private CarStructureNode lastClicked;
-    private float lastClickTime = -10f;
-    private CarExplorerHudRow hoveredRow;
     private float viewportHeight;
-    private bool textUzbek;
-    private readonly CarExplorerHudButton header;
-    private readonly Image divider;
     private bool collapsed;
     private bool headerShown = true;
     private bool narrow;
@@ -63,6 +53,20 @@ public sealed class CarExplorerHudTree
     private readonly TextMeshProUGUI probe;
     private readonly Dictionary<CarStructureNode, FittedName> fitted = new Dictionary<CarStructureNode, FittedName>();
 
+    // Sizes from the metrics, in row units.
+    private CarExplorerHudMetrics metrics;
+    private float rowHeight;
+    private float rowInset;
+    private float nameLead;
+    private float countWidth;
+    private float countRight;
+    private float dotRight;
+    private float ringRightBranch;
+    private float ringRightLeaf;
+    private float trailBranch;
+    private float trailLeaf;
+    private float barSpace;
+
     private struct FittedName
     {
         public bool Uzbek;
@@ -70,60 +74,18 @@ public sealed class CarExplorerHudTree
         public string Text;
     }
 
-    public CarExplorerHudTree(CarExplorerHud owner, Transform parent)
+    /// <summary>A tree on the panel's host, under `parent` (the Explore page's Structure part).</summary>
+    public CarExplorerHudTree(ICarExplorerHudHost host, Transform parent)
     {
-        hud = owner;
+        this.host = host;
+        onZoneClicked = OnZoneClicked;
+        onPointerHover = OnPointerHover;
+
         Panel = CarExplorerHudStyle.Rect("Structure", parent, new Vector2(0f, 1f));
-        CarExplorerHudStyle.Panel(Panel, CarExplorerHudStyle.PanelFill);
-
-        title = CarExplorerHudStyle.Text("Title", Panel, CarExplorerHudStyle.CaptionSize,
-            CarExplorerHudStyle.TextSecondary, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        title.characterSpacing = 8f;
-        RectTransform titleRect = title.rectTransform;
-        titleRect.anchorMin = new Vector2(0f, 1f);
-        titleRect.anchorMax = new Vector2(1f, 1f);
-        titleRect.pivot = new Vector2(0f, 1f);
-        titleRect.offsetMin = new Vector2(20f, -HeaderHeight);
-        titleRect.offsetMax = new Vector2(-120f, 0f);
-
-        total = CarExplorerHudStyle.Text("Total", Panel, CarExplorerHudStyle.CaptionSize,
-            CarExplorerHudStyle.TextTertiary, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
-        RectTransform totalRect = total.rectTransform;
-        totalRect.anchorMin = new Vector2(1f, 1f);
-        totalRect.anchorMax = new Vector2(1f, 1f);
-        totalRect.pivot = new Vector2(1f, 1f);
-        totalRect.sizeDelta = new Vector2(140f, HeaderHeight);
-        totalRect.anchoredPosition = new Vector2(-44f, 0f);
-
-        // The header folds the panel to one line, for more of the car.
-        header = CarExplorerHudButton.Create("Header", Panel, CarExplorerHudButton.Variant.Ghost, null, 0f,
-            CarExplorerHudStyle.Icon("chevron"), 10);
-        RectTransform headerRect = (RectTransform)header.transform;
-        headerRect.anchorMin = new Vector2(0f, 1f);
-        headerRect.anchorMax = new Vector2(1f, 1f);
-        headerRect.pivot = new Vector2(0.5f, 1f);
-        headerRect.offsetMin = new Vector2(6f, -HeaderHeight + 4f);
-        headerRect.offsetMax = new Vector2(-6f, -4f);
-        headerRect.SetSiblingIndex(title.transform.GetSiblingIndex());
-        RectTransform chevronRect = header.Icon.rectTransform;
-        chevronRect.anchorMin = chevronRect.anchorMax = new Vector2(1f, 0.5f);
-        chevronRect.anchoredPosition = new Vector2(-18f, 0f);
-        chevronRect.sizeDelta = new Vector2(18f, 18f);
-        chevronRect.localEulerAngles = new Vector3(0f, 0f, -90f);
-        header.IdleContent = CarExplorerHudStyle.TextTertiary;
-        header.Apply();
-        header.Clicked = ToggleCollapsed;
-
-        divider = CarExplorerHudStyle.Image("Divider", Panel, null, CarExplorerHudStyle.Divider);
-        RectTransform dividerRect = divider.rectTransform;
-        dividerRect.anchorMin = new Vector2(0f, 1f);
-        dividerRect.anchorMax = new Vector2(1f, 1f);
-        dividerRect.pivot = new Vector2(0.5f, 1f);
-        dividerRect.offsetMin = new Vector2(12f, -HeaderHeight - 1f);
-        dividerRect.offsetMax = new Vector2(-12f, -HeaderHeight);
+        // Scrolling and row hover re-batch only this canvas; it carries both raycasters (desktop and XR).
+        canvas = CarExplorerPageKit.NestedCanvas(Panel);
 
         viewport = CarExplorerHudStyle.Rect("Viewport", Panel);
-        CarExplorerHudStyle.Stretch(viewport, 0f, 0f, HeaderHeight + 4f, BottomPadding);
         viewport.gameObject.AddComponent<RectMask2D>();
         // Catches wheel and drag events over the empty part of the list.
         Image hit = CarExplorerHudStyle.Image("Hit", viewport, null, CarExplorerHudStyle.Clear, true);
@@ -143,22 +105,82 @@ public sealed class CarExplorerHudTree
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.inertia = true;
         scroll.decelerationRate = 0.08f;
-        // Three rows per wheel notch (the Input System UI module reports 6 per notch).
-        scroll.scrollSensitivity = RowHeight * 0.5f;
         scroll.onValueChanged.AddListener(OnScrolled);
 
-        thumb = CarExplorerHudStyle.Image("Scroll Thumb", Panel, CarExplorerHudStyle.Rounded(2),
-            new Color(1f, 1f, 1f, 0.18f));
-        RectTransform thumbRect = thumb.rectTransform;
-        thumbRect.anchorMin = thumbRect.anchorMax = new Vector2(1f, 1f);
-        thumbRect.pivot = new Vector2(1f, 1f);
-        thumb.enabled = false;
+        scrollbar = CarExplorerHudScrollbar.Create("Scrollbar", Panel, scroll);
+        RectTransform bar = (RectTransform)scrollbar.transform;
+        bar.anchorMin = new Vector2(1f, 0f);
+        bar.anchorMax = new Vector2(1f, 1f);
+        bar.pivot = new Vector2(1f, 0.5f);
+        scrollbar.gameObject.SetActive(false);
 
         probe = CarExplorerHudStyle.Text("Measure", Panel, CarExplorerHudStyle.RowSize, CarExplorerHudStyle.Clear);
         probe.enabled = false;
+
+        ApplyMetrics(CarExplorerHudMetrics.Pointer);
     }
 
-    /// <summary>Called by the HUD after it sized the panel: names are fitted to the new width.</summary>
+    /// <summary>Row height, indents, zones, slop, type sizes and the scrollbar for the panel's metrics.</summary>
+    public void ApplyMetrics(in CarExplorerHudMetrics value)
+    {
+        metrics = value;
+        rowHeight = Mathf.Max(8f, value.RowHeight);
+        // The compact desktop layout drops the part-count column, so names keep the room.
+        narrow = value.RailIconsOnly;
+        UpdateColumns();
+        probe.fontSize = value.RowNameSize;
+        // Three rows per wheel notch (the Input System UI module reports 6 per notch).
+        scroll.scrollSensitivity = rowHeight * 0.5f;
+        scrollbar.ApplyMetrics(value);
+        PlaceViewport();
+        fitted.Clear();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            CarExplorerHudRow row = rows[i];
+            row.ApplyMetrics(value);
+            row.TextNode = null;
+        }
+        content.sizeDelta = new Vector2(0f, visible.Count * rowHeight);
+        if (viewportHeight > 0f) SetViewportHeight(viewportHeight);
+        else UpdateScrollbar();
+    }
+
+    // The right side of a row, from its edge: the open icon's zone, the part count, the out / apart dot and the
+    // dropped ring; the name ends before them. Leaves carry only the ring.
+    private void UpdateColumns()
+    {
+        bool xr = metrics.Xr;
+        float gap = xr ? 6f : 4f;
+        float dot = xr ? 14f : 10f;
+        float ring = xr ? 20f : 12f;
+        rowInset = xr ? 10f : RowInset;
+        nameLead = metrics.RowChevron + (xr ? 4f : 2f);
+        countWidth = narrow ? 0f : xr ? 44f : 36f;
+        countRight = metrics.RowOpen + 4f;
+        dotRight = countRight + countWidth + (countWidth > 0f ? 6f : 0f);
+        ringRightBranch = dotRight + dot + gap;
+        ringRightLeaf = xr ? 12f : 8f;
+        trailBranch = ringRightBranch + ring + gap;
+        trailLeaf = ringRightLeaf + ring + gap;
+        barSpace = metrics.ScrollbarHit + (xr ? 16f : 4f);
+    }
+
+    private void PlaceViewport()
+    {
+        float top = TopInset, bottom = BottomInset;
+        CarExplorerHudStyle.Stretch(viewport, 0f, barSpace, top, bottom);
+        RectTransform bar = (RectTransform)scrollbar.transform;
+        bar.offsetMin = new Vector2(-metrics.ScrollbarHit, bottom);
+        bar.offsetMax = new Vector2(0f, -top);
+    }
+
+    /// <summary>The view camera of the list's nested canvas, for its raycasters.</summary>
+    public void SetCamera(Camera camera)
+    {
+        if (canvas != null && canvas.worldCamera != camera) canvas.worldCamera = camera;
+    }
+
+    /// <summary>Called after the owner sized the tree (list and scrollbar): names fit the new width.</summary>
     public void SetWidth(float width)
     {
         if (Mathf.Approximately(panelWidth, width)) return;
@@ -173,6 +195,7 @@ public sealed class CarExplorerHudTree
     {
         if (narrow == value) return;
         narrow = value;
+        UpdateColumns();
         fitted.Clear();
         for (int i = 0; i < rows.Count; i++)
         {
@@ -184,20 +207,27 @@ public sealed class CarExplorerHudTree
 
     public bool Narrow => narrow;
 
-    private float Trail(bool branch) => branch ? (narrow ? NarrowBranchTrail : BranchTrail) : LeafTrail;
+    // Rows end before the scrollbar's strip, so the open icon and the scrollbar never share an edge.
+    private float RowWidth => panelWidth - barSpace;
 
-    /// <summary>Left edge of a row's chevron or bullet at this depth.</summary>
+    private float Trail(bool branch) => branch ? trailBranch : trailLeaf;
+
+    /// <summary>Left edge of a row's chevron or bullet at this depth in the desktop (Pointer) metrics.</summary>
     public static float IndentOf(int depth) =>
         RowInset + Mathf.Min(depth, 2) * Indent + Mathf.Max(0, depth - 2) * DeepIndent;
+
+    /// <summary>Left edge of a row's chevron or bullet at this depth in the current metrics.</summary>
+    public float IndentAt(int depth) =>
+        rowInset + Mathf.Min(depth, 2) * metrics.RowIndent + Mathf.Max(0, depth - 2) * metrics.RowIndentDeep;
 
     /// <summary>The text the node's row shows in that language: its name, fitted to the row (for tests too).</summary>
     public string LabelFor(CarStructureNode node, bool uzbek) => node == null ? string.Empty : Fitted(node, uzbek);
 
-    /// <summary>Width the node's name has in its row at the current panel width; 0 before the first layout.</summary>
+    /// <summary>Width the node's name has in its row at the current width; 0 before the first layout.</summary>
     public float NameWidth(CarStructureNode node)
     {
         if (panelWidth <= 0f || node == null) return 0f;
-        return panelWidth - IndentOf(node.Depth) - NameLead - Trail(node.Children.Count > 0);
+        return RowWidth - IndentAt(node.Depth) - nameLead - Trail(node.Children.Count > 0);
     }
 
     private string Fitted(CarStructureNode node, bool uzbek)
@@ -306,45 +336,41 @@ public sealed class CarExplorerHudTree
         return i;
     }
 
-    /// <summary>Height above the first row: the header on the plate, a small inset on the desktop.</summary>
-    public float TopInset => headerShown ? HeaderHeight + 4f : ListTop;
+    /// <summary>Height above the first row (none: the page places the list).</summary>
+    public float TopInset => 0f;
 
-    /// <summary>Height the panel needs to show every visible row (just the header while folded).</summary>
+    // Height under the last row (none: the page places the list).
+    private float BottomInset => 0f;
+
+    /// <summary>Height that shows every visible row (none while folded in the older layout).</summary>
     public float PreferredHeight =>
-        collapsed ? HeaderHeight : TopInset + Mathf.Max(1, visible.Count) * RowHeight + BottomPadding;
+        collapsed ? HeaderHeight : TopInset + Mathf.Max(1, visible.Count) * rowHeight + BottomInset;
 
-    /// <summary>Height of the panel that shows `rows` rows.</summary>
-    public float HeightForRows(int rows) => TopInset + rows * RowHeight + BottomPadding;
+    /// <summary>Height of a tree that shows `rows` rows.</summary>
+    public float HeightForRows(int rows) => TopInset + rows * rowHeight + BottomInset;
+
+    /// <summary>The height of one row in the current metrics.</summary>
+    public float CurrentRowHeight => rowHeight;
 
     public bool Collapsed => collapsed;
 
+    /// <summary>Kept for the older layout; the tree draws no header of its own (the Explore page has one).</summary>
     public bool HeaderShown => headerShown;
 
     public void ToggleCollapsed() => SetCollapsed(!collapsed);
 
+    /// <summary>Folds the list away (the older desktop layout's STRUCTURE tab).</summary>
     public void SetCollapsed(bool fold)
     {
         if (collapsed == fold) return;
         collapsed = fold;
+        if (collapsed) CancelDrag();
         viewport.gameObject.SetActive(!collapsed);
-        divider.enabled = !collapsed && headerShown;
-        if (collapsed) thumb.enabled = false;
-        header.Icon.rectTransform.localEulerAngles = new Vector3(0f, 0f, collapsed ? 0f : -90f);
-        hud.OnTreeSizeChanged();
+        UpdateScrollbar();
     }
 
-    /// <summary>The panel's own header (the XR plate) or the list alone under the desktop's STRUCTURE tab.</summary>
-    public void SetHeaderShown(bool shown)
-    {
-        if (headerShown == shown) return;
-        headerShown = shown;
-        header.gameObject.SetActive(shown);
-        title.gameObject.SetActive(shown);
-        total.gameObject.SetActive(shown);
-        divider.enabled = shown && !collapsed;
-        CarExplorerHudStyle.Stretch(viewport, 0f, 0f, TopInset, BottomPadding);
-        hud.OnTreeSizeChanged();
-    }
+    /// <summary>Kept for the older layout; it only records the choice.</summary>
+    public void SetHeaderShown(bool shown) => headerShown = shown;
 
     public int VisibleCount => visible.Count;
 
@@ -354,6 +380,26 @@ public sealed class CarExplorerHudTree
     /// <summary>The visible rows' nodes, top to bottom (for tests).</summary>
     public IReadOnlyList<CarStructureNode> VisibleNodes => visible;
 
+    /// <summary>True while a row's drag or the scrollbar scrolls the list.</summary>
+    public bool Dragging
+    {
+        get
+        {
+            if (scrollbar.gameObject.activeInHierarchy && scrollbar.IsPressed) return true;
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].ScrollDragging) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Ends every press and drag on the list (no click) and stops a flick.</summary>
+    public void CancelDrag()
+    {
+        for (int i = 0; i < rows.Count; i++) rows[i].CancelDrag();
+        if (scrollbar.IsPressed) scrollbar.CancelPress();
+        scroll.StopMovement();
+    }
+
     /// <summary>A new tree from the explorer: everything closed except the vehicle.</summary>
     public void SetRoot(CarStructureNode node)
     {
@@ -362,7 +408,6 @@ public sealed class CarExplorerHudTree
         userClosed.Clear();
         pathOpen.Clear();
         fitted.Clear();
-        lastClicked = null;
         content.anchoredPosition = Vector2.zero;
         Flatten();
     }
@@ -372,11 +417,14 @@ public sealed class CarExplorerHudTree
     {
         pathOpen.Clear();
         if (root != null) pathOpen.Add(root);
-        AddAncestors(model.Selected, false);
-        AddAncestors(model.TakenOut, false);
-        IReadOnlyList<CarStructureNode> path = model.OpenPath;
-        if (path != null)
-            for (int i = 0; i < path.Count; i++) AddAncestors(path[i], true);
+        if (model != null)
+        {
+            AddAncestors(model.Selected, false);
+            AddAncestors(model.TakenOut, false);
+            IReadOnlyList<CarStructureNode> path = model.OpenPath;
+            if (path != null)
+                for (int i = 0; i < path.Count; i++) AddAncestors(path[i], true);
+        }
         // A path the visitor follows in the car overrides rows they closed by hand.
         foreach (CarStructureNode node in pathOpen) userClosed.Remove(node);
         Flatten();
@@ -405,16 +453,16 @@ public sealed class CarExplorerHudTree
             userOpen.Add(node);
         }
         Flatten();
-        hud.OnTreeSizeChanged();
     }
 
     private void Flatten()
     {
         visible.Clear();
         if (root != null) AddVisible(root);
-        content.sizeDelta = new Vector2(0f, visible.Count * RowHeight);
+        content.sizeDelta = new Vector2(0f, visible.Count * rowHeight);
         ClampScroll();
         Rebind(true);
+        UpdateScrollbar();
     }
 
     private void AddVisible(CarStructureNode node)
@@ -427,11 +475,11 @@ public sealed class CarExplorerHudTree
         for (int i = 0; i < children.Count; i++) AddVisible(children[i]);
     }
 
-    /// <summary>Called by the HUD after it sized the panel: grows the row pool to fill the viewport.</summary>
+    /// <summary>Called after the owner sized the tree: the list's height; grows the row pool to fill it.</summary>
     public void SetViewportHeight(float height)
     {
-        viewportHeight = Mathf.Max(RowHeight, height);
-        int needed = Mathf.CeilToInt(viewportHeight / RowHeight) + 1;
+        viewportHeight = Mathf.Max(rowHeight, height);
+        int needed = Mathf.CeilToInt(viewportHeight / rowHeight) + 1;
         while (rows.Count < needed)
         {
             rows.Add(CreateRow());
@@ -442,18 +490,18 @@ public sealed class CarExplorerHudTree
         while (rows.Count > needed)
         {
             int last = rows.Count - 1;
-            if (hoveredRow == rows[last]) hoveredRow = null;
             Object.Destroy(rows[last].gameObject);
             rows.RemoveAt(last);
             rowIndex.RemoveAt(last);
         }
         ClampScroll();
         Rebind(true);
+        UpdateScrollbar();
     }
 
     private void ClampScroll()
     {
-        float max = Mathf.Max(0f, visible.Count * RowHeight - viewportHeight);
+        float max = Mathf.Max(0f, visible.Count * rowHeight - viewportHeight);
         Vector2 position = content.anchoredPosition;
         if (position.y > max || position.y < 0f)
         {
@@ -469,81 +517,74 @@ public sealed class CarExplorerHudTree
         int index = visible.IndexOf(node);
         if (index < 0) return;
         float top = content.anchoredPosition.y;
-        float rowTop = index * RowHeight;
-        if (rowTop >= top && rowTop + RowHeight <= top + viewportHeight) return;
-        float max = Mathf.Max(0f, visible.Count * RowHeight - viewportHeight);
-        // Whole rows, so the list does not start with half a row under the header.
-        float target = Mathf.Round((rowTop - viewportHeight * 0.4f) / RowHeight) * RowHeight;
+        float rowTop = index * rowHeight;
+        if (rowTop >= top && rowTop + rowHeight <= top + viewportHeight) return;
+        float max = Mathf.Max(0f, visible.Count * rowHeight - viewportHeight);
+        // Whole rows, so the list does not start with half a row.
+        float target = Mathf.Round((rowTop - viewportHeight * 0.4f) / rowHeight) * rowHeight;
         content.anchoredPosition = new Vector2(0f, Mathf.Clamp(target, 0f, max));
         scroll.velocity = Vector2.zero;
         Rebind(false);
+        if (scrollbar.gameObject.activeSelf) scrollbar.Refresh();
     }
 
-    /// <summary>
-    /// Header texts and every row's texts for the current language; row states for the current model.
-    /// </summary>
-    public void RefreshAll()
-    {
-        bool uzbek = hud.Uzbek;
-        if (uzbek != textUzbek || string.IsNullOrEmpty(title.text))
-        {
-            textUzbek = uzbek;
-            title.text = CarExplorerHudText.Structure.Get(uzbek);
-        }
-        total.text = root != null ? root.PartCount + CarExplorerHudText.PartsSuffix.Get(uzbek) : string.Empty;
-        Rebind(true);
-    }
+    /// <summary>Every row's texts for the current language; row states for the current model.</summary>
+    public void RefreshAll() => Rebind(true);
 
+    // The scrollbar follows the list by itself (it listens to the same event).
     private void OnScrolled(Vector2 _) => Rebind(false);
+
+    // The scrollbar shows only while the list is longer than its view, so no dead strip takes presses.
+    private void UpdateScrollbar()
+    {
+        bool show = !collapsed && viewportHeight > 0f && visible.Count * rowHeight > viewportHeight + 1f;
+        if (scrollbar.gameObject.activeSelf != show) scrollbar.gameObject.SetActive(show);
+        if (show) scrollbar.Refresh();
+    }
 
     private void Rebind(bool force)
     {
         if (rows.Count == 0) return;
         float top = Mathf.Max(0f, content.anchoredPosition.y);
-        int first = Mathf.FloorToInt(top / RowHeight);
+        int first = Mathf.FloorToInt(top / rowHeight);
         int count = rows.Count;
         for (int i = 0; i < count; i++)
         {
             int index = first + i;
-            CarExplorerHudRow row = rows[index % count];
             int slot = index % count;
+            CarExplorerHudRow row = rows[slot];
             if (index >= visible.Count)
             {
+                // Deactivating first: the row tells the host its pointers left its node.
                 if (row.gameObject.activeSelf) row.gameObject.SetActive(false);
                 row.Node = null;
                 rowIndex[slot] = -1;
                 continue;
             }
-            if (!force && rowIndex[slot] == index && row.Node == visible[index]) continue;
+            CarStructureNode node = visible[index];
+            if (!force && rowIndex[slot] == index && row.Node == node) continue;
             rowIndex[slot] = index;
+            CarStructureNode before = row.Node;
             if (!row.gameObject.activeSelf) row.gameObject.SetActive(true);
-            row.Rect.anchoredPosition = new Vector2(0f, -index * RowHeight);
-            Bind(row, visible[index]);
+            row.Rect.anchoredPosition = new Vector2(0f, -index * rowHeight);
+            Bind(row, node);
+            // A row that moved under a resting pointer now shows another node: hover that one instead.
+            if (before != node && before != null)
+            {
+                for (int p = 0; p < row.HoverCount; p++)
+                {
+                    CarExplorerHudPointerInfo pointer = row.HoverPointer(p);
+                    OwnerHover(before, pointer, false);
+                    OwnerHover(node, pointer, true);
+                }
+            }
         }
-        UpdateThumb();
-        // A row that moved under a resting pointer now shows another node: highlight that one instead.
-        if (hoveredRow != null && hoveredRow.Hovered) hud.HoverNode(hoveredRow.Node);
-    }
-
-    private void UpdateThumb()
-    {
-        float contentHeight = visible.Count * RowHeight;
-        bool show = !collapsed && contentHeight > viewportHeight + 1f;
-        if (thumb.enabled != show) thumb.enabled = show;
-        if (!show) return;
-        float trackTop = TopInset + 4f;
-        float track = viewportHeight - 8f;
-        float size = Mathf.Max(24f, track * viewportHeight / contentHeight);
-        float t = Mathf.Clamp01(content.anchoredPosition.y / (contentHeight - viewportHeight));
-        RectTransform rect = thumb.rectTransform;
-        rect.sizeDelta = new Vector2(4f, size);
-        rect.anchoredPosition = new Vector2(-4f, -(trackTop + (track - size) * t));
     }
 
     private void Bind(CarExplorerHudRow row, CarStructureNode node)
     {
         row.Node = node;
-        bool uzbek = hud.Uzbek;
+        bool uzbek = OwnerUzbek;
         bool branch = node.Children.Count > 0;
         float nameWidth = NameWidth(node);
         if (row.TextNode != node || row.TextUzbek != uzbek || !Mathf.Approximately(row.TextWidth, nameWidth))
@@ -556,74 +597,79 @@ public sealed class CarExplorerHudTree
             if (branch) row.Count.SetText("{0}", node.PartCount);
             else row.Count.SetText(string.Empty);
         }
-        if (row.TextDepth != node.Depth || row.Chevron.gameObject.activeSelf != branch)
+        if (row.TextDepth != node.Depth || row.HasChevron != branch)
         {
             row.TextDepth = node.Depth;
-            float x = IndentOf(node.Depth);
-            row.Chevron.gameObject.SetActive(branch);
-            row.Bullet.gameObject.SetActive(!branch);
-            ((RectTransform)row.Chevron.transform).anchoredPosition = new Vector2(x, 0f);
-            row.Bullet.rectTransform.anchoredPosition = new Vector2(x + 6f, 0f);
+            row.HasChevron = branch;
+            float x = IndentAt(node.Depth);
+            row.Indent = x;
+            if (row.Chevron.gameObject.activeSelf != branch) row.Chevron.gameObject.SetActive(branch);
+            if (row.Bullet.gameObject.activeSelf == branch) row.Bullet.gameObject.SetActive(!branch);
+            float centre = x + metrics.RowChevron * 0.5f;
+            row.Chevron.rectTransform.anchoredPosition = new Vector2(centre, 0f);
+            row.Bullet.rectTransform.anchoredPosition = new Vector2(centre, 0f);
             RectTransform name = row.Name.rectTransform;
-            name.offsetMin = new Vector2(x + NameLead, 0f);
+            name.offsetMin = new Vector2(x + nameLead, 0f);
             name.offsetMax = new Vector2(-Trail(branch), 0f);
-            // Right side, from the edge: explode button, part count (not in the narrow layout), out / apart dot.
-            row.StatusDot.rectTransform.anchoredPosition = new Vector2(branch ? (narrow ? -48f : -84f) : -12f, 0f);
-            row.Count.enabled = !narrow;
+            RectTransform countRect = row.Count.rectTransform;
+            countRect.sizeDelta = new Vector2(countWidth, rowHeight);
+            countRect.anchoredPosition = new Vector2(-countRight, 0f);
+            row.Count.enabled = branch && countWidth > 0f;
+            row.StatusDot.rectTransform.anchoredPosition = new Vector2(-dotRight, 0f);
+            row.DroppedMark.rectTransform.anchoredPosition =
+                new Vector2(-(branch ? ringRightBranch : ringRightLeaf), 0f);
         }
-        if (branch) row.Chevron.Icon.rectTransform.localEulerAngles = new Vector3(0f, 0f, IsExpanded(node) ? -90f : 0f);
+        if (branch)
+            row.Chevron.rectTransform.localEulerAngles = new Vector3(0f, 0f, IsExpanded(node) ? -90f : 0f);
         ApplyState(row);
     }
 
-    /// <summary>Selection, hover, out / apart marker and the explode button of a bound row.</summary>
+    /// <summary>Selection, marks, the open icon and the name's colour of a bound row.</summary>
     public void ApplyState(CarExplorerHudRow row)
     {
         CarStructureNode node = row.Node;
         if (node == null) return;
-        ICarExplorerModel model = hud.Model;
+        ICarExplorerModel model = OwnerModel;
         bool selected = model != null && model.Selected == node;
-        bool active = model != null && (model.TakenOut == node || hud.IsApart(node));
-        row.Background.color = selected
-            ? (row.Hovered ? new Color(0.949f, 0.639f, 0.227f, 0.24f) : CarExplorerHudStyle.AccentSoft)
-            : row.Hovered ? CarExplorerHudStyle.Hover : CarExplorerHudStyle.Clear;
-        if (row.AccentBar.enabled != selected) row.AccentBar.enabled = selected;
-        row.Name.color = selected || node.Kind != CarNodeKind.Part
-            ? CarExplorerHudStyle.TextPrimary
-            : CarExplorerHudStyle.TextSecondary;
+        row.Selected = selected;
+        bool active = model != null && (model.TakenOut == node || OwnerIsApart(node));
         if (row.StatusDot.enabled != active) row.StatusDot.enabled = active;
-        bool open = (row.Hovered || selected) && hud.CanOpen(node);
-        if (row.OpenButton.gameObject.activeSelf != open) row.OpenButton.gameObject.SetActive(open);
+        bool dropped = model != null && model.IsDropped(node);
+        if (row.DroppedMark.enabled != dropped) row.DroppedMark.enabled = dropped;
+        bool open = OwnerCanOpen(node);
+        row.HasOpen = open;
+        if (row.OpenIcon.enabled != open) row.OpenIcon.enabled = open;
+
+        // While something is isolated, rows outside its branch (not it, above it or under it) step back.
+        CarStructureNode isolated = model != null ? model.IsolatedNode : null;
+        bool outside = isolated != null && !IsSelfOrAncestor(isolated, node) && !IsSelfOrAncestor(node, isolated);
+        Color colour = outside ? CarExplorerHudStyle.TextTertiaryGlass
+            : selected || node.Kind != CarNodeKind.Part ? CarExplorerHudStyle.TextPrimary
+            : CarExplorerHudStyle.TextSecondaryGlass;
+        if (row.Name.color != colour) row.Name.color = colour;
+    }
+
+    private static bool IsSelfOrAncestor(CarStructureNode ancestor, CarStructureNode node)
+    {
+        for (CarStructureNode n = node; n != null; n = n.Parent)
+            if (n == ancestor) return true;
+        return false;
     }
 
     /// <summary>Re-applies selection and markers to the rows in view (after a selection or open-path change).</summary>
     public void RefreshStates()
     {
         for (int i = 0; i < rows.Count; i++)
-            if (rows[i].Node != null) ApplyState(rows[i]);
-    }
-
-    public void OnRowHover(CarExplorerHudRow row, bool on)
-    {
-        if (on) hoveredRow = row;
-        else if (hoveredRow == row) hoveredRow = null;
-        ApplyState(row);
-        hud.HoverNode(on ? row.Node : null);
-    }
-
-    public void OnRowClick(CarExplorerHudRow row)
-    {
-        CarStructureNode node = row.Node;
-        if (node == null) return;
-        float now = Time.unscaledTime;
-        if (node == lastClicked && now - lastClickTime < DoubleClickSeconds)
         {
-            lastClicked = null;
-            hud.OpenNode(node);
-            return;
+            CarExplorerHudRow row = rows[i];
+            if (row.Node == null) continue;
+            if (row.HasChevron)
+            {
+                float angle = IsExpanded(row.Node) ? -90f : 0f;
+                row.Chevron.rectTransform.localEulerAngles = new Vector3(0f, 0f, angle);
+            }
+            ApplyState(row);
         }
-        lastClicked = node;
-        lastClickTime = now;
-        hud.SelectNode(node);
     }
 
     /// <summary>The row currently showing the node, or null when it is scrolled out of view or collapsed.</summary>
@@ -634,82 +680,58 @@ public sealed class CarExplorerHudTree
         return null;
     }
 
+    // The chevron expands or collapses; the open icon takes the node out or apart; the name selects, and a second
+    // press on the selected row shows its card.
+    private void OnZoneClicked(CarExplorerHudRow row, CarExplorerHudRow.Zone zone)
+    {
+        CarStructureNode node = row.Node;
+        if (node == null) return;
+        switch (zone)
+        {
+            case CarExplorerHudRow.Zone.Chevron:
+                Toggle(node);
+                break;
+            case CarExplorerHudRow.Zone.Open:
+                OwnerOpen(node);
+                break;
+            default:
+                ICarExplorerModel model = OwnerModel;
+                if (model != null && model.Selected == node) OwnerShowCard(node);
+                else OwnerSelect(node);
+                break;
+        }
+    }
+
+    private void OnPointerHover(CarExplorerHudRow row, CarExplorerHudPointerInfo pointer, bool hovered)
+    {
+        if (row.Node != null) OwnerHover(row.Node, pointer, hovered);
+    }
+
+    // The tree's owner, the panel's host.
+    private ICarExplorerModel OwnerModel => host?.Model;
+
+    private bool OwnerUzbek => host != null && host.Uzbek;
+
+    private bool OwnerIsApart(CarStructureNode node) => host != null && host.IsApart(node);
+
+    private bool OwnerCanOpen(CarStructureNode node) => host != null && host.CanOpen(node);
+
+    private void OwnerHover(CarStructureNode node, CarExplorerHudPointerInfo pointer, bool hovered) =>
+        host?.HoverNode(node, pointer, hovered);
+
+    private void OwnerSelect(CarStructureNode node) => host?.SelectNode(node);
+
+    private void OwnerShowCard(CarStructureNode node) => host?.ShowCard(node);
+
+    private void OwnerOpen(CarStructureNode node) => host?.OpenNode(node);
+
     private CarExplorerHudRow CreateRow()
     {
-        RectTransform rect = CarExplorerHudStyle.Rect("Row", content);
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(1f, 1f);
-        rect.pivot = new Vector2(0.5f, 1f);
-        rect.sizeDelta = new Vector2(0f, RowHeight);
-        var row = rect.gameObject.AddComponent<CarExplorerHudRow>();
-        row.Tree = this;
-        row.Rect = rect;
-
-        row.Background = CarExplorerHudStyle.Image("Fill", rect, CarExplorerHudStyle.Rounded(6),
-            CarExplorerHudStyle.Clear, true);
-        CarExplorerHudStyle.Stretch(row.Background.rectTransform, 6f, 10f, 1f, 1f);
-
-        row.AccentBar = CarExplorerHudStyle.Image("Accent", rect, CarExplorerHudStyle.Rounded(2),
-            CarExplorerHudStyle.Accent);
-        RectTransform bar = row.AccentBar.rectTransform;
-        bar.anchorMin = bar.anchorMax = bar.pivot = new Vector2(0f, 0.5f);
-        bar.sizeDelta = new Vector2(3f, 16f);
-        bar.anchoredPosition = new Vector2(6f, 0f);
-        row.AccentBar.enabled = false;
-
-        row.Chevron = CarExplorerHudButton.Create("Expand", rect, CarExplorerHudButton.Variant.Ghost, null, 0f,
-            CarExplorerHudStyle.Icon("chevron"), 6);
-        row.Chevron.IdleContent = CarExplorerHudStyle.TextTertiary;
-        row.Chevron.Apply();
-        RectTransform chevron = (RectTransform)row.Chevron.transform;
-        chevron.anchorMin = chevron.anchorMax = chevron.pivot = new Vector2(0f, 0.5f);
-        chevron.sizeDelta = new Vector2(24f, 24f);
-        row.Chevron.Icon.rectTransform.sizeDelta = new Vector2(18f, 18f);
-        row.Chevron.Clicked = () => Toggle(row.Node);
-
-        row.Bullet = CarExplorerHudStyle.Image("Leaf", rect, CarExplorerHudStyle.Icon("square"),
-            CarExplorerHudStyle.TextTertiary);
-        RectTransform bullet = row.Bullet.rectTransform;
-        bullet.anchorMin = bullet.anchorMax = bullet.pivot = new Vector2(0f, 0.5f);
-        bullet.sizeDelta = new Vector2(12f, 12f);
-
-        row.Name = CarExplorerHudStyle.Text("Name", rect, CarExplorerHudStyle.RowSize, CarExplorerHudStyle.TextPrimary,
-            FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        RectTransform name = row.Name.rectTransform;
-        name.anchorMin = new Vector2(0f, 0f);
-        name.anchorMax = new Vector2(1f, 1f);
-        name.pivot = new Vector2(0f, 0.5f);
-
-        row.Count = CarExplorerHudStyle.Text("Count", rect, CarExplorerHudStyle.CaptionSize,
-            CarExplorerHudStyle.TextTertiary, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
-        RectTransform count = row.Count.rectTransform;
-        count.anchorMin = count.anchorMax = count.pivot = new Vector2(1f, 0.5f);
-        count.sizeDelta = new Vector2(40f, RowHeight);
-        count.anchoredPosition = new Vector2(-40f, 0f);
-
-        row.StatusDot = CarExplorerHudStyle.Image("Out", rect, CarExplorerHudStyle.Icon("dot"),
-            CarExplorerHudStyle.Accent);
-        RectTransform dot = row.StatusDot.rectTransform;
-        dot.anchorMin = dot.anchorMax = dot.pivot = new Vector2(1f, 0.5f);
-        dot.sizeDelta = new Vector2(10f, 10f);
-        row.StatusDot.enabled = false;
-
-        row.OpenButton = CarExplorerHudButton.Create("Explode", rect, CarExplorerHudButton.Variant.Ghost, null, 0f,
-            CarExplorerHudStyle.Icon("explode"), 6);
-        row.OpenButton.IdleContent = CarExplorerHudStyle.Accent;
-        row.OpenButton.Apply();
-        RectTransform open = (RectTransform)row.OpenButton.transform;
-        open.anchorMin = open.anchorMax = open.pivot = new Vector2(1f, 0.5f);
-        open.sizeDelta = new Vector2(28f, 26f);
-        open.anchoredPosition = new Vector2(-8f, 0f);
-        row.OpenButton.Icon.rectTransform.sizeDelta = new Vector2(18f, 18f);
-        row.OpenButton.Clicked = () =>
-        {
-            if (row.Node == null) return;
-            hud.OpenNode(row.Node);
-        };
-        row.OpenButton.gameObject.SetActive(false);
-
+        CarExplorerHudRow row = CarExplorerHudRow.Create("Row", content);
+        row.Scroll = scroll;
+        row.ZoneClicked = onZoneClicked;
+        row.PointerHover = onPointerHover;
+        row.ApplyMetrics(metrics);
         row.gameObject.SetActive(false);
         return row;
     }

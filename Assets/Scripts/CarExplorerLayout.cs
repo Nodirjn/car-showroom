@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Where things go: a taken-out assembly's spot, how a node comes apart one level, the exploded layout of every
-// assembly, and the moves between them. Every part's transform is a motion track; its world offset is the sum of the
-// offsets of the tree nodes above it (the assembly's move, then each level's spread), so any level can open or close
-// while the others hold.
+// Where things go: a taken-out assembly's spot, how a node comes apart one level, the exploded showcase of the whole
+// car (every level apart at once), and the moves between them. Every part's transform is a motion track; its world
+// offset is the sum of the offsets of the tree nodes above it (the assembly's move, then each level's spread), so any
+// level can open or close while the others hold.
 public sealed partial class CarExplorerController
 {
     // ---------------------------------------------------------------- assemblies and tracks
@@ -79,6 +79,7 @@ public sealed partial class CarExplorerController
                 Node = node,
                 Owner = part.Leaf,
                 Assembly = part.Assembly,
+                Part = part,
                 RestLocalPosition = node.localPosition,
                 RestLocalRotation = node.localRotation,
                 RestLocalScale = node.localScale,
@@ -102,13 +103,23 @@ public sealed partial class CarExplorerController
         }
         motionTracks.Sort((a, b) => GetTransformDepth(a.Node).CompareTo(GetTransformDepth(b.Node)));
         // A part hung under another assembly's part moves with its own assembly but cannot turn with it (only an
-        // assembly's top parts turn): such an assembly keeps its heading when it comes out (GetFocusYaw).
+        // assembly's top parts turn): such an assembly keeps its heading when it comes out (GetFocusYaw). The assembly
+        // that carries it cannot turn either: the guest part would swing out of the car with it.
         foreach (MotionTrack track in motionTracks)
             if (track.Assembly != null && track.ParentTrack != null && track.ParentTrack.Assembly != track.Assembly)
+            {
                 track.Assembly.TurnBlocked = true;
+                if (track.ParentTrack.Assembly != null)
+                    track.ParentTrack.Assembly.CarriesForeign = true;
+            }
     }
 
     // ---------------------------------------------------------------- moves
+
+    // The running move's end before the rest a sequence's move keeps after it (transitionLength otherwise), and how
+    // much faster than the game's time it runs (a stopped assembly stage finishes quickly: HaltAssembly).
+    private float transitionMoveEnd = 1f;
+    private float transitionRate = 1f;
 
     private bool IsOpen(Node node)
     {
@@ -118,17 +129,24 @@ public sealed partial class CarExplorerController
         return false;
     }
 
-    // The offset a node is heading for in the current state (relative to its parent).
+    // The offset a node is heading for in the current state (relative to its parent). In the exploded view every
+    // node's share of its showcase offset follows the amount (Expand; exactly ExplodeOffset at 1), and a level the
+    // visitor opens there spreads on top of it. While the assembly sequence holds the car, its stages decide
+    // (GetAssemblyOffset).
     private Vector3 GetPlannedOffset(Node node)
     {
         if (node.Assembly == null)
             return Vector3.zero;
+        if (assemblyHeld)
+            return GetAssemblyOffset(node);
+        bool exploded = view == CarExplorerView.Exploded;
         if (node == node.Assembly)
-            return view == CarExplorerView.Exploded ? node.ExplodeOffset
+            return exploded ? ShapeExplode(node, GetExplodeShare(node, explodeTarget))
                 : node == takenOut ? node.FocusOffset : Vector3.zero;
+        Vector3 showcase = exploded ? node.ExplodeOffset * GetExplodeShare(node, explodeTarget) : Vector3.zero;
         if (!IsOpen(node.Parent))
-            return Vector3.zero;
-        return IsOpen(node) ? node.SpreadOffset + node.PullOffset : node.SpreadOffset;
+            return showcase;
+        return showcase + (IsOpen(node) ? node.SpreadOffset + node.PullOffset : node.SpreadOffset);
     }
 
     private Vector3 GetPlannedWorld(Node node)
@@ -140,46 +158,76 @@ public sealed partial class CarExplorerController
     }
 
     // World bounds of the node's parts in the planned state, relative to its assembly's own move (that is, as if
-    // the assembly stood in the car), or including it.
+    // the assembly stood in the car, unturned), or including it (turned with the taken-out assembly); every part
+    // counts, at its slot (TryGetPlannedBounds).
     private Bounds GetPlannedBounds(Node node, bool includeAssemblyMove)
     {
-        Node assembly = node.Assembly;
-        Vector3 assemblyMove = assembly != null && !includeAssemblyMove ? GetPlannedOffset(assembly) : Vector3.zero;
-        bool found = false;
-        Bounds result = node.RestBounds;
-        foreach (Part part in node.AllParts)
-        {
-            Vector3 move = GetPlannedWorld(part.Leaf) - assemblyMove;
-            foreach (Renderer renderer in part.Renderers)
-            {
-                if (renderer == null) continue;
-                Bounds bounds = GetRestRendererBounds(part, renderer);
-                bounds.center += move;
-                if (!found) { result = bounds; found = true; }
-                else result.Encapsulate(bounds);
-            }
-        }
-        return result;
-    }
-
-    // A renderer's world bounds with its part at rest (bounds read now would include a move under way).
-    private Bounds GetRestRendererBounds(Part part, Renderer renderer)
-    {
-        Bounds bounds = renderer.bounds;
-        if (trackByTransform.TryGetValue(part.Target, out MotionTrack track))
-            bounds.center += track.RestWorldPosition - part.Target.position;
+        TryGetPlannedBounds(node, includeAssemblyMove, false, false, out Bounds bounds);
         return bounds;
     }
 
-    // Every node heads from where it is now to its planned offset; the tracks follow, from wherever a grab or an
-    // interrupted move left them. Held parts are let go first; new grabs wait until the move ends (partGrabFilter).
+    // A renderer's world bounds with its part at rest (bounds read now would include a move under way). A part that
+    // stands turned (with a turned assembly) takes its mesh box back to the rest pose corner by corner: its world box
+    // now is the turned mesh's, and planning turns the rest box itself.
+    private Bounds GetRestRendererBounds(Part part, Renderer renderer)
+    {
+        Bounds bounds = renderer.bounds;
+        if (!trackByTransform.TryGetValue(part.Target, out MotionTrack track))
+            return bounds;
+        Transform target = part.Target;
+        Quaternion back = track.ParentRestRotation * track.RestLocalRotation * Quaternion.Inverse(target.rotation);
+        if (Mathf.Abs(Quaternion.Dot(back, Quaternion.identity)) >= 1f - 1e-6f)
+        {
+            bounds.center += track.RestWorldPosition - target.position;
+            return bounds;
+        }
+        Bounds local = renderer.localBounds;
+        Matrix4x4 toWorld = renderer.localToWorldMatrix;
+        Vector3 from = target.position;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = toWorld.MultiplyPoint3x4(GetBoxCorner(local, i));
+            Vector3 rest = track.RestWorldPosition + back * (corner - from);
+            if (i == 0) bounds = new Bounds(rest, Vector3.zero);
+            else bounds.Encapsulate(rest);
+        }
+        return bounds;
+    }
+
+    // Every node heads from where it is now to its planned offset; the tracks follow, from wherever a grab, an
+    // interrupted move, a scrub or a part left where it was released left them. Held parts are let go first; new grabs
+    // wait until the move ends (partGrabFilter). The view is never changed here: the command planned for it. The
+    // assembly sequence's moves (StartAssemblyMove) keep a rest after their end (AssemblyPause after a stage,
+    // AssemblyPreludeHold after the prelude), so IsMoving stays true up to the next stage; a stage's nodes glide on their
+    // movers' legs, starts and times (PlanAssemblyGlides).
     private void BeginMotion(float duration, bool staggered, bool collapsing)
     {
+        // Any other move is a command's: it plans from its own state and takes the car from the sequence.
+        AssemblyMove sequence = assemblyMove;
+        assemblyMove = AssemblyMove.None;
+        if (sequence == AssemblyMove.None)
+            ReleaseAssembly(true);
+        bool glide = sequence == AssemblyMove.Stage;
+        assemblyMotion = glide;
+        transitionRate = 1f;
+        // A command's move takes over from a slider's scrub or gesture (commands end the gesture first: EndAdjust).
+        scrubbing = false;
+        scrubOnly = null;
+        adjusting = false;
+        adjustTurned = false;
+        pendingTurnSettle = false;
+        // Only MakeTurnRoom's own move keeps Rotate allowed while it runs (it sets this after starting it).
+        turnRoomMoving = false;
         ReleaseGrabbedParts();
+        // Every part left where it was released rides home inside this move, on its residual below.
+        ClearAllDrops();
         UpdateWorldOffsets();
+        // The exploded view's stagger is per node (the outer shell first, each deeper level after its parent);
+        // collapsing runs it backwards.
         float latest = 0f;
-        foreach (Node assembly in assemblies)
-            latest = Mathf.Max(latest, assembly.ExplodeDelay);
+        foreach (Node node in allNodes)
+            if (node.Assembly != null)
+                latest = Mathf.Max(latest, node.ExplodeDelay);
         float maxDelay = 0f;
         bool travel = false, spread = false, close = false;
         movingNodes.Clear();
@@ -188,19 +236,22 @@ public sealed partial class CarExplorerController
             if (node.Assembly == null)
                 continue;
             Node assembly = node.Assembly;
-            float delay = !staggered ? 0f : collapsing ? latest - assembly.ExplodeDelay : assembly.ExplodeDelay;
+            float delay = glide || !staggered ? 0f : collapsing ? latest - node.ExplodeDelay : node.ExplodeDelay;
             maxDelay = Mathf.Max(maxDelay, delay);
             node.Delay = delay;
             node.Target = GetPlannedOffset(node);
             if (node == assembly)
             {
-                node.TargetYaw = view != CarExplorerView.Exploded && node == takenOut ? node.FocusYaw : 0f;
+                node.TargetYaw = GetPlannedYaw(node);
                 if (node.TargetYaw != 0f)
                     node.YawPivot = node.FocusPivot;
             }
             node.From = node.Offset;
             node.FromYaw = node.Yaw;
-            node.Moving = node.From != node.Target || node.FromYaw != node.TargetYaw;
+            // Exactly, not Unity's approximate equality: a level that moves by less than 0.01 mm still lands on its
+            // target, as the scrub's does (so the timed explode and the Expand scrub end bitwise alike).
+            node.Moving = node.From.x != node.Target.x || node.From.y != node.Target.y ||
+                          node.From.z != node.Target.z || node.FromYaw != node.TargetYaw;
             node.Spreading = node.Target.sqrMagnitude >= node.From.sqrMagnitude;
             if (!node.Moving)
                 continue;
@@ -209,10 +260,13 @@ public sealed partial class CarExplorerController
             else if (node.Spreading) spread = true;
             else close = true;
         }
+        // A stage's glides end at their own times (their latest end is its move's end).
+        float stageEnd = glide ? PlanAssemblyGlides() : 0f;
         // In the exploded view's staggered moves an assembly travels first and comes apart on the way; coming back,
         // it closes first and then travels home. Every other move runs its kinds one after another (SetMoveWindows).
-        phasedMotion = (travel && (spread || close)) || (spread && close);
-        windowedMotion = !staggered;
+        // A stage of the assembly sequence glides instead.
+        phasedMotion = !glide && ((travel && (spread || close)) || (spread && close));
+        windowedMotion = !glide && !staggered;
         if (windowedMotion)
             duration = SetMoveWindows(duration);
 
@@ -228,13 +282,19 @@ public sealed partial class CarExplorerController
                           track.FromRotationResidual != Quaternion.identity || track.FromScale != track.RestLocalScale;
             for (Node node = track.Owner; node != null && !moving; node = node.Parent)
                 moving = node.Moving;
+            // Under a moving part (tracks come parents first) it is written too, to stay at its own place, as the
+            // scrub does.
+            moving |= track.ParentTrack != null && track.ParentTrack.Moving;
             track.Moving = moving;
             if (moving)
                 movingTracks.Add(track);
         }
         transitionLength = Mathf.Max(0.1f, duration);
         StartPendingStepBack();
-        transitionSpan = Mathf.Max(0.3f, transitionLength - maxDelay);
+        transitionSpan = glide ? AssemblyGlideMax : Mathf.Max(0.3f, transitionLength - maxDelay);
+        transitionMoveEnd = glide ? stageEnd : transitionLength;
+        transitionLength = transitionMoveEnd + (sequence == AssemblyMove.Stage ? AssemblyPause
+            : sequence == AssemblyMove.Prelude ? AssemblyPreludeHold : 0f);
         transitionClock = 0f;
         transitionT = movingNodes.Count > 0 || movingTracks.Count > 0 ? 0f : 1f;
         if (transitionT >= 1f)
@@ -345,12 +405,20 @@ public sealed partial class CarExplorerController
 
     private void AnimateParts()
     {
+        PollAssembly();
         if (transitionT >= 1f)
             return;
-        transitionClock += Time.deltaTime;
+        transitionClock += Time.deltaTime * transitionRate;
         transitionT = Mathf.Clamp01(transitionClock / transitionLength);
         foreach (Node node in movingNodes)
         {
+            if (assemblyMotion)
+            {
+                // A stage of the assembly sequence (in the exploded view, where nothing turns): each glide its own time.
+                node.Offset = GetAssemblyGlide(node,
+                    Mathf.Clamp01((transitionClock - node.Delay) / assemblySpan[node.Index]));
+                continue;
+            }
             float local = Mathf.Clamp01((transitionClock - node.Delay) / transitionSpan);
             float amount = Smooth(local);
             if (windowedMotion)
@@ -367,12 +435,12 @@ public sealed partial class CarExplorerController
             {
                 // A taken-out assembly's path: out of its place, over the car and down (BuildPath).
                 node.Offset = EvaluatePath(node, amount);
-                node.Yaw = Mathf.LerpUnclamped(node.FromYaw, node.TargetYaw, GetPathTurn(node, amount));
+                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, GetPathTurn(node, amount));
                 continue;
             }
             node.Offset = Vector3.LerpUnclamped(node.From, node.Target, amount);
             if (node == node.Assembly)
-                node.Yaw = Mathf.LerpUnclamped(node.FromYaw, node.TargetYaw, amount);
+                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, amount);
         }
         UpdateWorldOffsets();
         float settle = Smooth(Mathf.Clamp01(transitionClock / transitionSpan));
@@ -414,6 +482,15 @@ public sealed partial class CarExplorerController
         }
         movingNodes.Clear();
         movingTracks.Clear();
+        assemblyMotion = false;
+        transitionRate = 1f;
+        // The assembly sequence: its next stage starts at once (the move goes on), or it ends where this move left the
+        // car (the whole car is the normal view again).
+        if (ContinueAssembly())
+        {
+            NotifyChanged();
+            return;
+        }
         // With nothing out of the car every transform is back in its authored pose, exactly: also one that an
         // interrupted move left a hair off its place, too little to count as moving (BeginMotion).
         if (takenOut == null && view != CarExplorerView.Exploded)
@@ -427,24 +504,38 @@ public sealed partial class CarExplorerController
             RestoreExactTransforms();
         }
         transitionT = 1f;
+        turnRoomMoving = false;
         UpdateInnerRendering();
         // A node the new state hides (the V6 back under the hood) is no longer explained, highlighted or pointed at.
         if (selected != null && !IsNodeVisible(selected))
             SelectNode(null, null);
+        // A turn asked for while the assembly travelled to its room to turn (the Rotate gesture that asked for the
+        // room, or a key) follows now, from where it arrived. Every other move ends on the planned turn.
+        if (takenOut != null && view != CarExplorerView.Exploded && takenOut.Yaw != GetPlannedYaw(takenOut))
+            StartScrub(takenOut);
         NotifyChanged();
     }
 
-    // At once back to the normal, assembled car in its own materials.
+    // At once back to the normal, assembled car in its own materials: no explode amount, scrub, turn or part left
+    // where it was released (ResetManipulation ends the rest first).
     private void SnapToRest()
     {
         view = CarExplorerView.Normal;
         currentLevel = 0;
         takenOut = null;
         openPath.Clear();
+        explodeTarget = 0f;
+        scrubbing = false;
+        scrubOnly = null;
+        turnRoomMoving = false;
+        ResetAssembly();
+        ClearAllDrops(false);
         foreach (Node node in allNodes)
         {
             node.Offset = node.From = node.Target = node.World = Vector3.zero;
             node.Yaw = node.FromYaw = node.TargetYaw = 0f;
+            node.UserYaw = 0f;
+            node.ScrubChanged = false;
             node.Moving = false;
             node.PathCount = 0;
         }
@@ -452,6 +543,7 @@ public sealed partial class CarExplorerController
         {
             track.FromResidual = Vector3.zero;
             track.FromRotationResidual = Quaternion.identity;
+            track.ScrubResidual = false;
             track.Moving = false;
         }
         movingNodes.Clear();
@@ -597,6 +689,9 @@ public sealed partial class CarExplorerController
         float baseHeight = Mathf.Clamp(own.center.y, lowest, highest);
         // A taken-out assembly's level stays out of the car and in sight past it, like the assembly.
         bool outside = view != CarExplorerView.Exploded && assembly == takenOut;
+        // `own` is turned with the assembly (GetPlannedBounds); the level's offset turns with it too
+        // (GetTrackLocalPosition), so the world move found here is turned back into it.
+        Quaternion unturn = Quaternion.AngleAxis(-GetPlannedYaw(assembly), Vector3.up);
         Vector3 best = Vector3.zero;
         float bestScore = float.NegativeInfinity;
         for (int t = 0; t < PullTurns.Length * 2 - 1; t++)
@@ -626,7 +721,7 @@ public sealed partial class CarExplorerController
                     }
                     if (valid)
                     {
-                        node.PullOffset = center - own.center;
+                        node.PullOffset = unturn * (center - own.center);
                         return;
                     }
                     if (score > bestScore)
@@ -637,7 +732,7 @@ public sealed partial class CarExplorerController
                 }
             }
         }
-        node.PullOffset = best;
+        node.PullOffset = unturn * best;
     }
 
     private Vector3 GetSpreadDirection(Node node, Node kid, Vector3 center, float extent)
@@ -694,11 +789,15 @@ public sealed partial class CarExplorerController
     {
         Vector3 at = GetPlannedWorld(node);
         float floor = GetFloorTop() + FloorClearance;
-        float ceiling = view == CarExplorerView.Exploded ? ExplodeMaxHeight : FocusMaxHeight;
+        bool exploded = view == CarExplorerView.Exploded;
+        float ceiling = exploded ? ExplodeMaxHeight : FocusMaxHeight;
         foreach (Node kid in node.Children)
         {
             Bounds box = kid.RestBounds;
             box.center += at + kid.SpreadOffset;
+            // In the exploded view the level spreads on top of the showcase.
+            if (exploded)
+                box.center += kid.ExplodeOffset * GetExplodeShare(kid, explodeTarget);
             float lift = 0f;
             if (box.max.y > ceiling)
                 lift = ceiling - box.max.y;
@@ -736,7 +835,8 @@ public sealed partial class CarExplorerController
         assembly.FocusYaw = GetFocusYaw(assembly, assembly.FocusPivot, viewer);
         if (!assembly.Relocates)
             return Vector3.zero;
-        spread = RotateBounds(spread, assembly.FocusYaw, assembly.FocusPivot);
+        // The explorer's heading plus the visitor's own turn (Rotate, kept by Place in front of me).
+        spread = RotateBounds(spread, Mathf.DeltaAngle(0f, assembly.FocusYaw + assembly.UserYaw), assembly.FocusPivot);
         GatherFocusKeepOuts();
         Vector3 source = from ?? spread.center;
         Vector3 place = FindVisitorPlace(spread, source, maxDistance, out int tier);
@@ -1004,11 +1104,15 @@ public sealed partial class CarExplorerController
         Vector3 before = takenOut.FocusOffset;
         float yaw = takenOut.FocusYaw;
         Bounds spread = GetPlannedBounds(takenOut, false);
-        Bounds placed = RotateBounds(spread, takenOut.FocusYaw, takenOut.FocusPivot);
+        Bounds placed = RotateBounds(spread, GetPlannedYaw(takenOut), takenOut.FocusPivot);
         placed.center += takenOut.FocusOffset;
         bool hidden = !SeesPastCar(placed.center) || GetViewShare(placed) <= 0.05f;
         if (hidden)
+        {
+            // A new place: its room to turn is looked for again.
+            ForgetTurnRoom();
             takenOut.FocusOffset = ComputeFocusOffset(takenOut, spread, placed.center);
+        }
         return takenOut.FocusOffset != before || takenOut.FocusYaw != yaw;
     }
 
@@ -1100,6 +1204,7 @@ public sealed partial class CarExplorerController
         bool pushLine = lineClear && (!sideClear || need <= 1.5f * sideNeed || lineShare >= sideShare);
         Vector3 push = pushLine ? along * need : side * (sideClear ? sideNeed : 0f);
         float pushShare = pushLine ? lineShare : sideShare;
+        ForgetTurnRoom();
         takenOut.FocusOffset = ComputeFocusOffset(takenOut, GetPlannedBounds(takenOut, false), whole.center);
         float again = GetFootprintExit(takenOut, along);
         bool placed = !(again > 0f && !float.IsInfinity(again));
@@ -1151,6 +1256,8 @@ public sealed partial class CarExplorerController
         float wf = Vector3.Dot(direction, carForward), wr = Vector3.Dot(direction, carRight);
         float need = float.NegativeInfinity, back = float.NegativeInfinity;
         bool any = false;
+        float yaw = GetPlannedYaw(assembly);
+        Vector3 pivot = yaw != 0f ? assembly.FocusPivot + GetPlannedOffset(assembly) : Vector3.zero;
         foreach (Part part in assembly.AllParts)
         {
             Vector3 move = GetPlannedWorld(part.Leaf);
@@ -1159,8 +1266,8 @@ public sealed partial class CarExplorerController
                 if (renderer == null) continue;
                 Bounds box = GetRestRendererBounds(part, renderer);
                 box.center += move;
-                if (assembly == takenOut && assembly.FocusYaw != 0f)
-                    box = RotateBounds(box, assembly.FocusYaw, assembly.FocusPivot + GetPlannedOffset(assembly));
+                if (yaw != 0f)
+                    box = RotateBounds(box, yaw, pivot);
                 // The interval of moves t along the direction for which this box overlaps the footprint.
                 GetFootprintSpan(box, out float bf, out float hf, out float br, out float hr);
                 if (!OverlapInterval(bf, hf, footprintCenterF, footprintHalfF, wf, out float lo1, out float hi1) ||
@@ -1184,9 +1291,8 @@ public sealed partial class CarExplorerController
         // can still reach round a corner of it (the V6 apart: the intake over one side, the rockers beside another).
         if (assembly == takenOut)
         {
+            // Already turned with the assembly (GetPlannedBounds).
             Bounds union = GetPlannedBounds(assembly, true);
-            if (assembly.FocusYaw != 0f)
-                union = RotateBounds(union, assembly.FocusYaw, assembly.FocusPivot + GetPlannedOffset(assembly));
             GetFootprintSpan(union, out float bf, out float hf, out float br, out float hr);
             if (OverlapInterval(bf, hf, footprintCenterF, footprintHalfF, wf, out float lo1, out float hi1) &&
                 OverlapInterval(br, hr, footprintCenterR, footprintHalfR, wr, out float lo2, out float hi2))
@@ -1223,11 +1329,12 @@ public sealed partial class CarExplorerController
 
     // The cockpit turns its dashboard and wheel (the driver's side) to the viewer, the seats their fronts; the
     // rest keep their orientation, so a door or wheel shows its outer face and spreads across the view. An assembly
-    // with a part hung under another assembly's part (TurnBlocked) keeps its heading: that part could not turn with it.
+    // with a part hung under another assembly's part (TurnBlocked) keeps its heading: that part could not turn with it;
+    // so does one carrying another assembly's part (CarriesForeign): that part would swing out of the car with it.
     private float GetFocusYaw(Node assembly, Vector3 pivot, Vector3 viewer)
     {
         Vector3 face;
-        if (assembly.TurnBlocked)
+        if (assembly.TurnBlocked || assembly.CarriesForeign)
             return 0f;
         // Only the cockpit turns (its dashboard toward the viewer); the seats keep their heading: turned on the way,
         // their drawn boxes ran into the car's parts after leaving their place (measured in every X-ray take-out).
@@ -1727,27 +1834,40 @@ public sealed partial class CarExplorerController
     }
 
     // The planned boxes of the drawn parts outside `skip` (the node being placed): what it must not run into. Inner
-    // content counts where the planned state draws it. The exact picking colliders stand at the planned places too
-    // (ProcessRay puts them back where the parts are before every ray).
+    // content counts where the planned state draws it; parts the isolation hides count too, so ending the isolation
+    // never reveals a part placed inside them. The boxes turn with the taken-out assembly. Every part counts at its
+    // slot (a part left where it was released is home once the move runs). The exact picking colliders stand at the
+    // planned places too (ProcessRay puts them back where the parts are before every ray).
     private void GatherPartBoxes(Node skip)
     {
         partBoxes.Clear();
         partBoxOwners.Clear();
         placementStamp++;
+        Node turnOwner = null;
+        float yaw = 0f;
+        Vector3 pivot = Vector3.zero;
         foreach (Part part in parts)
         {
             if (part.Leaf == null || Contains(skip, part))
                 continue;
             if (part.IsInner && part.Assembly != null && part.Assembly.Inner && !IsInnerNeededAtRest(part.Assembly))
                 continue;
+            if (part.Assembly != turnOwner)
+            {
+                turnOwner = part.Assembly;
+                yaw = turnOwner != null ? GetPlannedYaw(turnOwner) : 0f;
+                pivot = yaw != 0f ? turnOwner.FocusPivot + GetPlannedOffset(turnOwner) : Vector3.zero;
+            }
             Vector3 move = GetPlannedWorld(part.Leaf);
             bool drawn = false;
             foreach (Renderer renderer in part.Renderers)
             {
-                if (renderer == null || (!renderer.enabled && !part.IsInner))
+                if (renderer == null || (!renderer.enabled && !part.IsInner && !part.IsolationHidden))
                     continue;
                 Bounds bounds = GetRestRendererBounds(part, renderer);
                 bounds.center += move;
+                if (yaw != 0f)
+                    bounds = RotateBounds(bounds, yaw, pivot);
                 partBoxes.Add(bounds);
                 partBoxOwners.Add(part);
                 drawn = true;
@@ -1763,9 +1883,10 @@ public sealed partial class CarExplorerController
             if (picker == null)
                 continue;
             Transform source = part.Target;
-            Vector3 position = trackByTransform.TryGetValue(source, out MotionTrack track) && part.Leaf != null
-                ? track.RestWorldPosition + GetPlannedWorld(part.Leaf) : source.position;
-            picker.SetPositionAndRotation(position, source.rotation);
+            if (trackByTransform.TryGetValue(source, out MotionTrack track) && part.Leaf != null)
+                picker.SetPositionAndRotation(GetPlannedTrackPosition(track), GetPlannedTrackRotation(track));
+            else
+                picker.SetPositionAndRotation(source.position, source.rotation);
             picker.localScale = source.lossyScale;
         }
         Physics.SyncTransforms();
@@ -1816,12 +1937,27 @@ public sealed partial class CarExplorerController
         return GetShare(rect, GetFreeView());
     }
 
-    private static float GetShare(Rect rect, Rect free)
+    // The share of `rect` in `free`; in XR the part behind the HUD's panel (placementOccluder) counts as out of view,
+    // so what is placed lands beside the panel instead of behind it.
+    private float GetShare(Rect rect, Rect free)
     {
-        float x = Mathf.Max(0f, Mathf.Min(rect.xMax, free.xMax) - Mathf.Max(rect.xMin, free.xMin));
-        float y = Mathf.Max(0f, Mathf.Min(rect.yMax, free.yMax) - Mathf.Max(rect.yMin, free.yMin));
+        float xMin = Mathf.Max(rect.xMin, free.xMin), xMax = Mathf.Min(rect.xMax, free.xMax);
+        float yMin = Mathf.Max(rect.yMin, free.yMin), yMax = Mathf.Min(rect.yMax, free.yMax);
+        float x = Mathf.Max(0f, xMax - xMin);
+        float y = Mathf.Max(0f, yMax - yMin);
         float area = rect.width * rect.height;
-        return area > 1e-8f ? x * y / area : free.Contains(rect.center) ? 1f : 0f;
+        bool occluded = placementOccluder.width > 0f && placementOccluder.height > 0f;
+        if (area <= 1e-8f)
+            return free.Contains(rect.center) && !(occluded && placementOccluder.Contains(rect.center)) ? 1f : 0f;
+        float shared = x * y;
+        if (occluded && shared > 0f)
+        {
+            Rect hide = placementOccluder;
+            float hiddenX = Mathf.Max(0f, Mathf.Min(xMax, hide.xMax) - Mathf.Max(xMin, hide.xMin));
+            float hiddenY = Mathf.Max(0f, Mathf.Min(yMax, hide.yMax) - Mathf.Max(yMin, hide.yMin));
+            shared -= hiddenX * hiddenY;
+        }
+        return Mathf.Max(0f, shared) / area;
     }
 
     // The box's screen rectangle in the view placement works for (PreparePlacementView); false when it reaches
@@ -1882,6 +2018,9 @@ public sealed partial class CarExplorerController
             placementNear = 0.05f;
         }
         placementInverse = Quaternion.Inverse(placementRotation);
+        // XR: the part of the view camera's viewport the HUD's panel covers (GetShare); none on the desktop.
+        Rect occluder = CarExplorerModels.HudOccluder;
+        placementOccluder = occluder.width > 0.01f && occluder.height > 0.01f && IsXrView() ? occluder : Rect.zero;
         // A step back planned in this command or under way: placement works for the eye at its end.
         placementBodyEye = placementEye;
         placementShifted = false;
@@ -1997,20 +2136,20 @@ public sealed partial class CarExplorerController
                     Vector2.Distance(podiumCenter, new Vector2(carRestCenter.x, carRestCenter.z)) < podiumRadius;
     }
 
-    // Seen from above, the box lies PodiumInset inside the podium's edge (always true without a podium).
-    private bool IsOnPodium(Bounds box)
+    // Seen from above, how far the box's farthest corner lies past PodiumInset inside the podium's edge (negative
+    // inside; never past without a podium).
+    private float GetPodiumExcess(Bounds box)
     {
         if (!hasPodium)
-            return true;
-        float limit = (podiumRadius - PodiumInset) * (podiumRadius - PodiumInset);
+            return float.NegativeInfinity;
+        float farthest = 0f;
         for (int i = 0; i < 4; i++)
         {
             float x = ((i & 1) == 0 ? box.min.x : box.max.x) - podiumCenter.x;
             float z = ((i & 2) == 0 ? box.min.z : box.max.z) - podiumCenter.y;
-            if (x * x + z * z > limit)
-                return false;
+            farthest = Mathf.Max(farthest, x * x + z * z);
         }
-        return true;
+        return Mathf.Sqrt(farthest) - (podiumRadius - PodiumInset);
     }
 
     private void GatherFocusKeepOuts()
@@ -2022,10 +2161,13 @@ public sealed partial class CarExplorerController
     }
 
     // Colliders around the car that nothing may move into: the other display cars, walls, furniture, people.
-    // The floor and display (low and flat), the car itself and the viewer's rig are skipped.
-    private void GatherKeepOuts()
+    // The floor and display (low and flat), the car itself and the viewer's rig are skipped. For the exploded showcase
+    // a floating window's walking blocker (the invisible box under the Test Drive window beside the car) is not one:
+    // parts may stand in the space under the window, so only the window itself is kept out (panelKeepOuts).
+    private void GatherKeepOuts(bool showcase = false)
     {
         keepOuts.Clear();
+        panelKeepOuts.Clear();
         Vector3 center = carRestCenter + Vector3.up * 1.5f;
         Vector3 halfExtents = new Vector3(7f, 2.5f, 7f);
         int count = Physics.OverlapBoxNonAlloc(center, halfExtents, keepOutBuffer, Quaternion.identity,
@@ -2048,6 +2190,11 @@ public sealed partial class CarExplorerController
             // Huge enclosing shells (the hall's walls as one mesh) would block everything; their faces are far.
             if (bounds.size.x > 25f || bounds.size.z > 25f)
                 continue;
+            if (showcase && TryGetFloatingPanel(collider, out Bounds panel))
+            {
+                panelKeepOuts.Add(panel);
+                continue;
+            }
             keepOuts.Add(bounds);
         }
         // The display cars get their colliders only with the desktop walkthrough; their meshes count either way.
@@ -2072,8 +2219,15 @@ public sealed partial class CarExplorerController
         return found;
     }
 
-    private bool IntersectsKeepOut(Bounds box)
+    // In a keep-out, or (with `panels`) within PanelKeepOutMargin of a floating window.
+    private bool IntersectsKeepOut(Bounds box, bool panels = true)
     {
+        Bounds near = box;
+        near.Expand(2f * PanelKeepOutMargin);
+        if (panels)
+            foreach (Bounds panel in panelKeepOuts)
+                if (panel.Intersects(near))
+                    return true;
         box.Expand(0.1f);
         foreach (Bounds keepOut in keepOuts)
             if (keepOut.Intersects(box))
@@ -2081,54 +2235,236 @@ public sealed partial class CarExplorerController
         return false;
     }
 
+    // A box collider with a world-space window floating over it (its canvas, with everything drawn on and around it,
+    // starts above the box's top): a walking blocker under a floating window. The window's box, axis-aligned.
+    private bool TryGetFloatingPanel(Collider collider, out Bounds panel)
+    {
+        panel = default;
+        if (!(collider is BoxCollider))
+            return false;
+        Canvas canvas = collider.GetComponentInChildren<Canvas>();
+        if (canvas == null || canvas.renderMode != RenderMode.WorldSpace)
+            return false;
+        bool found = false;
+        foreach (RectTransform rect in canvas.GetComponentsInChildren<RectTransform>())
+        {
+            rect.GetWorldCorners(panelCorners);
+            for (int i = 0; i < panelCorners.Length; i++)
+            {
+                if (!found)
+                {
+                    panel = new Bounds(panelCorners[i], Vector3.zero);
+                    found = true;
+                }
+                else
+                    panel.Encapsulate(panelCorners[i]);
+            }
+        }
+        return found && panel.min.y >= collider.bounds.max.y - FloatingPanelOverlap;
+    }
+
     // ---------------------------------------------------------------- exploded view
 
-    // Exploded view of the whole car (as in a workshop manual), every assembly as one unit. CarConcept's own
-    // assemblies keep the tuned three tiers: the floor tub with the wheels out along their axles and the V6
-    // forward; the seats and cockpit lifted out of the tub; the body frame above them with the roof and windscreen
-    // on top, the doors beside it, the front section over its nose and the rear section behind it.
-    private Vector3 GetExplodeOffset(Node assembly)
+    // The exploded view is a showcase of the whole car taken apart at once, every level, frozen like a sculpture that
+    // still reads as the car's silhouette and volume, built in layers. The base stays on the podium: the floor tub and
+    // the underbody, the V6 and the generated internals expanding a little about the car's centre, and the wheels
+    // standing beside it, slid out of their arches as tyre and rim together, past their brakes, which stay on the hubs.
+    // The cabin (seats, dashboard) lifts a little out of the tub, the body (the body frame, the doors standing off its
+    // sides, the rear section off its tail) hovers over it, and the top shell (the front clam with the hood, the
+    // windscreen, the tailgate with the rear window, the roof highest) floats over the body with air in between.
+    // Level 1, the assemblies, is placed by FitExplodeLayout. Every deeper level comes apart inside its parent at the
+    // same time (SetUpShowcase): a mechanical part moves off the part it hangs on along its own way (its CarPartInfo or
+    // rule direction, else the main axis of the car's frame along which it lies from that part, lifted a little), by a
+    // share of that distance that shrinks with depth plus a gap that grows with its size, further while it touches a
+    // sibling, capped per level and in all; the body's panels stay close to the panels they sit on, nested shells stay
+    // nested, a suspension corner stays a strut on its arms, and parts too small to see apart ride with their parent.
+    // The layout is fitted once per explode; the frames only interpolate it (GetPlannedOffset, GetExplodeShare).
+
+    // Deeper levels, by depth below the assembly (its children first): the share of a child's distance from the part
+    // it hangs on, and the cap of one level's move: ShowcaseCaps in the mechanical assemblies, ShowcaseShellCaps in the
+    // body's tiers and the base, ShowcaseStrutCaps in the suspension. A move is also at most ShowcaseCapOfExtent of the
+    // parent's size and ShowcaseCapOfSize of the child's own plus ShowcaseCapSmall, so small parts stay near their
+    // assembly, and a part under ShowcaseDebrisSize (a clip, a pin, a nut) does not move apart at all. The gap grows with
+    // the child's largest extent and its size along its way. A way across or along the car is lifted by ShowcaseBias.
+    // All levels together move a part at most ShowcaseSpreadMax from its assembly (ShowcaseShellSpreadMax in the shell,
+    // the base and the suspension), and the V6's parts at most ShowcaseEngineRise up.
+    private static readonly float[] ShowcaseShares = { 0.55f, 0.3f, 0.18f };
+    private static readonly float[] ShowcaseCaps = { 0.4f, 0.3f, 0.2f };
+    private static readonly float[] ShowcaseShellCaps = { 0.08f, 0.05f, 0.03f };
+    private static readonly float[] ShowcaseStrutCaps = { 0.12f, 0.05f, 0.03f };
+    private const float ShowcaseCapOfExtent = 0.6f;
+    private const float ShowcaseCapOfSize = 1f;
+    private const float ShowcaseCapSmall = 0.03f;
+    private const float ShowcaseDebrisSize = 0.03f;
+    private const float ShowcaseGapOfExtent = 0.12f;
+    private const float ShowcaseGapAlong = 0.5f;
+    private const float ShowcaseGapMin = 0.01f;
+    private const float ShowcaseBias = 0.2f;
+    private const float ShowcaseSpreadMax = 0.4f;
+    private const float ShowcaseShellSpreadMax = 0.15f;
+    private const float ShowcaseEngineRise = 0.35f;
+    // In the body, the structure, the closures and the interior, a child whose rest box shares more than
+    // ShowcaseNestedShare of the smaller box with the anchor's is a nested shell (an inner panel in its skin, a seal round
+    // its glass, a cushion on its frame): it stays nested, ShowcaseNestedShift off the anchor across the car (off the
+    // centre line an outer skin goes outward, an inner panel inward), the outer one ShowcaseNestedLift over the inner.
+    private const float ShowcaseNestedShare = 0.6f;
+    private const float ShowcaseNestedShift = 0.06f;
+    private const float ShowcaseNestedLift = 0.04f;
+    // A wheel slides out ShowcaseWheelOut across the car, its brake ShowcaseBrakeIn in from there on the hub (the
+    // suspension corner follows it: KeepCornerInWheel), and the road wheel, tyre and rim as one, ShowcaseRoadWheelOut
+    // further out (a steered wheel too: the plan stays symmetric).
+    private const float ShowcaseWheelOut = 0.28f;
+    private const float ShowcaseRoadWheelOut = 0.21f;
+    private const float ShowcaseBrakeIn = 0.04f;
+    // The tailgate with the rear window rises this much over the rear section, to the glass tier.
+    private const float ShowcaseTailgateLift = 0.48f;
+    // The base that stays (the floor tub, the underbody) comes apart this much less.
+    private const float ShowcaseBaseScale = 0.5f;
+    // Each level below the assembly starts this much later than the one above it (and closes this much earlier).
+    private const float ShowcaseDepthDelay = 0.06f;
+    // The V6 and the internals expand about the car's centre by these shares of their distance across the car, along
+    // it, and above the floor.
+    private const float ShowcaseInnerAcross = 0.3f;
+    private const float ShowcaseInnerAlong = 0.1f;
+    private const float ShowcaseInnerLift = 0.2f;
+    // Every moved part stays ShowcaseFloorClearance over the podium, or no lower than at rest where it stood lower (a
+    // wheel's box reaches under the podium's surface: it stays standing on it). Under ShowcaseOverheadHeight over the
+    // floor, where the visitors walk, a part ends at most ShowcasePodiumReach further out past PodiumInset inside the
+    // podium's edge than it stood at rest (the car stands toward the podium's front: its nose and front wheels already
+    // reach the edge), what stood further in stays inside that line, and the inner content reaches no further out.
+    private const float ShowcaseFloorClearance = 0.03f;
+    private const float ShowcaseOverheadHeight = 2f;
+    private const float ShowcasePodiumReach = 0.3f;
+    // A shell tier moves on along its way out, in ShowcaseSeparateStep steps up to ShowcaseSeparateMax, while its box
+    // shares ShowcaseOverlapGrowth more of the smaller box with a tier placed before it than the two shared at rest
+    // (shells are hollow and nested: at rest their boxes overlap).
+    private const float ShowcaseOverlapGrowth = 0.15f;
+    private const float ShowcaseSeparateMax = 0.08f;
+    private const float ShowcaseSeparateStep = 0.02f;
+    // A move out of the car that would end in a keep-out (a stand beside the car) slides along the car's length in
+    // these steps, up to ShowcaseSlideSteps of them either way, before it is shortened (ShowcaseShortenSteps steps of
+    // 0.8, then none; the inner content's expansion in quarters). A way across the car (a door) slides only where a
+    // floating window alone is in its way, and at most ShowcasePanelSlideSteps (it still comes straight out of its side).
+    private const float ShowcaseSlideStep = 0.15f;
+    private const int ShowcaseSlideSteps = 4;
+    private const int ShowcasePanelSlideSteps = 2;
+    private const int ShowcaseShortenSteps = 10;
+    // Mirrored assemblies (the doors, the wheels, the suspension corners) are fitted as a pair when the one's rest centre
+    // mirrored across the car's centre line lies within this of the other's.
+    private const float ShowcasePairTolerance = 0.3f;
+    // A suspension corner or a half shaft belongs to the wheel on its side whose centre lies within this along the car.
+    private const float ShowcaseAxleReach = 0.6f;
+    // Offsets and corrections below this (metres) are rounding, not moves.
+    private const float ShowcaseRoundOff = 0.0001f;
+    // A floating window (panelKeepOuts) keeps the parts this far from its own box; it floats over its walking blocker
+    // when its lowest point is at most FloatingPanelOverlap under the blocker's top.
+    private const float PanelKeepOutMargin = 0.03f;
+    private const float FloatingPanelOverlap = 0.05f;
+    // Two levels of a node are mirror images (FindShowcaseMirrors) when their ways across and along the car point at
+    // least this much apart (cosine) and their sizes are within ShowcaseMirrorSize of each other.
+    private const float ShowcaseMirrorOpposed = -0.8f;
+    private const float ShowcaseMirrorSize = 2f;
+
+    private static readonly AssemblyKind[] TunedExplodeOrder =
+    {
+        AssemblyKind.Chassis, AssemblyKind.Floor, AssemblyKind.Wheel, AssemblyKind.Engine, AssemblyKind.Seats,
+        AssemblyKind.Cockpit, AssemblyKind.BodyFrame, AssemblyKind.Door, AssemblyKind.Rear, AssemblyKind.Front,
+        AssemblyKind.Windscreen, AssemblyKind.Roof
+    };
+
+    // One assembly being fitted: its box with every level apart (as if it stood in the car), its way out across and
+    // along the car and its lift.
+    private struct ShowcaseFit
+    {
+        public Node Node;
+        public Bounds Spread;
+        public Vector3 Way;
+        public float Lift;
+    }
+
+    // Per node (by Index): its own showcase spread inside its parent (fixed, SetUpShowcase), its showcase offset from
+    // its rest place (written while fitting); per assembly: its mirrored partner, whether it is fitted, and the share of
+    // its levels' spread across and along the car that the room leaves (FitShowcasePair).
+    private Vector3[] showcaseSpread;
+    private Vector3[] showcaseWorld;
+    private Node[] showcasePartner;
+    private bool[] showcaseFitted;
+    private float[] showcaseScale;
+    // The rest boxes of the tiers in explodeBoxes, in the same order.
+    private readonly List<Bounds> explodeRestBoxes = new List<Bounds>();
+    // Per node: the sibling whose showcase way is its mirror image (FindShowcaseMirrors), or null.
+    private Node[] showcaseMirror;
+    // Floating windows the showcase keeps out of (GatherKeepOuts), and the corners read from their canvases.
+    private readonly List<Bounds> panelKeepOuts = new List<Bounds>();
+    private readonly Vector3[] panelCorners = new Vector3[4];
+
+    // Level 1 in the car's axes (metres): the cabin lifts a little, the body and the rear section (off the tail) to the
+    // body layer, the doors (out to their side) a little over it, clear of the wheels slid out under them, the front
+    // clam (off the nose), the windscreen and the roof to the top shell; the wheels go out to their side (a steered
+    // wheel too); the V6 and the internals expand about the car's centre.
+    private Vector3 GetShowcaseOffset(Node assembly)
     {
         Vector3 up = Vector3.up;
         Vector3 outward = carRight * assembly.Side;
         switch (assembly.Kind)
         {
-            case AssemblyKind.BodyFrame: return up * 2.25f;
-            case AssemblyKind.Roof: return up * 2.7f;
-            case AssemblyKind.Windscreen: return up * 2.65f;
-            case AssemblyKind.Door: return up * 2.1f + outward * 1.35f;
-            case AssemblyKind.Front: return up * 2.6f + carForward * 0.81f;
-            case AssemblyKind.Rear: return up * 1.95f - carForward * 1.5f;
-            case AssemblyKind.Seats: return up * 1.0f;
-            case AssemblyKind.Cockpit: return up * 1.0f + carForward * 0.45f;
-            case AssemblyKind.Wheel: return up * 0.18f + outward * 0.95f;
-            case AssemblyKind.Engine: return up * 0.32f + carForward * 0.95f;
+            case AssemblyKind.Roof: return up * 1.3f;
+            case AssemblyKind.Windscreen: return up * 1.1f + carForward * 0.12f;
+            case AssemblyKind.Front: return up * 1f + carForward * 0.25f;
+            case AssemblyKind.BodyFrame: return up * 0.6f;
+            case AssemblyKind.Rear: return up * 0.6f - carForward * 0.3f;
+            case AssemblyKind.Door: return up * 0.8f + outward * 0.55f;
+            case AssemblyKind.Cockpit: return up * 0.4f;
+            case AssemblyKind.Seats: return up * 0.35f;
+            case AssemblyKind.Wheel: return outward * ShowcaseWheelOut;
             case AssemblyKind.Floor:
             case AssemblyKind.Chassis:
                 return Vector3.zero;
             default:
-                return GetGenericExplodeOffset(assembly, Vector3.zero, 0);
+                Vector3 from = assembly.RestBounds.center - carRestCenter;
+                float height = Mathf.Max(0f, assembly.RestBounds.center.y - GetFloorTop());
+                return carRight * (Vector3.Dot(from, carRight) * ShowcaseInnerAcross) +
+                       carForward * (Vector3.Dot(from, carForward) * ShowcaseInnerAlong) +
+                       up * (height * ShowcaseInnerLift);
         }
     }
 
-    // Tagged and unknown assemblies: outward from the car's centre in their own direction (turned by `turn`
-    // degrees), just clear of the car's footprint, on a height tier by system: running gear on the floor, the
-    // powertrain's systems a little higher, the cabin's in the middle and the body's on top.
-    private Vector3 GetGenericExplodeOffset(Node assembly, Vector3 extra, float turn)
+    private static bool IsShellTier(AssemblyKind kind)
     {
-        Bounds box = assembly.RestBounds;
-        Vector3 away = Vector3.ProjectOnPlane(box.center - carRestCenter, Vector3.up);
-        if (away.sqrMagnitude < 0.0025f)
-            away = Vector3.Dot(box.center - carRestCenter, carForward) >= 0f ? carForward : -carForward;
-        away = Quaternion.AngleAxis(turn, Vector3.up) * away.normalized;
-        GetExtentAlong(carRestBounds, away, out float carCenter, out float carHalf);
-        GetExtentAlong(box, away, out float center, out float half);
-        float shift = Mathf.Max(0.25f, carCenter + carHalf + 0.3f - (center - half));
-        Vector3 offset = away * shift + Vector3.up * GetTierLift(assembly) + extra;
-        float floor = GetFloorTop() + FloorClearance;
-        if (box.min.y + offset.y < floor)
-            offset.y = floor - box.min.y;
-        return offset;
+        return kind == AssemblyKind.Seats || kind == AssemblyKind.Cockpit || kind == AssemblyKind.BodyFrame ||
+               kind == AssemblyKind.Door || kind == AssemblyKind.Rear || kind == AssemblyKind.Front ||
+               kind == AssemblyKind.Windscreen || kind == AssemblyKind.Roof;
+    }
+
+    // The body's tiers and the base: panels that stay close to the panels they sit on.
+    private static bool IsShowcaseShell(Node assembly)
+    {
+        return IsShellTier(assembly.Kind) || assembly.Kind == AssemblyKind.Floor || assembly.Kind == AssemblyKind.Chassis;
+    }
+
+    private static bool KeepsShellsNested(Node assembly)
+    {
+        switch (assembly.Info.SystemName)
+        {
+            case "Body":
+            case "Structure":
+            case "Closures":
+            case "Interior": return true;
+            default: return false;
+        }
+    }
+
+    private static float[] GetShowcaseCaps(Node assembly)
+    {
+        if (IsShowcaseShell(assembly))
+            return ShowcaseShellCaps;
+        return assembly.Info.SystemName == "Suspension" ? ShowcaseStrutCaps : ShowcaseCaps;
+    }
+
+    private static float GetShowcaseSpreadMax(Node assembly)
+    {
+        return IsShowcaseShell(assembly) || assembly.Info.SystemName == "Suspension"
+            ? ShowcaseShellSpreadMax : ShowcaseSpreadMax;
     }
 
     private static float GetTierLift(Node assembly)
@@ -2152,7 +2488,7 @@ public sealed partial class CarExplorerController
     }
 
     // The exploded view comes apart from the top down: roof and body first, the engine and floor last; tagged
-    // assemblies by their tier.
+    // assemblies by their system's tier. Each level below an assembly follows ShowcaseDepthDelay after the one above.
     private static float GetExplodeDelay(Node assembly)
     {
         switch (assembly.Kind)
@@ -2173,75 +2509,537 @@ public sealed partial class CarExplorerController
         }
     }
 
-    // The layout, fitted to the room as it is now: CarConcept's own assemblies at their tuned places, kept under
-    // ExplodeMaxHeight, off the floor, out of the display cars and furniture and off the viewer; then every other
-    // assembly in the first free place outward from the car (further out, turned aside, or a tier up), clear of
-    // the assemblies already placed.
-    private void FitExplodeLayout()
+    // Once, after the tree is built: each level's stagger, every node's spread inside its parent and the mirrored
+    // pairs. All depend on the rest poses only; FitExplodeLayout places the assemblies and keeps every level in the room.
+    private void SetUpShowcase()
     {
-        GatherKeepOuts();
-        Vector3 viewer = viewCamera != null ? viewCamera.transform.position : carRestCenter + carForward * 8f;
-        explodeBoxes.Clear();
-        explodeOrder.Clear();
-        foreach (Node assembly in assemblies)
-            if (assembly.Kind != AssemblyKind.Generic)
-                explodeOrder.Add(assembly);
-        int tuned = explodeOrder.Count;
-        // CarConcept's own assemblies from the floor up: what stays, the floor tier, the cabin, the frame, then the
-        // panels around and above it.
-        explodeOrder.Sort((a, b) =>
-            Array.IndexOf(TunedExplodeOrder, a.Kind).CompareTo(Array.IndexOf(TunedExplodeOrder, b.Kind)));
-        foreach (Node assembly in assemblies)
-            if (assembly.Kind == AssemblyKind.Generic)
-                explodeOrder.Add(assembly);
-        explodeOrder.Sort(tuned, explodeOrder.Count - tuned, Comparer<Node>.Create((a, b) =>
-            HorizontalDistance(a.RestBounds.center, carRestCenter)
-                .CompareTo(HorizontalDistance(b.RestBounds.center, carRestCenter))));
-
-        for (int index = 0; index < explodeOrder.Count; index++)
+        showcaseSpread = new Vector3[allNodes.Count];
+        showcaseWorld = new Vector3[allNodes.Count];
+        showcasePartner = new Node[allNodes.Count];
+        showcaseFitted = new bool[allNodes.Count];
+        showcaseScale = new float[allNodes.Count];
+        foreach (Node node in allNodes)
+            if (node.Assembly != null && node != node.Assembly)
+                node.ExplodeDelay = node.Assembly.ExplodeDelay +
+                                    ShowcaseDepthDelay * Mathf.Max(1, node.Info.Depth - node.Assembly.Info.Depth);
+        maxExplodeDelay = -1f;
+        foreach (Node node in allNodes)
+            if (node.Assembly != null)
+                ComputeShowcaseSpread(node);
+        // All levels together keep a part within its assembly's limits (allNodes lists parents first); the tailgate's
+        // lift to the glass tier is a place, not a spread.
+        foreach (Node node in allNodes)
         {
-            Node assembly = explodeOrder[index];
-            Bounds box = assembly.RestBounds;
-            if (!assembly.Relocates)
-            {
-                assembly.ExplodeOffset = Vector3.zero;
-                explodeBoxes.Add(box);
+            Node assembly = node.Assembly;
+            if (assembly == null || node == assembly)
                 continue;
+            Vector3 above = node.Parent == assembly ? Vector3.zero : showcaseWorld[node.Parent.Index];
+            Vector3 tier = GetTierMove(node);
+            Vector3 total = above + showcaseSpread[node.Index] - tier;
+            float max = GetShowcaseSpreadMax(assembly);
+            bool limited = false;
+            if (total.sqrMagnitude > max * max)
+            {
+                total = Vector3.ClampMagnitude(total, max);
+                limited = true;
             }
-            Vector3 offset = index < tuned ? SeparateTuned(assembly, box, FitTunedOffset(assembly, box, viewer), viewer)
-                : FitGenericOffset(assembly, box, viewer);
-            assembly.ExplodeOffset = offset;
-            box.center += offset;
-            explodeBoxes.Add(box);
+            if (assembly.Kind == AssemblyKind.Engine && total.y > ShowcaseEngineRise)
+            {
+                total.y = ShowcaseEngineRise;
+                limited = true;
+            }
+            if (limited)
+                showcaseSpread[node.Index] = total + tier - above;
+            showcaseWorld[node.Index] = above + showcaseSpread[node.Index];
+        }
+        FindShowcasePartners();
+        showcaseMirror = new Node[allNodes.Count];
+        foreach (Node node in allNodes)
+            if (node.Assembly != null && node.Children.Count >= 2)
+                FindShowcaseMirrors(node);
+    }
+
+    // The other door, wheel or suspension corner: the same kind on the other side, where this one's rest centre
+    // mirrored across the car's centre line lies (within ShowcasePairTolerance).
+    private void FindShowcasePartners()
+    {
+        foreach (Node assembly in assemblies)
+        {
+            if (assembly.Side == 0f || showcasePartner[assembly.Index] != null)
+                continue;
+            Vector3 center = assembly.RestBounds.center;
+            Vector3 mirrored = center - carRight * (2f * Vector3.Dot(center - carRestCenter, carRight));
+            Node best = null;
+            float nearest = ShowcasePairTolerance;
+            foreach (Node other in assemblies)
+            {
+                if (other == assembly || other.Kind != assembly.Kind || other.Side != -assembly.Side ||
+                    other.Info.SystemName != assembly.Info.SystemName || showcasePartner[other.Index] != null)
+                    continue;
+                float distance = Vector3.Distance(mirrored, other.RestBounds.center);
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    best = other;
+                }
+            }
+            if (best == null)
+                continue;
+            showcasePartner[assembly.Index] = best;
+            showcasePartner[best.Index] = assembly;
         }
     }
 
-    private Vector3 FitTunedOffset(Node assembly, Bounds box, Vector3 viewer)
+    // The node's children move off its anchor (marked, or the largest child without a way of its own, which stays) or,
+    // without one, off its centre: along their way, by the level's share of their distance plus a gap that grows with
+    // their size, and further, in steps, while their box touches a sibling's placed before them, within the level's
+    // cap; nearest first, as when a node comes apart (ComputeSpread). A nested shell moves only a little
+    // (GetNestedMove), the tailgate rises to the glass tier, a part too small to see apart stays, and a wheel comes
+    // apart as two wholes (SpreadWheel).
+    private void ComputeShowcaseSpread(Node node)
     {
-        Vector3 offset = GetExplodeOffset(assembly);
-        Vector3 horizontal = Vector3.ProjectOnPlane(offset, Vector3.up);
-        float vertical = offset.y;
-        for (int attempt = 0; attempt < 6; attempt++)
+        List<Node> kids = node.Children;
+        foreach (Node kid in kids)
+            showcaseSpread[kid.Index] = Vector3.zero;
+        Node assembly = node.Assembly;
+        if (assembly.Kind == AssemblyKind.Wheel)
         {
-            Bounds target = box;
-            target.center += horizontal + Vector3.up * vertical;
-            if (target.max.y > ExplodeMaxHeight)
-                vertical -= target.max.y - ExplodeMaxHeight;
-            float floor = GetFloorTop() + FloorClearance;
-            if (box.min.y + vertical < floor)
-                vertical = floor - box.min.y;
-            target = box;
-            target.center += horizontal + Vector3.up * vertical;
-            if (!IntersectsKeepOut(target))
-                break;
-            horizontal *= 0.8f;
+            if (node == assembly)
+                SpreadWheel(assembly);
+            return;
         }
-        Bounds placed = box;
-        placed.center += horizontal + Vector3.up * vertical;
-        if (GetViewerClearance(placed, viewer) < ViewerCapsuleRadius)
+        if (kids.Count < 2)
+            return;
+        Node anchor = GetShowcaseAnchor(kids);
+        Vector3 center = anchor != null ? anchor.RestBounds.center : node.RestBounds.center;
+        Vector3 nodeSize = node.RestBounds.size;
+        float extent = Mathf.Max(nodeSize.x, Mathf.Max(nodeSize.y, nodeSize.z));
+        int level = Mathf.Max(0, node.Info.Depth - assembly.Info.Depth);
+        float[] caps = GetShowcaseCaps(assembly);
+        float share = ShowcaseShares[Mathf.Min(level, ShowcaseShares.Length - 1)];
+        float cap = Mathf.Min(caps[Mathf.Min(level, caps.Length - 1)], 0.05f + ShowcaseCapOfExtent * extent);
+        float scale = assembly.Relocates ? 1f : ShowcaseBaseScale;
+        bool nested = anchor != null && KeepsShellsNested(assembly);
+        float step = Mathf.Max(0.01f, 0.03f * extent);
+
+        spreadBoxes.Clear();
+        spreadOrder.Clear();
+        foreach (Node kid in kids)
         {
-            // Away from the viewer, but never back toward the car (into the tiers that stay there), and far
-            // enough even when the viewer stands inside the landing box.
+            if (kid == anchor)
+                spreadBoxes.Add(kid.RestBounds);
+            else
+                spreadOrder.Add(kid);
+        }
+        spreadOrder.Sort((a, b) => (a.RestBounds.center - center).sqrMagnitude
+            .CompareTo((b.RestBounds.center - center).sqrMagnitude));
+        foreach (Node kid in spreadOrder)
+        {
+            Bounds box = kid.RestBounds;
+            Vector3 size = box.size;
+            float kidExtent = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            Vector3 move = Vector3.zero;
+            if (IsTailgate(kid))
+                move = Vector3.up * ShowcaseTailgateLift;
+            else if (kidExtent >= ShowcaseDebrisSize)
+            {
+                if (nested && GetOverlapShare(box, anchor.RestBounds) > ShowcaseNestedShare)
+                    move = scale * GetNestedMove(node, kid, anchor);
+                else
+                {
+                    Vector3 direction = GetShowcaseDirection(node, kid, center, extent);
+                    GetExtentAlong(box, direction, out _, out float halfAlong);
+                    float along = Mathf.Abs(Vector3.Dot(box.center - center, direction));
+                    float limit = scale * Mathf.Min(cap, ShowcaseCapSmall + ShowcaseCapOfSize * kidExtent);
+                    float distance = Mathf.Min(limit, scale * kid.Distance * (share * along +
+                        ShowcaseGapOfExtent * kidExtent + ShowcaseGapAlong * halfAlong + ShowcaseGapMin));
+                    for (int i = 0; i < 8 && distance < limit; i++)
+                    {
+                        Bounds moved = box;
+                        moved.center += direction * distance;
+                        if (!OverlapsAny(moved, spreadBoxes, ShowcaseGapMin))
+                            break;
+                        distance = Mathf.Min(limit, distance + step);
+                    }
+                    move = direction * distance;
+                }
+            }
+            showcaseSpread[kid.Index] = move;
+            box.center += move;
+            spreadBoxes.Add(box);
+        }
+    }
+
+    // Two levels of a node whose showcase ways across and along the car are mirror images (the V6's front and rear
+    // cylinder heads and valve trains, a seat frame's left and right parts, the left and right half shafts): where the
+    // podium shortens the one's way, the other's shortens as much (KeepShowcaseInRoom), so the node stays centred on
+    // where it stood. Each level pairs with the most opposed sibling of a like size, once.
+    private void FindShowcaseMirrors(Node node)
+    {
+        foreach (Node kid in node.Children)
+        {
+            if (showcaseMirror[kid.Index] != null)
+                continue;
+            Vector3 way = showcaseSpread[kid.Index];
+            way.y = 0f;
+            if (way.sqrMagnitude < 1e-4f)
+                continue;
+            way.Normalize();
+            float kidSize = MaxExtent(kid.RestBounds);
+            Node best = null;
+            float most = ShowcaseMirrorOpposed;
+            foreach (Node other in node.Children)
+            {
+                if (other == kid || showcaseMirror[other.Index] != null)
+                    continue;
+                Vector3 otherWay = showcaseSpread[other.Index];
+                otherWay.y = 0f;
+                if (otherWay.sqrMagnitude < 1e-4f)
+                    continue;
+                float opposed = Vector3.Dot(way, otherWay.normalized);
+                float otherSize = MaxExtent(other.RestBounds);
+                if (opposed > most || otherSize > ShowcaseMirrorSize * kidSize || kidSize > ShowcaseMirrorSize * otherSize)
+                    continue;
+                most = opposed;
+                best = other;
+            }
+            if (best == null)
+                continue;
+            showcaseMirror[kid.Index] = best;
+            showcaseMirror[best.Index] = kid;
+        }
+    }
+
+    private static float MaxExtent(Bounds bounds)
+    {
+        Vector3 size = bounds.size;
+        return Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+    }
+
+    // The child that stays: the one marked so, else the largest without a way of its own.
+    private static Node GetShowcaseAnchor(List<Node> kids)
+    {
+        foreach (Node kid in kids)
+            if (kid.Hint.Mode == SpreadMode.Anchor)
+                return kid;
+        Node anchor = null;
+        float best = -1f;
+        foreach (Node kid in kids)
+        {
+            if (kid.Hint.Mode != SpreadMode.Auto)
+                continue;
+            Vector3 size = kid.RestBounds.size;
+            float volume = (size.x + 0.01f) * (size.y + 0.01f) * (size.z + 0.01f);
+            if (volume > best)
+            {
+                best = volume;
+                anchor = kid;
+            }
+        }
+        return anchor;
+    }
+
+    // A wheel's road wheel (the tyre on its rim) goes out across the car, past the brake (the caliper on its disc),
+    // which goes a little in, on the hub.
+    private void SpreadWheel(Node wheel)
+    {
+        Vector3 outward = carRight * (wheel.Side != 0f ? wheel.Side : 1f);
+        foreach (Node kid in wheel.Children)
+        {
+            if (kid.Hint.Mode == SpreadMode.AxleOut)
+                showcaseSpread[kid.Index] = outward * ShowcaseRoadWheelOut;
+            else if (kid.Hint.Mode == SpreadMode.AxleIn)
+                showcaseSpread[kid.Index] = -outward * ShowcaseBrakeIn;
+        }
+    }
+
+    // A nested shell's small move off the anchor it sits in: off the car's centre line an outer skin goes outward and an
+    // inner panel inward (ShowcaseNestedShift), and the outer one rises ShowcaseNestedLift (the inner one stays level).
+    // A child with a way of its own takes the side and the vertical sense of that way.
+    private Vector3 GetNestedMove(Node node, Node kid, Node anchor)
+    {
+        Node assembly = node.Assembly;
+        float across = Vector3.Dot(node.RestBounds.center - carRestCenter, carRight);
+        float side = assembly.Side != 0f ? assembly.Side : Mathf.Abs(across) > 0.3f ? Mathf.Sign(across) : 0f;
+        bool outer = IsOuterShell(kid, anchor);
+        Vector3 horizontal = carRight * (outer ? side : -side);
+        float rise = outer ? 1f : 0f;
+        if (kid.Hint.Mode == SpreadMode.Direction && !kid.HintIsWorld)
+        {
+            Vector3 way = kid.Hint.Car;
+            Vector3 outward = carRight * (assembly.Side != 0f ? assembly.Side : 1f);
+            if (Mathf.Abs(way.x) >= Mathf.Abs(way.z))
+                horizontal = Mathf.Abs(way.x) > 0.3f ? outward * Mathf.Sign(way.x) : Vector3.zero;
+            else
+                horizontal = Mathf.Abs(way.z) > 0.3f ? carForward * Mathf.Sign(way.z) : Vector3.zero;
+            rise = way.y > 0.5f ? 1f : way.y < -0.5f ? -1f : rise;
+        }
+        return horizontal * ShowcaseNestedShift + Vector3.up * (rise * ShowcaseNestedLift);
+    }
+
+    // The outer of two nested shells: by name (inner, outer), else the larger box.
+    private static bool IsOuterShell(Node kid, Node anchor)
+    {
+        string name = kid.Info.NameEnglish;
+        if (Has(name, "inner"))
+            return false;
+        if (Has(name, "outer"))
+            return true;
+        Vector3 a = kid.RestBounds.size, b = anchor.RestBounds.size;
+        return a.x * a.y * a.z > b.x * b.y * b.z;
+    }
+
+    // The rear section's tailgate group (the hatch with the rear window).
+    private static bool IsTailgate(Node node)
+    {
+        Node assembly = node.Assembly;
+        if (assembly == null || assembly.Kind != AssemblyKind.Rear || node.Parent != assembly ||
+            node.Info.Kind != CarNodeKind.SubAssembly ||
+            !AssemblyGroups.TryGetValue(AssemblyKind.Rear, out GroupRule[] rules) ||
+            node.Order < 0 || node.Order >= rules.Length)
+            return false;
+        return rules[node.Order].Key == "tailgate";
+    }
+
+    // The tailgate's lift, for it and every part under it.
+    private static Vector3 GetTierMove(Node node)
+    {
+        for (Node at = node; at != null && at != node.Assembly; at = at.Parent)
+            if (IsTailgate(at))
+                return Vector3.up * ShowcaseTailgateLift;
+        return Vector3.zero;
+    }
+
+    // A child's way out in the showcase: its own (CarPartInfo or a rule's: up, forward, the wheel's axle), else the main
+    // axis of the car's frame (across, up or along) along which it lies from `center` (the wheel's axle or the node's
+    // long axis when it shares that centre), lifted a little.
+    private Vector3 GetShowcaseDirection(Node node, Node kid, Vector3 center, float extent)
+    {
+        if (kid.Hint.Mode != SpreadMode.Auto && kid.Hint.Mode != SpreadMode.Anchor)
+            return GetSpreadDirection(node, kid, center, extent);
+        Node assembly = node.Assembly;
+        Vector3 from = kid.RestBounds.center - center;
+        Vector3 direction;
+        if (from.magnitude < 0.04f * extent)
+            direction = assembly != null && assembly.Axle != Vector3.zero ? assembly.Axle
+                : GetLongAxis(node.RestBounds, kid.RestBounds.center - carRestCenter);
+        else
+        {
+            float across = Vector3.Dot(from, carRight), along = Vector3.Dot(from, carForward);
+            float a = Mathf.Abs(across), u = Mathf.Abs(from.y), f = Mathf.Abs(along);
+            direction = a >= u && a >= f ? carRight * Mathf.Sign(across)
+                : u >= f ? Vector3.up * Mathf.Sign(from.y) : carForward * Mathf.Sign(along);
+        }
+        direction += Vector3.up * ShowcaseBias;
+        return direction.sqrMagnitude > 1e-8f ? direction.normalized : Vector3.up;
+    }
+
+    // The assembly's box with every level apart in the showcase, as if it stood in the car (without its own move), the
+    // levels' spread across and along the car scaled by `scale`.
+    private Bounds GetShowcaseBox(Node assembly, float scale = 1f)
+    {
+        Bounds box = assembly.RestBounds;
+        bool found = false;
+        EncapsulateShowcase(assembly, Vector3.zero, scale, ref box, ref found);
+        return box;
+    }
+
+    private void EncapsulateShowcase(Node node, Vector3 offset, float scale, ref Bounds box, ref bool found)
+    {
+        // A leaf, or a node with parts of its own beside its children (its rest box stands for them).
+        if (node.Children.Count == 0 || node.Parts.Count > 0)
+        {
+            Bounds own = node.RestBounds;
+            own.center += offset;
+            if (!found) { box = own; found = true; }
+            else box.Encapsulate(own);
+        }
+        foreach (Node kid in node.Children)
+        {
+            Vector3 spread = showcaseSpread[kid.Index];
+            EncapsulateShowcase(kid, offset + new Vector3(spread.x * scale, spread.y, spread.z * scale), scale, ref box,
+                ref found);
+        }
+    }
+
+    // The showcase fitted to the room as it is now, once per explode. The assemblies from the floor up: the base stays,
+    // the wheels go out, the V6 expands on the base and the shell tiers take their places (FitShowcasePair, a mirrored
+    // pair together), and a tier that would crowd one placed before it moves on (SeparateTier); then the internals
+    // expand, a suspension corner with its wheel (KeepCornerInWheel), the half shafts in their hubs (KeepShaftsInHubs).
+    // Last, every level is kept off the podium's surface, under the height limit and, where the visitors walk, on the
+    // podium (KeepShowcaseInRoom).
+    private void FitExplodeLayout()
+    {
+        if (showcaseSpread == null)
+            SetUpShowcase();
+        GatherKeepOuts(true);
+        Vector3 viewer = viewCamera != null ? viewCamera.transform.position : carRestCenter + carForward * 8f;
+        explodeBoxes.Clear();
+        explodeRestBoxes.Clear();
+        explodeOrder.Clear();
+        Array.Clear(showcaseFitted, 0, showcaseFitted.Length);
+        for (int i = 0; i < showcaseScale.Length; i++)
+            showcaseScale[i] = 1f;
+        foreach (Node assembly in assemblies)
+            if (assembly.Kind != AssemblyKind.Generic)
+                explodeOrder.Add(assembly);
+        explodeOrder.Sort((a, b) =>
+            Array.IndexOf(TunedExplodeOrder, a.Kind).CompareTo(Array.IndexOf(TunedExplodeOrder, b.Kind)));
+        foreach (Node assembly in explodeOrder)
+        {
+            if (!showcaseFitted[assembly.Index])
+                FitShowcasePair(assembly, viewer);
+            if (!IsShellTier(assembly.Kind))
+                continue;
+            assembly.ExplodeOffset = SeparateTier(assembly, assembly.ExplodeOffset, viewer);
+            Bounds placed = assembly.RestBounds;
+            placed.center += assembly.ExplodeOffset;
+            explodeBoxes.Add(placed);
+            explodeRestBoxes.Add(assembly.RestBounds);
+        }
+        foreach (Node assembly in assemblies)
+            if (assembly.Kind == AssemblyKind.Generic && !showcaseFitted[assembly.Index])
+                FitShowcasePair(assembly, viewer);
+        foreach (Node assembly in assemblies)
+            if (assembly.Kind == AssemblyKind.Generic && assembly.Side != 0f &&
+                assembly.Info.SystemName == "Suspension")
+                KeepCornerInWheel(assembly);
+        foreach (Node assembly in assemblies)
+            if (IsHalfShafts(assembly))
+                KeepShaftsInHubs(assembly);
+        KeepShowcaseInRoom();
+    }
+
+    // The assembly's place (GetShowcaseOffset), with its mirrored partner's fitted the same way so the two stay
+    // symmetric: every level apart under ExplodeMaxHeight, its own box ShowcaseFloorClearance over the podium (or no
+    // lower than at rest), out of the keep-outs and, where the visitors walk, on the podium (IsShowcaseOnPodium). A tier
+    // that would end in a keep-out first slides along the car's length; one whose way runs across the car (a door, a
+    // wheel) comes straight out of its side, sliding a little only where a floating window alone is in its way
+    // (ShowcasePanelSlideSteps), or not as far; else the way across and along the car shortens, in steps (the inner
+    // content's expansion in quarters, also away from the viewer); one still in a keep-out with no way left comes apart
+    // less across and along the car, in quarters. A tier that would come within ViewerCapsuleRadius of the viewer then
+    // moves away from them.
+    private void FitShowcasePair(Node assembly, Vector3 viewer)
+    {
+        Node partner = showcasePartner[assembly.Index];
+        showcaseFitted[assembly.Index] = true;
+        if (partner != null)
+            showcaseFitted[partner.Index] = true;
+        if (!assembly.Relocates)
+        {
+            assembly.ExplodeOffset = Vector3.zero;
+            if (partner != null)
+                partner.ExplodeOffset = Vector3.zero;
+            return;
+        }
+        bool inner = assembly.Kind == AssemblyKind.Engine || assembly.Kind == AssemblyKind.Generic;
+        ShowcaseFit first = GetShowcaseFit(assembly);
+        ShowcaseFit second = partner != null ? GetShowcaseFit(partner) : first;
+        Vector3 slide = Vector3.zero;
+        float factor = 1f;
+        int steps = inner ? 4 : ShowcaseShortenSteps;
+        bool clear = false;
+        for (int attempt = 0; attempt <= steps && !clear; attempt++)
+        {
+            factor = attempt == steps ? 0f : inner ? 1f - 0.25f * attempt : Mathf.Pow(0.8f, attempt);
+            clear = IsShowcaseClear(first, factor, slide, viewer, inner) &&
+                    (partner == null || IsShowcaseClear(second, factor, slide, viewer, inner));
+            if (clear || attempt != 0 || inner)
+                continue;
+            if (!IsSidewaysWay(first.Way))
+                clear = TrySlideClear(first, second, partner != null, viewer, ShowcaseSlideSteps, out slide);
+            else if (IsShowcaseClear(first, 1f, Vector3.zero, viewer, false, false) &&
+                     (partner == null || IsShowcaseClear(second, 1f, Vector3.zero, viewer, false, false)))
+                clear = TrySlideClear(first, second, partner != null, viewer, ShowcasePanelSlideSteps, out slide);
+        }
+        float scale = 1f;
+        while (!clear && scale > 0f)
+        {
+            scale -= 0.25f;
+            first.Spread = GetShowcaseBox(assembly, scale);
+            if (partner != null)
+                second.Spread = GetShowcaseBox(partner, scale);
+            clear = IsShowcaseClear(first, factor, slide, viewer, inner) &&
+                    (partner == null || IsShowcaseClear(second, factor, slide, viewer, inner));
+        }
+        showcaseScale[assembly.Index] = scale;
+        if (partner != null)
+            showcaseScale[partner.Index] = scale;
+        assembly.ExplodeOffset = PlaceShowcase(first, factor, slide, viewer, inner);
+        if (partner != null)
+            partner.ExplodeOffset = PlaceShowcase(second, factor, slide, viewer, inner);
+    }
+
+    // The assembly's way out across and along the car, and its lift, kept under ExplodeMaxHeight (every level apart)
+    // and over the podium (its own box: the deeper levels keep themselves there, KeepShowcaseInRoom).
+    private ShowcaseFit GetShowcaseFit(Node assembly)
+    {
+        Vector3 offset = GetShowcaseOffset(assembly);
+        Bounds spread = GetShowcaseBox(assembly);
+        Bounds rest = assembly.RestBounds;
+        float lift = offset.y;
+        if (spread.max.y + lift > ExplodeMaxHeight)
+            lift = ExplodeMaxHeight - spread.max.y;
+        float floor = Mathf.Min(rest.min.y, GetFloorTop() + ShowcaseFloorClearance);
+        if (rest.min.y + lift < floor)
+            lift = floor - rest.min.y;
+        return new ShowcaseFit
+        {
+            Node = assembly,
+            Spread = spread,
+            Way = new Vector3(offset.x, 0f, offset.z),
+            Lift = lift
+        };
+    }
+
+    // At that share of its way and that slide along the car: out of the keep-outs (the floating windows too with
+    // `panels`), clear of the viewer (the inner content) and on the podium.
+    private bool IsShowcaseClear(ShowcaseFit fit, float factor, Vector3 slide, Vector3 viewer, bool inner,
+        bool panels = true)
+    {
+        Vector3 offset = fit.Way * factor + slide + Vector3.up * fit.Lift;
+        Bounds spread = fit.Spread;
+        spread.center += offset;
+        if (IntersectsKeepOut(spread, panels) ||
+            (inner && GetViewerClearance(spread, viewer) < ViewerCapsuleRadius))
+            return false;
+        Bounds own = fit.Node.RestBounds;
+        own.center += offset;
+        return IsShowcaseOnPodium(fit.Node, own);
+    }
+
+    // A way out that runs more across the car than along it.
+    private bool IsSidewaysWay(Vector3 way)
+    {
+        return Mathf.Abs(Vector3.Dot(way, carRight)) > Mathf.Abs(Vector3.Dot(way, carForward));
+    }
+
+    // The nearest slide along the car's length (ShowcaseSlideStep steps, at most `steps` either way, toward the tail
+    // first) that clears the tier (and its partner) of every keep-out and keeps it on the podium.
+    private bool TrySlideClear(ShowcaseFit first, ShowcaseFit second, bool paired, Vector3 viewer, int steps,
+        out Vector3 slide)
+    {
+        for (int step = 1; step <= steps; step++)
+        for (int sign = -1; sign <= 1; sign += 2)
+        {
+            slide = carForward * (sign * step * ShowcaseSlideStep);
+            if (IsShowcaseClear(first, 1f, slide, viewer, false) &&
+                (!paired || IsShowcaseClear(second, 1f, slide, viewer, false)))
+                return true;
+        }
+        slide = Vector3.zero;
+        return false;
+    }
+
+    // The fitted offset; a tier that would come within ViewerCapsuleRadius of the viewer moves away from them, but never
+    // back toward the car (into the tiers that stay there), and far enough even when the viewer stands inside its box.
+    private Vector3 PlaceShowcase(ShowcaseFit fit, float factor, Vector3 slide, Vector3 viewer, bool inner)
+    {
+        Vector3 horizontal = fit.Way * factor + slide;
+        Bounds placed = fit.Spread;
+        placed.center += horizontal + Vector3.up * fit.Lift;
+        if (!inner && GetViewerClearance(placed, viewer) < ViewerCapsuleRadius)
+        {
             Vector3 away = Vector3.ProjectOnPlane(placed.center - viewer, Vector3.up);
             if (horizontal.sqrMagnitude > 0.0001f && Vector3.Dot(away, horizontal) < 0f)
                 away = Vector3.ProjectOnPlane(away, horizontal.normalized);
@@ -2255,164 +3053,246 @@ public sealed partial class CarExplorerController
                 placed.center += away * 0.05f;
             }
         }
-        return horizontal + Vector3.up * vertical;
+        return horizontal + Vector3.up * fit.Lift;
     }
 
-    private static readonly AssemblyKind[] TunedExplodeOrder =
+    // A shell tier that, at its place, shares ShowcaseOverlapGrowth more of the smaller box with a tier placed before
+    // it than the two shared at rest moves on along its own way out (up for those lifted straight up), in
+    // ShowcaseSeparateStep steps up to ShowcaseSeparateMax, while it stays under the height limit, out of the keep-outs,
+    // off the viewer and on the podium.
+    private Vector3 SeparateTier(Node assembly, Vector3 offset, Vector3 viewer)
     {
-        AssemblyKind.Chassis, AssemblyKind.Floor, AssemblyKind.Wheel, AssemblyKind.Engine, AssemblyKind.Seats,
-        AssemblyKind.Cockpit, AssemblyKind.BodyFrame, AssemblyKind.Door, AssemblyKind.Rear, AssemblyKind.Front,
-        AssemblyKind.Windscreen, AssemblyKind.Roof
-    };
-
-    // A tuned place that would touch an assembly placed before it moves on along its own way out (up for those
-    // lifted straight up), in 5 cm steps, while it stays in the room.
-    private Vector3 SeparateTuned(Node assembly, Bounds box, Vector3 offset, Vector3 viewer)
-    {
-        Vector3 horizontal = Vector3.ProjectOnPlane(offset, Vector3.up);
-        Vector3 direction = horizontal.sqrMagnitude > 0.01f ? horizontal.normalized : Vector3.up;
+        Vector3 direction = offset.sqrMagnitude > 0.0001f ? offset.normalized : Vector3.up;
+        Bounds rest = assembly.RestBounds;
+        Bounds spread = GetShowcaseBox(assembly, showcaseScale[assembly.Index]);
         Vector3 result = offset;
-        for (int step = 0; step < 40; step++)
+        for (int step = 0; step * ShowcaseSeparateStep < ShowcaseSeparateMax - ShowcaseRoundOff; step++)
         {
-            Bounds target = box;
-            target.center += result;
-            if (!OverlapsAny(target, explodeBoxes, ExplodeGap))
+            if (!CrowdsTier(rest, result))
                 return result;
-            Vector3 next = result + direction * 0.05f;
-            Bounds moved = box;
+            Vector3 next = result + direction * ShowcaseSeparateStep;
+            Bounds moved = spread;
             moved.center += next;
+            Bounds own = rest;
+            own.center += next;
             if (moved.max.y > ExplodeMaxHeight || IntersectsKeepOut(moved) ||
-                GetViewerClearance(moved, viewer) < ViewerCapsuleRadius)
+                GetViewerClearance(moved, viewer) < ViewerCapsuleRadius || !IsShowcaseOnPodium(assembly, own))
                 break;
             result = next;
         }
         return result;
     }
 
-    // Outward in its own direction (further out in steps), then turned aside either way, then a tier up: the first
-    // free place on the podium (PodiumInset inside its edge, so nothing lands on the floor round it, where Remy and the
-    // visitors walk) wins. When no free place is left on the podium (the assemblies that span the car, such as the
-    // sills, lines and harness, with dozens of others already placed), the valid place on it that overlaps the others
-    // least wins, also straight up over the car's middle or centred on the podium; only without any valid place on the
-    // podium does the valid place that reaches least past its edge count.
-    private Vector3 FitGenericOffset(Node assembly, Bounds box, Vector3 viewer)
+    private bool CrowdsTier(Bounds rest, Vector3 offset)
     {
-        Vector3 best = GetGenericExplodeOffset(assembly, Vector3.zero, 0f);
-        float bestScore = float.NegativeInfinity;
-        Vector3 leastOverlap = best;
-        float leastOverlapVolume = float.PositiveInfinity;
-        Vector3 leastExcess = best;
-        float leastExcessMetres = float.PositiveInfinity;
-        for (int tier = 0; tier < ExplodeTiers; tier++)
-        for (int turnIndex = 0; turnIndex < GenericTurns.Length; turnIndex++)
-        for (int push = 0; push < 12; push++)
+        Bounds placed = rest;
+        placed.center += offset;
+        for (int i = 0; i < explodeBoxes.Count; i++)
+            if (GetOverlapShare(placed, explodeBoxes[i]) - GetOverlapShare(rest, explodeRestBoxes[i]) >
+                ShowcaseOverlapGrowth)
+                return true;
+        return false;
+    }
+
+    // Every node's showcase offset: the assembly's place, then each level's spread (SetUpShowcase; across and along the
+    // car as much as the room leaves, FitShowcasePair), lifted where the node's parts would come within
+    // ShowcaseFloorClearance of the podium (or lower than at rest, where they stood lower) and lowered where they would
+    // pass ExplodeMaxHeight; where the visitors walk, a level's own way across and along the car shortens, in quarters,
+    // where it would take the node off the podium (the assembly's place is fitted to it already), and its mirror image
+    // shortens as much (FindShowcaseMirrors), so the podium never pushes a cluster off its centre (the V6 toward the
+    // car's tail). allNodes lists parents first, so a level moves with its parent's correction. A node that stays where
+    // it is is left as it is, and a correction or an offset under ShowcaseRoundOff (a rounding error left by the
+    // parent's own correction) is none.
+    private void KeepShowcaseInRoom()
+    {
+        float floor = GetFloorTop() + ShowcaseFloorClearance;
+        foreach (Node node in allNodes)
         {
-            Vector3 extra = Vector3.up * (ExplodeTierStep * tier);
-            Vector3 offset = GetGenericExplodeOffset(assembly, extra, GenericTurns[turnIndex]);
-            Vector3 away = Vector3.ProjectOnPlane(offset, Vector3.up);
-            if (away.sqrMagnitude > 1e-6f)
-                offset += away.normalized * (0.15f * push);
-            Bounds target = box;
-            target.center += offset;
-            bool onPodium = IsOnPodium(target);
-            float score = ScorePlacement(target, viewer, ExplodeMaxHeight, ViewerCapsuleRadius, out bool valid);
-            bool free = !OverlapsAny(target, explodeBoxes, ExplodeGap);
-            if (valid && free && onPodium)
-                return offset;
-            if (valid && onPodium)
+            if (node.Assembly == null)
+                continue;
+            bool own = node == node.Assembly;
+            Vector3 above = own ? Vector3.zero : showcaseWorld[node.Parent.Index];
+            Vector3 offset = GetShowcaseLevel(node, above, floor, out bool placed);
+            if (placed)
             {
-                float volume = OverlapVolume(target, explodeBoxes, ExplodeGap);
-                if (volume < leastOverlapVolume)
+                if (!own)
                 {
-                    leastOverlapVolume = volume;
-                    leastOverlap = offset;
+                    float keep = GetPodiumKeep(node, above, offset);
+                    Node mirror = showcaseMirror[node.Index];
+                    if (mirror != null && keep > 0f)
+                    {
+                        Vector3 mirrored = GetShowcaseLevel(mirror, above, floor, out bool mirrorPlaced);
+                        if (mirrorPlaced)
+                            keep = Mathf.Min(keep, GetPodiumKeep(mirror, above, mirrored));
+                    }
+                    if (keep < 1f)
+                    {
+                        offset.x *= keep;
+                        offset.z *= keep;
+                    }
                 }
+                if (offset.sqrMagnitude < ShowcaseRoundOff * ShowcaseRoundOff)
+                    offset = Vector3.zero;
             }
-            else if (valid)
-            {
-                float excess = GetPodiumExcess(target);
-                if (excess < leastExcessMetres)
-                {
-                    leastExcessMetres = excess;
-                    leastExcess = offset;
-                }
-            }
-            score += (free ? 50f : 0f) + (onPodium ? 60f : 0f);
-            score -= push * 0.05f + tier * 0.5f + turnIndex * 0.1f;
-            if (score > bestScore)
-            {
-                bestScore = score;
-                best = offset;
-            }
-            // Further out only leaves the podium further behind.
-            if (!onPodium)
+            node.ExplodeOffset = offset;
+            showcaseWorld[node.Index] = above + offset;
+        }
+    }
+
+    // A level's showcase offset before the podium's limit: its spread (across and along the car as much as the room
+    // leaves), lifted off the podium's surface or lowered under the height limit. `placed` is false for a node that
+    // stays where it is (its offset is then left as it is).
+    private Vector3 GetShowcaseLevel(Node node, Vector3 above, float floor, out bool placed)
+    {
+        bool own = node == node.Assembly;
+        Vector3 offset = own ? node.ExplodeOffset : showcaseSpread[node.Index];
+        float scale = showcaseScale[node.Assembly.Index];
+        if (!own && scale < 1f)
+        {
+            offset.x *= scale;
+            offset.z *= scale;
+        }
+        if (offset.sqrMagnitude < ShowcaseRoundOff * ShowcaseRoundOff)
+            offset = Vector3.zero;
+        Vector3 world = above + offset;
+        placed = world.sqrMagnitude >= ShowcaseRoundOff * ShowcaseRoundOff;
+        if (!placed)
+            return offset;
+        Bounds rest = node.RestBounds;
+        Bounds box = rest;
+        box.center += world;
+        float lowest = Mathf.Min(rest.min.y, floor);
+        float lift = box.max.y > ExplodeMaxHeight + ShowcaseRoundOff ? ExplodeMaxHeight - box.max.y : 0f;
+        if (box.min.y + lift < lowest - ShowcaseRoundOff)
+            lift = lowest - box.min.y;
+        offset.y += lift;
+        return offset;
+    }
+
+    // The share (in quarters) of a level's way across and along the car, from its parent's place, that keeps it on the
+    // podium where the visitors walk (IsShowcaseOnPodium); 1 for a level without such a way.
+    private float GetPodiumKeep(Node node, Vector3 above, Vector3 offset)
+    {
+        Vector3 way = new Vector3(offset.x, 0f, offset.z);
+        if (way.sqrMagnitude < ShowcaseRoundOff * ShowcaseRoundOff)
+            return 1f;
+        Bounds from = node.RestBounds;
+        from.center += above + Vector3.up * offset.y;
+        float keep = 1f;
+        for (; keep > 0f; keep -= 0.25f)
+        {
+            Bounds to = from;
+            to.center += way * keep;
+            if (IsShowcaseOnPodium(node, to))
                 break;
         }
-        // Straight up over the car's middle, and also centred on the podium (the car need not stand at its centre).
-        Vector3 toPodium = hasPodium ? new Vector3(podiumCenter.x - box.center.x, 0f, podiumCenter.y - box.center.z)
-            : Vector3.zero;
-        for (int candidate = 0; candidate < ExplodeTiers * 4; candidate++)
-        {
-            int tier = candidate >> 1;
-            Vector3 offset = Vector3.up * (ExplodeTierStep * 0.5f * tier) + ((candidate & 1) == 1 ? toPodium : Vector3.zero);
-            Bounds target = box;
-            target.center += offset;
-            ScorePlacement(target, viewer, ExplodeMaxHeight, ViewerCapsuleRadius, out bool valid);
-            if (!valid)
-                continue;
-            if (!IsOnPodium(target))
-            {
-                float excess = GetPodiumExcess(target);
-                if (excess < leastExcessMetres)
-                {
-                    leastExcessMetres = excess;
-                    leastExcess = offset;
-                }
-                continue;
-            }
-            float volume = OverlapVolume(target, explodeBoxes, ExplodeGap);
-            if (volume <= 0f)
-                return offset;
-            if (volume < leastOverlapVolume)
-            {
-                leastOverlapVolume = volume;
-                leastOverlap = offset;
-            }
-        }
-        // An assembly longer than the podium allows (the harness, the power distribution and the fuel lines run from
-        // the nose to the tail) overhangs its edge as little as it can, over the car's middle, rather than landing on
-        // the floor round it.
-        return leastOverlapVolume < float.PositiveInfinity ? leastOverlap
-            : leastExcessMetres < float.PositiveInfinity ? leastExcess : best;
+        return Mathf.Max(0f, keep);
     }
 
-    // How far (horizontally) the box reaches past the line PodiumInset inside the podium's edge; 0 on the podium.
-    private float GetPodiumExcess(Bounds box)
+    // Where the visitors walk (a box whose bottom is under ShowcaseOverheadHeight over the floor), the node's box moved
+    // to `to` ends PodiumInset inside the podium's edge, or at most ShowcasePodiumReach further out past that line than
+    // at rest (the V6 and the internals, which stay on the base, no further out at all); always true without a podium.
+    private bool IsShowcaseOnPodium(Node node, Bounds to)
     {
-        if (!hasPodium)
+        if (!hasPodium || to.min.y - GetFloorTop() >= ShowcaseOverheadHeight)
+            return true;
+        Node assembly = node.Assembly;
+        bool inner = assembly != null &&
+                     (assembly.Kind == AssemblyKind.Engine || assembly.Kind == AssemblyKind.Generic);
+        float reach = inner ? 0f : ShowcasePodiumReach;
+        return GetPodiumExcess(to) <= Mathf.Max(0f, GetPodiumExcess(node.RestBounds) + reach) + ShowcaseRoundOff;
+    }
+
+    // A suspension corner carries the hub its wheel turns on: it moves with that wheel (the one on its side nearest
+    // along the car), ShowcaseBrakeIn short of it across the car, as the brake on the hub does, so the hub, the disc and
+    // the caliper stay on the wheel's axle.
+    private void KeepCornerInWheel(Node corner)
+    {
+        Vector3 outward = carRight * corner.Side;
+        Node wheel = FindWheel(corner.Side, Vector3.Dot(corner.RestBounds.center - carRestCenter, carForward));
+        if (wheel != null)
+            corner.ExplodeOffset = wheel.ExplodeOffset - outward * (ShowcaseBrakeIn * showcaseScale[wheel.Index]);
+    }
+
+    // The wheel on this side of the car (-1 left, +1 right) nearest to `along` (from the car's centre, along it), within
+    // ShowcaseAxleReach; null for none.
+    private Node FindWheel(float side, float along)
+    {
+        Node wheel = null;
+        float nearest = ShowcaseAxleReach;
+        foreach (Node assembly in assemblies)
+        {
+            if (assembly.Kind != AssemblyKind.Wheel || assembly.Side != side)
+                continue;
+            float distance = Mathf.Abs(Vector3.Dot(assembly.RestBounds.center - carRestCenter, carForward) - along);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                wheel = assembly;
+            }
+        }
+        return wheel;
+    }
+
+    // A pair of half shafts: a driveline assembly that spans at least half the car's width on a wheel axle (its centre
+    // within ShowcaseAxleReach of a wheel's along the car).
+    private bool IsHalfShafts(Node assembly)
+    {
+        if (assembly.Kind != AssemblyKind.Generic || assembly.Info.SystemName != "Driveline")
+            return false;
+        GetExtentAlong(assembly.RestBounds, carRight, out _, out float half);
+        GetExtentAlong(carRestBounds, carRight, out _, out float carHalf);
+        if (half < 0.5f * carHalf)
+            return false;
+        float along = Vector3.Dot(assembly.RestBounds.center - carRestCenter, carForward);
+        return FindWheel(-1f, along) != null || FindWheel(1f, along) != null;
+    }
+
+    // A pair of half shafts stays on its axle line: it does not expand about the car's centre, and each shaft moves out
+    // as one piece with its wheel's hub (the wheel's move less ShowcaseBrakeIn, as the suspension corner and the brake
+    // do), never further, so its outer joint stays in the hub while its inner joint comes out of the transaxle or the
+    // drive unit.
+    private void KeepShaftsInHubs(Node assembly)
+    {
+        assembly.ExplodeOffset = Vector3.zero;
+        showcaseScale[assembly.Index] = 1f;
+        foreach (Node shaft in assembly.Children)
+        {
+            Vector3 from = shaft.RestBounds.center - carRestCenter;
+            float side = Mathf.Sign(Vector3.Dot(from, carRight));
+            Node wheel = FindWheel(side, Vector3.Dot(from, carForward));
+            Vector3 hub = Vector3.zero;
+            if (wheel != null)
+            {
+                hub = carRight * (Vector3.Dot(wheel.ExplodeOffset, carRight) -
+                                  side * ShowcaseBrakeIn * showcaseScale[wheel.Index]);
+                if (Vector3.Dot(hub, carRight) * side < 0f)
+                    hub = Vector3.zero;
+            }
+            showcaseSpread[shaft.Index] = hub;
+            ClearShowcaseSpread(shaft);
+        }
+    }
+
+    // Every level under the node stays with it in the showcase.
+    private void ClearShowcaseSpread(Node node)
+    {
+        foreach (Node kid in node.Children)
+        {
+            showcaseSpread[kid.Index] = Vector3.zero;
+            ClearShowcaseSpread(kid);
+        }
+    }
+
+    // The share of the smaller box's volume that the two boxes share.
+    private static float GetOverlapShare(Bounds a, Bounds b)
+    {
+        Vector3 size = Vector3.Min(a.max, b.max) - Vector3.Max(a.min, b.min);
+        if (size.x <= 0f || size.y <= 0f || size.z <= 0f)
             return 0f;
-        float far = 0f;
-        for (int i = 0; i < 4; i++)
-        {
-            float x = ((i & 1) == 0 ? box.min.x : box.max.x) - podiumCenter.x;
-            float z = ((i & 2) == 0 ? box.min.z : box.max.z) - podiumCenter.y;
-            far = Mathf.Max(far, Mathf.Sqrt(x * x + z * z));
-        }
-        return Mathf.Max(0f, far - (podiumRadius - PodiumInset));
-    }
-
-    // Total volume the box (grown by gap) shares with the boxes.
-    private static float OverlapVolume(Bounds box, List<Bounds> boxes, float gap)
-    {
-        box.Expand(gap);
-        float volume = 0f;
-        foreach (Bounds other in boxes)
-        {
-            Vector3 size = Vector3.Min(box.max, other.max) - Vector3.Max(box.min, other.min);
-            if (size.x > 0f && size.y > 0f && size.z > 0f)
-                volume += size.x * size.y * size.z;
-        }
-        return volume;
+        Vector3 sa = a.size, sb = b.size;
+        float smaller = Mathf.Max(1e-6f, Mathf.Min(sa.x * sa.y * sa.z, sb.x * sb.y * sb.z));
+        return size.x * size.y * size.z / smaller;
     }
 
     private static float HorizontalDistance(Vector3 a, Vector3 b)
