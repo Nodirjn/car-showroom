@@ -11,6 +11,10 @@
 //     (long highlight lines on the paint, captured by the bake and the 512 px hero probe), the generated contact
 //     shadow under the car (AurelleHeroContactShadow, every quality level) and the podium's planar reflection
 //     (AurellePlanarReflection, Ultra on the desktop only, drawn through the SSAO-free AurelleMirrorRenderer).
+//     A three-point rig lights the car (key front-left, two rims from behind, a side fill from the right; the Quest
+//     budget keeps two of them at half intensity). Bake-only, probe-only boxes give the hero probe a black floor under
+//     the absent (dynamic) car and a black studio ceiling around the canopy (that one on a layer only the hero probe
+//     sees), so the clear coat mirrors neither the marble deck nor a flat beige ceiling.
 //
 // Entry points
 //   Menu  Aurelle/Realism/Rendering/Apply Render Setup and Bake Lighting   (normal use)
@@ -56,6 +60,7 @@ public static class AurelleRenderSetup
     const string ContactShadowTexturePath = MaterialFolder + "/AurelleHeroContactShadow.png";
     const string ContactShadowMaterialPath = MaterialFolder + "/AurelleHeroContactShadow.mat";
     const string MirrorRendererPath = RenderingFolder + "/AurelleMirrorRenderer.asset";
+    const string ProbeFlagMaterialPath = MaterialFolder + "/AurelleProbeFlag.mat";
     const int PcQualityLevel = 5;
     const string Tag = "[AurelleRender] ";
 
@@ -88,12 +93,19 @@ public static class AurelleRenderSetup
     const float DownlightShadowRadius = 0.3f;
     const float CarDownlightIntensity = 60f, CarDownlightOuter = 72f, CarDownlightInner = 34f;
     const float WasherIntensity = 110f, WasherKelvin = 4300f, WasherOuter = 90f, WasherInner = 50f, WasherRange = 10f, WasherSetback = 2.2f;
-    // Studio look: the softbox canopy carries the top light (bake, probes, paint reflections); the key is a softer
-    // front-quarter modelling light with a softer (1024 tier) shadow, the rim a cool edge from behind. Lower than the
-    // first pass so that clear-coat and polished-stone highlights stay out of the clipped range.
-    const float KeyIntensity = 58f, KeyKelvin = 5000f, KeyOuter = 64f, KeyInner = 22f, KeyRange = 11f; // range keeps the premium cars out of its shadow map
-    const float KeyShadowStrength = 0.8f;
-    const float RimIntensity = 28f, RimKelvin = 6500f, RimOuter = 62f, RimInner = 30f, RimRange = 13f;
+    // Studio three-point rig: the softbox canopy carries the top light (bake, probes, paint reflections). The key is a
+    // high front-left modelling light (about 66 degrees off the desktop spawn view, so the right flank falls off into a
+    // gradient) with a full-strength 2048-tier soft shadow; two cool rims from behind, left (mixed) and right (real
+    // time), draw the roof and shoulder lines; a weak warm side fill from the right keeps the shaded flank readable.
+    // Irradiance at the car: key about 3.1, each rim about 2, fill 0.8. The fill's range is short (7 m): the right
+    // flank is about 5.2 m away, its mirror spots on the polished tiles in the A5 / A6 approach views 6.8 and 8.4 m, so
+    // the range window keeps the flank lit and the floor reflection off (the intensity makes up the window's loss). The four names are a contract (the explorer's
+    // exhibit lighting boosts them, the ambient motion sweeps the two rims, the Quest budget trims them).
+    const string KeyName = "Showroom Key Spot", RimName = "Showroom Rim Spot", RimRightName = "Showroom Rim Spot Right", FillName = "Showroom Side Fill";
+    const float KeyIntensity = 130f, KeyKelvin = 5000f, KeyOuter = 58f, KeyInner = 26f, KeyRange = 12f; // range keeps the premium cars out of its shadow map
+    const float KeyShadowStrength = 1f, KeyShadowBias = 0.5f, KeyShadowNormalBias = 0.4f;   // light-own biases: thin brackets keep their shadow
+    const float RimIntensity = 90f, RimKelvin = 6500f, RimOuter = 50f, RimInner = 22f, RimRange = 12f;
+    const float FillIntensity = 58f, FillKelvin = 4500f, FillOuter = 70f, FillInner = 40f, FillRange = 7f;
     // Softbox canopy: two long strips along the car and two short cross strips, flush under the ceiling, centred on
     // the hero car and kept inside the inner LED ring's suspension rods. Baked emissive (lights the bake), captured
     // by the probes, excluded from nothing.
@@ -108,6 +120,10 @@ public static class AurelleRenderSetup
     // Planar reflection: layer the car moves to at run time (named by this tool), lowest quality level that draws it.
     const int MirrorLayer = 30;
     const string MirrorLayerName = "Aurelle Planar Mirror";
+    // Bake-only geometry that only the hero probe captures (the black studio ceiling field): every other probe culls
+    // this layer. Nothing is on it outside the bake (the occluder root is inactive).
+    const int HeroProbeOnlyLayer = 29;
+    const string HeroProbeOnlyLayerName = "Aurelle Hero Probe Only";
     // Sky light: the builder's 0.62 / 0.55 made shaded facades read black once the fake fill light went away.
     const float AmbientIntensity = 1.0f, SkyReflectionIntensity = 0.8f;
     const float StreetLampIntensity = 12f;
@@ -233,7 +249,7 @@ public static class AurelleRenderSetup
             if (pcRenderer.postProcessData == null) Warn("Standalone renderer has no PostProcessData: post-processing cannot run on PC");
             EnsureSsao(pcRenderer);
             EditorUtility.SetDirty(pcRenderer);
-            Note("PC renderer: Forward+, SSAO feature");
+            Note("PC renderer: Forward+, SSAO feature (intensity 1.0, direct 0.25, radius 0.15 m, 12 samples, falloff 25 m)");
         }
 
         // Quest: verify only. Post-processing is disabled at renderer level (postProcessData == null), which is
@@ -277,13 +293,17 @@ public static class AurelleRenderSetup
         SetRel(s, "AfterOpaque", false);       // modulate indirect light, not a post blend
         SetRel(s, "Source", 1);                // depth normals
         SetRel(s, "NormalSamples", 1);         // medium
-        // Soft and short: a stronger, wider SSAO paints dark halos on walls behind thin dark mounts and bars.
-        SetRel(s, "Intensity", 0.6f);
-        SetRel(s, "DirectLightingStrength", 0.22f);
-        SetRel(s, "Radius", 0.12f);
-        SetRel(s, "Samples", 1);               // medium (8): bilateral blur hides the difference, ~half the cost of high
+        // Close-range contact occlusion: this is the only occlusion the hero car's ~1300 dynamic internal parts get
+        // (no lightmaps, probe-lit), so it draws contact lines between cylinder heads, manifolds and brackets, and
+        // touches direct light a little. The radius stays short: a wide one (0.25 m) floods whole wheel arches and
+        // floor contacts and crushes the tyres' sidewalls to black. The quadratic distance fade
+        // (SSAO.hlsl: (1 - depth / Falloff)^2) at 25 m keeps far walls softer than the old 60 m fade did.
+        SetRel(s, "Intensity", 1.0f);
+        SetRel(s, "DirectLightingStrength", 0.25f);
+        SetRel(s, "Radius", 0.15f);
+        SetRel(s, "Samples", 0);               // high (12 samples): smooth contact lines
         SetRel(s, "BlurQuality", 0);           // bilateral
-        SetRel(s, "Falloff", 60f);
+        SetRel(s, "Falloff", 25f);
         fso.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(feature);
     }
@@ -518,25 +538,41 @@ public static class AurelleRenderSetup
         for (int i = wi + 1; i <= 64; i++) { Light extra = ChildLight(lighting, "Rear Wall Wash Spotlight " + i); if (extra != null) Object.DestroyImmediate(extra.gameObject); }
         Note("wall washers: " + wi + " baked, " + F(WasherSetback) + " m from the feature wall, aimed at its middle, I=" + F(WasherIntensity));
 
-        // Hero car key and rim: mixed (real-time direct, baked bounce), real-time soft shadows on PC.
+        // Hero car three-point rig. Key and left rim: mixed (real-time direct, baked bounce); right rim and side fill:
+        // real time only (out of the bake; the Quest budget switches both off). Only the key casts a real-time shadow
+        // (PC only: Quest has no additional-light shadows).
         Bounds hero;
         bool haveHero = TryHeroBounds(scene, out hero);
         Vector3 heroCenter = haveHero ? hero.center : new Vector3(1.07f, 0.55f, 2.24f);
-        Light key = ChildLight(lighting, "Showroom Key Spot");
+        Light key = ChildLight(lighting, KeyName);
         if (key != null)
         {
-            Vector3 p = new Vector3(heroCenter.x + 4.2f, lightY, heroCenter.z + 4.3f);
-            ConfigureSpot(key, p, heroCenter + Vector3.up * 0.1f, LightmapBakeType.Mixed, KeyIntensity, KeyKelvin, KeyOuter, KeyInner, KeyRange, LightShadows.Soft, KeyShadowStrength, 0.1f);
-            SetShadowTier(key, 1);   // medium tier: a softer real-time penumbra under the car
+            // High front-left: about 66 degrees off the desktop spawn view axis (the old front-right key sat 16 degrees
+            // off it and lit the car flat from the front).
+            Vector3 p = new Vector3(heroCenter.x - 2.6f, lightY, heroCenter.z + 3.8f);
+            ConfigureSpot(key, p, heroCenter + Vector3.up * 0.15f, LightmapBakeType.Mixed, KeyIntensity, KeyKelvin, KeyOuter, KeyInner, KeyRange, LightShadows.Soft, KeyShadowStrength, 0.1f);
+            SetShadowTier(key, 2);   // high tier: 2048 px in the 4096 additional-light atlas
+            var ad = AdditionalData(key);
+            ad.usePipelineSettings = false;
+            key.shadowBias = KeyShadowBias;
+            key.shadowNormalBias = KeyShadowNormalBias;
+            EditorUtility.SetDirty(ad);
+            EditorUtility.SetDirty(key);
         }
-        Light rim = ChildLight(lighting, "Showroom Rim Spot");
+        else Warn("'" + KeyName + "' not found under " + LightingRootName);
+        Vector3 rimAim = heroCenter + new Vector3(0f, 0.5f, -0.6f);
+        Light rim = ChildLight(lighting, RimName);
         if (rim != null)
         {
-            Vector3 p = new Vector3(heroCenter.x - 0.2f, lightY, heroCenter.z - 5.2f);
             // No real-time shadow: a rim light's shadow is hardly visible and costs a second pass over the hero car.
-            ConfigureSpot(rim, p, heroCenter + new Vector3(0f, 0.35f, 0.4f), LightmapBakeType.Mixed, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
+            ConfigureSpot(rim, new Vector3(heroCenter.x - 2.2f, lightY, heroCenter.z - 4.4f), rimAim, LightmapBakeType.Mixed, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
         }
-        Note("hero key/rim: mixed, I=" + F(KeyIntensity) + "/" + F(RimIntensity) + ", key casts real-time soft shadows (PC only, medium tier, strength " + F(KeyShadowStrength) + ")");
+        else Warn("'" + RimName + "' not found under " + LightingRootName);
+        Light rimRight = ChildLightOrCreate(lighting, RimRightName);
+        ConfigureSpot(rimRight, new Vector3(heroCenter.x + 2.4f, lightY, heroCenter.z - 4.0f), rimAim, LightmapBakeType.Realtime, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
+        Light sideFill = ChildLightOrCreate(lighting, FillName);
+        ConfigureSpot(sideFill, new Vector3(heroCenter.x + 4.0f, lightY, heroCenter.z - 0.6f), heroCenter + new Vector3(0f, 0.3f, 0.4f), LightmapBakeType.Realtime, FillIntensity, FillKelvin, FillOuter, FillInner, FillRange, LightShadows.None, 0.8f, 0.1f);
+        Note("hero rig: key front-left mixed I=" + F(KeyIntensity) + " " + F(KeyKelvin) + "K " + F(KeyOuter) + "/" + F(KeyInner) + " (real-time soft shadow, PC only, high tier, strength " + F(KeyShadowStrength) + ", bias " + F(KeyShadowBias) + "/" + F(KeyShadowNormalBias) + "), rim left mixed I=" + F(RimIntensity) + ", rim right real time I=" + F(RimIntensity) + " " + F(RimKelvin) + "K, side fill right real time I=" + F(FillIntensity) + " " + F(FillKelvin) + "K");
         if (haveHero) BuildHeroCanopy(lighting, hall, hero);
 
         // Street lamps stay real time and out of the bake.
@@ -618,9 +654,89 @@ public static class AurelleRenderSetup
                 n++;
             }
         }
+
+        // Hero probe content. The hero car is dynamic, so the bake captures the probe from inside an empty car: without
+        // these the probe's whole lower hemisphere is the brightly lit marble deck, and the clear coat mirrors its white
+        // veins onto every down-facing panel. Probe-only boxes (no GI, no shadows) stand in for what the car hides.
+        int probeOnly = 0;
+        Bounds hero;
+        Transform deckT = FindPath(scene, PodiumDeckPath);
+        Renderer deck = deckT != null ? deckT.GetComponent<Renderer>() : null;
+        if (TryHeroBounds(scene, out hero))
+        {
+            Material flag = EnsureProbeFlagMaterial();
+            if (deck != null)
+            {
+                // A black core under the body, 1 mm above the contact shadow quad: solid black under the car, the
+                // quad's soft falloff around it. Every probe may see it (layer 0): it is where the car's shadow is.
+                float deckTop = deck.bounds.max.y;
+                const string floorCore = "Hero Probe Floor Core";
+                AddProbeOnlyBox(root, floorCore, new Vector3(hero.center.x, deckTop + 0.004f, hero.center.z), new Vector3(hero.size.x * 0.8f, 0.004f, hero.size.z * 0.8f), 0, flag);
+                wanted.Add(floorCore);
+                probeOnly++;
+            }
+            else Warn("hero probe floor core: podium deck '" + PodiumDeckPath + "' not found");
+
+            // A black studio ceiling around the softbox canopy, seen by the hero probe only: hood, roof, fenders and
+            // polished parts reflect black with crisp light lines instead of a flat beige mid-tone. The real ceiling,
+            // the hall probe and the lightmaps do not change.
+            EnsureLayerName(HeroProbeOnlyLayer, HeroProbeOnlyLayerName);
+            Rect canopy = CanopyRect(hero);
+            const string ceilingField = "Hero Probe Ceiling Field";
+            AddProbeOnlyBox(root, ceilingField, new Vector3(canopy.center.x, hall.ceilY - 0.004f, canopy.center.y), new Vector3(canopy.width + 3f, 0.006f, canopy.height + 3f), HeroProbeOnlyLayer, flag);
+            wanted.Add(ceilingField);
+            probeOnly++;
+        }
         foreach (Transform c in root.Cast<Transform>().ToList()) if (!wanted.Contains(c.name)) Object.DestroyImmediate(c.gameObject);
         root.gameObject.SetActive(false);
-        Note("bake occluders: " + n + " premium cars (inactive outside the bake)");
+        Note("bake occluders: " + n + " premium cars, " + probeOnly + " hero probe-only boxes (inactive outside the bake)");
+    }
+
+    // A bake-only box that only reflection probes see: no GI contribution (lightmaps unchanged), no shadows, unlit.
+    static void AddProbeOnlyBox(Transform root, string name, Vector3 worldCenter, Vector3 worldSize, int layer, Material mat)
+    {
+        Transform t = root.Find(name);
+        GameObject go = t != null ? t.gameObject : new GameObject(name);
+        if (t == null) go.transform.SetParent(root, false);
+        go.layer = layer;
+        go.transform.SetPositionAndRotation(worldCenter, Quaternion.identity);
+        Vector3 ps = root.lossyScale;
+        go.transform.localScale = new Vector3(worldSize.x / Mathf.Max(Mathf.Abs(ps.x), 1e-4f), worldSize.y / Mathf.Max(Mathf.Abs(ps.y), 1e-4f), worldSize.z / Mathf.Max(Mathf.Abs(ps.z), 1e-4f));
+        var mf = go.GetComponent<MeshFilter>();
+        if (mf == null) mf = go.AddComponent<MeshFilter>();
+        mf.sharedMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+        var mr = go.GetComponent<MeshRenderer>();
+        if (mr == null) mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        mr.receiveGI = ReceiveGI.LightProbes;
+        mr.lightProbeUsage = LightProbeUsage.Off;
+        mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.ReflectionProbeStatic);
+    }
+
+    static Material EnsureProbeFlagMaterial()
+    {
+        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(ProbeFlagMaterialPath);
+        if (mat == null)
+        {
+            mat = new Material(unlit) { name = "AurelleProbeFlag" };
+            AssetDatabase.CreateAsset(mat, ProbeFlagMaterialPath);
+        }
+        if (mat.shader != unlit) mat.shader = unlit;
+        mat.SetColor("_BaseColor", new Color(0.02f, 0.02f, 0.022f, 1f));
+        mat.SetFloat("_Surface", 0f);       // opaque
+        mat.SetFloat("_AlphaClip", 0f);
+        mat.SetFloat("_Cull", 2f);
+        if (mat.HasProperty("_QueueControl")) mat.SetFloat("_QueueControl", 0f);
+        if (mat.HasProperty("_QueueOffset")) mat.SetFloat("_QueueOffset", 0f);
+        BaseShaderGUI.SetMaterialKeywords(mat);
+        mat.renderQueue = (int)RenderQueue.Geometry;
+        mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+        EditorUtility.SetDirty(mat);
+        return mat;
     }
 
     static void AddOccluderBox(Transform root, string name, Transform frame, Vector3 localCenter, Vector3 localSize, Mesh cube, Material mat)
@@ -961,21 +1077,24 @@ public static class AurelleRenderSetup
         ReflectionProbe main = ChildComponent<ReflectionProbe>(lighting, MainProbeName);
         // Captured in the open aisle in front of the hero podium, at eye level.
         Vector3 mainCapture = new Vector3((hall.minX + hall.maxX) * 0.5f, hall.floorY + 1.45f, hall.minZ + (hall.maxZ - hall.minZ) * 0.66f);
-        ConfigureProbe(main, mainCapture, room, true, 1, 256, 1f);
+        ConfigureProbe(main, mainCapture, room, true, 1, 256, 1f, ~(1 << HeroProbeOnlyLayer));
 
         // Hero car: captured from the car's centre (the car itself is dynamic and not captured), direction-only
         // lookup, which is the accurate choice for a convex object in the middle of a large room. The influence box
         // starts above the floor so floor pixels keep the box-projected main probe (Forward+ evaluates per pixel).
         // 512 px keeps the studio canopy's strips crisp in the clear coat; the box blends into the hall probe over
-        // 0.6 m so the car's lower body, wheels and exploded parts do not show a seam.
+        // 0.6 m so the car's lower body, wheels and exploded parts do not show a seam. The box reaches 1 m beyond the
+        // car on every side and 2 m above it, so exploded panels (the roof lifts to about 3 m) keep this probe instead
+        // of switching to the hall probe captured in the aisle. It alone sees the hero probe-only layer (black studio
+        // ceiling field, bake only).
         Bounds hero;
         int count = 1;
         if (TryHeroBounds(scene, out hero))
         {
             ReflectionProbe hp = ChildComponent<ReflectionProbe>(lighting, HeroProbeName);
             Bounds box = new Bounds();
-            box.SetMinMax(new Vector3(hero.min.x - 0.7f, hall.floorY + 0.14f, hero.min.z - 0.7f), new Vector3(hero.max.x + 0.7f, hero.max.y + 0.8f, hero.max.z + 0.7f));
-            ConfigureProbe(hp, new Vector3(hero.center.x, hall.floorY + 0.8f, hero.center.z), box, false, 3, HeroProbeResolution, HeroProbeBlend);
+            box.SetMinMax(new Vector3(hero.min.x - 1.0f, hall.floorY + 0.14f, hero.min.z - 1.0f), new Vector3(hero.max.x + 1.0f, hero.max.y + 2.0f, hero.max.z + 1.0f));
+            ConfigureProbe(hp, new Vector3(hero.center.x, hall.floorY + 0.8f, hero.center.z), box, false, 3, HeroProbeResolution, HeroProbeBlend, ~0);
             count++;
         }
 
@@ -993,16 +1112,28 @@ public static class AurelleRenderSetup
                 ReflectionProbe p = ChildComponent<ReflectionProbe>(lighting, name);
                 Bounds box = new Bounds();
                 box.SetMinMax(new Vector3(b.min.x - 0.5f, hall.floorY + 0.14f, b.min.z - 0.5f), new Vector3(b.max.x + 0.5f, b.max.y + 0.7f, b.max.z + 0.5f));
-                ConfigureProbe(p, new Vector3(b.center.x, hall.floorY + 0.75f, b.center.z), box, false, 2, 256, 0.3f);
+                ConfigureProbe(p, new Vector3(b.center.x, hall.floorY + 0.75f, b.center.z), box, false, 2, 256, 0.3f, ~(1 << HeroProbeOnlyLayer));
                 count++;
             }
         }
         foreach (Transform c in lighting.Cast<Transform>().ToList())
             if (c.name.StartsWith(PremiumProbePrefix, StringComparison.Ordinal) && !wanted.Contains(c.name)) Object.DestroyImmediate(c.gameObject);
-        Note("reflection probes: " + count + " baked (main box-projected 256, hero " + HeroProbeResolution + " (Android " + HeroProbeAndroidMax + "), per premium car 256)");
+
+        // Probes made by other tools (the glazing fill probe copies the hall probe's settings when its tool runs, which
+        // may be before this one) must not capture the hero probe-only layer either: the glass would reflect a black
+        // patch on the ceiling.
+        int masked = 0;
+        foreach (ReflectionProbe p in Object.FindObjectsByType<ReflectionProbe>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (p.gameObject.scene != scene || p.name == HeroProbeName || (p.cullingMask & (1 << HeroProbeOnlyLayer)) == 0) continue;
+            p.cullingMask &= ~(1 << HeroProbeOnlyLayer);
+            EditorUtility.SetDirty(p);
+            masked++;
+        }
+        Note("reflection probes: " + count + " baked (main box-projected 256, hero " + HeroProbeResolution + " (Android " + HeroProbeAndroidMax + ", box +1 m / +2 m above), per premium car 256; layer " + HeroProbeOnlyLayer + " for the hero probe only, " + masked + " other probes masked)");
     }
 
-    static void ConfigureProbe(ReflectionProbe p, Vector3 capture, Bounds box, bool boxProjection, int importance, int resolution, float blend)
+    static void ConfigureProbe(ReflectionProbe p, Vector3 capture, Bounds box, bool boxProjection, int importance, int resolution, float blend, int cullingMask)
     {
         p.transform.position = capture;
         p.transform.rotation = Quaternion.identity;
@@ -1019,7 +1150,7 @@ public static class AurelleRenderSetup
         p.intensity = 1f;
         p.blendDistance = blend;
         p.clearFlags = ReflectionProbeClearFlags.Skybox;
-        p.cullingMask = ~0;
+        p.cullingMask = cullingMask;
         p.shadowDistance = 80f;
         p.nearClipPlane = 0.05f;
         p.farClipPlane = 1000f;
@@ -1136,10 +1267,11 @@ public static class AurelleRenderSetup
         tone.mode.Override(TonemappingMode.ACES);
 
         var color = Component<ColorAdjustments>(profile);
-        // Premium and realistic rather than graded: a little less exposure for the canopy's added light, a touch more
-        // contrast, almost no extra saturation; a slightly cooler balance against the warm wall washers; bloom only
-        // on real light sources (threshold above the paint's brightest canopy reflections).
-        color.postExposure.Override(0.55f);
+        // Premium and realistic rather than graded: exposure +0.35 (the three-point rig puts about three times the old
+        // key light on the car, so the hall reads about 0.2 EV darker while the car's lit side gets brighter), a touch
+        // more contrast, almost no extra saturation; a slightly cooler balance against the warm wall washers; bloom on
+        // light sources and the brightest specular lines of the paint (threshold 1.1).
+        color.postExposure.Override(0.35f);
         color.contrast.Override(10f);
         color.saturation.Override(2f);
         color.colorFilter.Override(Color.white);
@@ -1150,8 +1282,8 @@ public static class AurelleRenderSetup
         wb.tint.Override(1f);
 
         var bloom = Component<Bloom>(profile);
-        bloom.threshold.Override(1.3f);
-        bloom.intensity.Override(0.18f);
+        bloom.threshold.Override(1.1f);
+        bloom.intensity.Override(0.25f);
         bloom.scatter.Override(0.6f);
         bloom.tint.Override(Color.white);
         bloom.clamp.Override(65472f);
@@ -1178,7 +1310,21 @@ public static class AurelleRenderSetup
         volume.enabled = true;
         go.SetActive(true);
         EditorUtility.SetDirty(volume);
-        Note("post volume '" + PostVolumeName + "': ACES, exposure +0.55, contrast 10, saturation 2, WB -5/+1, bloom 1.3/0.18, vignette 0.16");
+        Note("post volume '" + PostVolumeName + "': ACES, exposure +0.35, contrast 10, saturation 2, WB -5/+1, bloom 1.1/0.25, vignette 0.16");
+
+        // The VR template's leftover global volume (inactive object): it only overrides parameters the Aurelle profile
+        // also overrides, so the image does not change, but its component is disabled so nothing can leak through.
+        Transform legacy = lighting.Find("Post Process Volume");
+        if (legacy != null)
+        {
+            var legacyVolume = legacy.GetComponent<Volume>();
+            if (legacyVolume != null)
+            {
+                legacyVolume.enabled = false;
+                EditorUtility.SetDirty(legacyVolume);
+                Note("legacy 'Post Process Volume': Volume component disabled (object kept, active=" + legacy.gameObject.activeSelf + ")");
+            }
+        }
     }
 
     static T Component<T>(VolumeProfile profile) where T : VolumeComponent
@@ -1349,7 +1495,9 @@ public static class AurelleRenderSetup
         mr.lightProbeUsage = LightProbeUsage.Off;
         mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
         mr.receiveGI = ReceiveGI.LightProbes;
-        GameObjectUtility.SetStaticEditorFlags(quad.gameObject, 0);
+        // Drawn into the reflection probe bakes (the dynamic car is absent there; its contact shadow stands in for it
+        // under the hero probe). No ContributeGI: the lightmaps do not change, and nothing changes at run time.
+        GameObjectUtility.SetStaticEditorFlags(quad.gameObject, StaticEditorFlags.ReflectionProbeStatic);
         var shadow = studio.GetComponent<AurelleHeroContactShadow>();
         if (shadow == null) shadow = studio.gameObject.AddComponent<AurelleHeroContactShadow>();
         shadow.shadowQuad = mr;
@@ -1799,6 +1947,17 @@ public static class AurelleRenderSetup
     {
         Transform t = parent.Find(name);
         return t ? t.GetComponent<Light>() : null;
+    }
+
+    static Light ChildLightOrCreate(Transform parent, string name)
+    {
+        Light l = ChildLight(parent, name);
+        if (l != null) return l;
+        Transform t = parent.Find(name);
+        if (t != null) return t.gameObject.AddComponent<Light>();
+        l = new GameObject(name).AddComponent<Light>();
+        l.transform.SetParent(parent, false);
+        return l;
     }
 
     static Transform ChildTransform(Transform parent, string name)

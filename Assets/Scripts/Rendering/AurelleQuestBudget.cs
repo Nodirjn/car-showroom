@@ -23,6 +23,10 @@ using UnityEngine.SceneManagement;
 //   flat geometry on the ground (roads, sidewalks, markings, floors) and small details stop casting everywhere, and the
 //   district's static pieces cast only when large. The roof, the walls, the building masses, the trees, the cars and
 //   the people keep casting.
+// - Fewer real-time lights. The 30 'Warm Road LED' street lamps (real-time point lights in a daylight scene) are switched
+//   off, which also keeps the visible additional lights under URP's mobile cap of 32. The hero car keeps exactly two
+//   real-time lights, as before the three-point rig: the right rim and the side fill are switched off, and the key and
+//   the left rim run at half intensity (Quest has no tonemapping; 65 and 45 against the old 58 and 28).
 public sealed class AurelleQuestBudget : MonoBehaviour
 {
     public const int MaxQualityLevel = 1;
@@ -41,6 +45,13 @@ public sealed class AurelleQuestBudget : MonoBehaviour
     public static bool Applied { get; private set; }
     public static int LodGroupsAdded { get; private set; }
     public static int ShadowCastersRemoved { get; private set; }
+    public static int LightsTrimmed { get; private set; }
+
+    // Light names (naming contract with the render setup tool).
+    private const string StreetLampName = "Warm Road LED";
+    private const string KeyName = "Showroom Key Spot", RimName = "Showroom Rim Spot";
+    private const string RimRightName = "Showroom Rim Spot Right", FillName = "Showroom Side Fill";
+    private const float HeroLightScale = 0.5f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -48,6 +59,7 @@ public sealed class AurelleQuestBudget : MonoBehaviour
         Applied = false;
         LodGroupsAdded = 0;
         ShadowCastersRemoved = 0;
+        LightsTrimmed = 0;
         AgentsParked = 0;
         RenderersMerged = 0;
         MergedDraws = 0;
@@ -112,6 +124,7 @@ public sealed class AurelleQuestBudget : MonoBehaviour
     private static void Apply(Scene scene)
     {
         Applied = true;
+        TrimLights();
         Transform exterior = null, premium = null, car = null, zones = null;
         var shadowRoots = new List<Transform>();
         foreach (GameObject root in scene.GetRootGameObjects())
@@ -205,7 +218,31 @@ public sealed class AurelleQuestBudget : MonoBehaviour
 
         Debug.Log("Aurelle Quest budget (quality " + QualitySettings.names[QualitySettings.GetQualityLevel()] + "): " + AgentsParked
                   + " street agents off, " + RenderersMerged + " static renderers merged into " + MergedDraws + ", " + LodGroupsAdded
-                  + " cull-only LOD groups, " + ShadowCastersRemoved + " shadow casters off.");
+                  + " cull-only LOD groups, " + ShadowCastersRemoved + " shadow casters off, " + LightsTrimmed + " lights trimmed.");
+    }
+
+    // Street lamps and the PC-only hero lights off, key and left rim at half intensity. Runs once per scene load.
+    private static void TrimLights()
+    {
+        foreach (Light l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+        {
+            switch (l.name)
+            {
+                case StreetLampName:
+                case RimRightName:
+                case FillName:
+                    if (!l.enabled) continue;
+                    l.enabled = false;
+                    break;
+                case KeyName:
+                case RimName:
+                    l.intensity *= HeroLightScale;
+                    break;
+                default:
+                    continue;
+            }
+            LightsTrimmed++;
+        }
     }
 
     // Merges the enabled, static mesh renderers under root (not under any of keep) per cell (cell <= 0: one cell), material
