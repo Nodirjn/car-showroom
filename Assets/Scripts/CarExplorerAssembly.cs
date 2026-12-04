@@ -667,7 +667,8 @@ public sealed partial class CarExplorerController
         return beside ? build - carRight * across : horizontal;
     }
 
-    // Where a node of the running stage stands `t` (0..1) into its glide: one eased leg, or two that overlap.
+    // Where a node of the running stage stands `t` (0..1) into its glide: one eased leg, or two that overlap, the second
+    // (the touchdown into its slot) on the smoother curve, so it sets down without a jolt.
     private Vector3 GetAssemblyGlide(Node node, float t)
     {
         int index = node.Index;
@@ -675,7 +676,7 @@ public sealed partial class CarExplorerController
             return Vector3.LerpUnclamped(node.From, node.Target, Smooth(t));
         Vector3 leg = assemblyLeg[index];
         float first = Smooth(Mathf.Clamp01(t / AssemblyLegShare));
-        float second = Smooth(Mathf.Clamp01((t - (1f - AssemblyLegShare)) / AssemblyLegShare));
+        float second = Smoother(Mathf.Clamp01((t - (1f - AssemblyLegShare)) / AssemblyLegShare));
         return node.From + leg * first + (node.Target - node.From - leg) * second;
     }
 

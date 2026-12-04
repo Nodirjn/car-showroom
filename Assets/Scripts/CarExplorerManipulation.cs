@@ -434,8 +434,8 @@ public sealed partial class CarExplorerController
     }
 
     // A node's share of its showcase offset at an amount: the timed explode's stagger (ExplodeDelay over the move's
-    // span) read at amount x explodeDuration, so the roof and the body come off first and each deeper level after the
-    // one above it; 1 at an amount of 1.
+    // span) read at amount x the showcase's explode length (explodeDuration, at least ShowcaseExplodeSeconds), so the
+    // roof and the body come off first and each deeper level after the one above it; 1 at an amount of 1.
     private float GetExplodeShare(Node node, float amount)
     {
         if (amount >= 1f)
@@ -449,8 +449,9 @@ public sealed partial class CarExplorerController
                 if (other.Assembly != null)
                     maxExplodeDelay = Mathf.Max(maxExplodeDelay, other.ExplodeDelay);
         }
-        float span = Mathf.Max(0.3f, explodeDuration - maxExplodeDelay);
-        return Smooth(Mathf.Clamp01((amount * explodeDuration - node.ExplodeDelay) / span));
+        float timeBase = Mathf.Max(explodeDuration, ShowcaseExplodeSeconds);
+        float span = Mathf.Max(0.3f, timeBase - maxExplodeDelay);
+        return Smooth(Mathf.Clamp01((amount * timeBase - node.ExplodeDelay) / span));
     }
 
     // An assembly's partial amounts lift first, then move out, so a part stopped half way hangs over the car, not at

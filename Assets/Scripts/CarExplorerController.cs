@@ -321,6 +321,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private bool wasMoving;
     private Light xrayLight;
     private float xrayLightLevel;
+    // Whether the drawn inner content casts its authored shadows now (UpdateInnerRendering).
+    private bool innerCastOn;
     private float nextGreetingCheck;
     private float greetingHideTime;
     private float greetingShownTime;
@@ -519,16 +521,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // Assembly move, then spread (or spread collapses, then the move back): the share of the move each takes.
     private const float FirstPhaseShare = 0.62f;
     private const float SecondPhaseStart = 0.32f;
-    private const float HighlightAmount = 0.34f;
-    private const float HoverAmount = 0.16f;
-    // Dark materials get more of the tint (up to these amounts), and metal loses most of its metallic for the
-    // selection (half as much for the hover): metal shows its surroundings, not its base colour.
-    private const float HighlightAmountDark = 0.62f;
-    private const float HoverAmountDark = 0.3f;
-    private const float HighlightMetallic = 0.2f;
+    // The selection and the hover keep their own materials: CarExplorerSelectionShowcase outlines and lights them.
     // While a level is apart, the rest of the car darkens this much, so the open level reads clearly.
     private const float DimAmount = 0.4f;
-    private static readonly Color HighlightTint = new Color(0.95f, 0.61f, 0.2f, 1f);
     private static readonly int GltfBaseColorId = Shader.PropertyToID("baseColorFactor");
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -881,6 +876,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         SyncOpenPathInfo();
         RestoreInnerRendering();
         SetFineDetailHidden(false);
+        ResetExhibitLighting();
     }
 
     private void RegisterModel()
@@ -920,6 +916,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         AnimateScrub();
         UpdateGhosts();
         UpdateXRayLight();
+        UpdateExhibitLighting();
         UpdateGrabReturns();
         UpdateSection();
         UpdateCameraNavigation();
@@ -978,6 +975,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             if (restoreAction != null && restoreAction.WasPressedThisFrame()) Back();
             if (resetAction != null && resetAction.WasPressedThisFrame()) ResetAll();
         }
+        UpdateSelectionShowcase();
     }
 
     // A left click on the car. A locked cursor sits under the walkthrough crosshair; Mouse.position can be stale then
@@ -1402,8 +1400,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // Content inside the body (the V6 alone is 182 draws of 627k triangles) is drawn only where it can be seen: in the
     // X-ray and exploded views, while its assembly is out, while the front section over the bay is out (the bay's
     // content), while the isolated node lies in it or holds it (of it only the isolated parts are drawn), while the
-    // section cuts the car (of it only what the cut keeps), and during a move that starts or ends in such a state. It
-    // never casts shadows.
+    // section cuts the car (of it only what the cut keeps), and during a move that starts or ends in such a state.
+    // While drawn it casts its authored shadows on the desktop high tier (InnerShadowsAllowed: the floating parts shadow
+    // each other and the deck), except under the section, whose cut parts would cast uncut shadows; otherwise none.
     private bool IsInnerNeededAtRest(Node assembly)
     {
         if ((isolated != null && assembly.IsolationShows) || sectionOn)
@@ -1427,24 +1426,41 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                 assembly.InnerNeededDuringMove |= IsInnerNeededAtRest(assembly);
     }
 
+    // The inner content's own shadows: desktop high tier only. PC VR keeps today's cost, and Quest (level 1) never
+    // gets them.
+    private static bool InnerShadowsAllowed => QualitySettings.GetQualityLevel() >= 5 && !XRSettings.isDeviceActive;
+
     private void UpdateInnerRendering(bool force = false)
     {
         bool moving = transitionT < 1f;
         bool dropsCleared = false;
+        // The section turns casting off: its cut parts would cast uncut shadows.
+        bool cast = InnerShadowsAllowed && !sectionOn;
+        bool castChanged = cast != innerCastOn;
+        innerCastOn = cast;
         foreach (Node assembly in assemblies)
         {
             if (!assembly.Inner || assembly.InnerRenderers == null)
                 continue;
             bool visible = IsInnerNeededAtRest(assembly) || (moving && assembly.InnerNeededDuringMove);
             if (visible == assembly.InnerShown && !force)
+            {
+                // Only the casting changed (the section, or the tier): the drawn content follows it; nothing else does.
+                if (castChanged && visible)
+                    for (int i = 0; i < assembly.InnerRenderers.Length; i++)
+                        if (assembly.InnerRenderers[i] != null)
+                            SetInnerShadow(assembly.InnerRenderers[i],
+                                cast ? assembly.InnerShadows[i] : ShadowCastingMode.Off);
                 continue;
+            }
             assembly.InnerShown = visible;
             for (int i = 0; i < assembly.InnerRenderers.Length; i++)
             {
                 Renderer renderer = assembly.InnerRenderers[i];
                 if (renderer == null) continue;
                 renderer.enabled = visible && assembly.InnerEnabled[i] && !assembly.InnerParts[i].IsolationHidden;
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                // The authored modes: the builder already set the fine-detail parts to Off.
+                SetInnerShadow(renderer, visible && cast ? assembly.InnerShadows[i] : ShadowCastingMode.Off);
             }
             // Hidden parts must not catch rays or grabs either (the own colliders of AllParts are InnerColliders).
             foreach (Part part in assembly.AllParts)
@@ -1460,6 +1476,19 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             KeepSectionBoxesOff();
         if (dropsCleared)
             NotifyChanged();
+    }
+
+    // A renderer in glass (Swap captured its mode and keeps its own Off override) takes the new mode back when it
+    // turns back to its own materials (Unswap); only Off applies to it at once.
+    private void SetInnerShadow(Renderer renderer, ShadowCastingMode mode)
+    {
+        if (ghostByRenderer.TryGetValue(renderer, out GhostRenderer ghost) && ghost.Swapped)
+        {
+            ghost.OriginalShadows = mode;
+            if (mode != ShadowCastingMode.Off)
+                return;
+        }
+        renderer.shadowCastingMode = mode;
     }
 
     private bool SnapDroppedPartsHome(Node assembly)
@@ -2074,6 +2103,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
 
     private void SelectNode(Node node, Part clicked)
     {
+        // Switched off (OnDisable): no Update fades the showcase's lights and focus out, so they go at once.
+        if (node == null && !isActiveAndEnabled)
+            ResetSelectionShowcase();
         selectedPart = node != null ? clicked : null;
         if (selected == node)
             return;
@@ -2181,6 +2213,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         return new Bounds(node.AllParts.Count > 0 ? node.AllParts[0].Target.position : Vector3.zero, Vector3.zero);
     }
 
+    // Glass keeps its own highlight (in the panel's blue); of the solid parts only the dimmed ones (3) get a block. The
+    // selected (2) and hovered (1) parts keep their materials untouched, and so stay in the SRP Batcher.
     private void ApplyHighlight(Part part, int tint)
     {
         foreach (Renderer renderer in part.Renderers)
@@ -2189,17 +2223,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                 continue;
             if (ghostByRenderer.TryGetValue(renderer, out GhostRenderer ghost) && ghost.Swapped)
                 WriteGhostBlocks(ghost, GetGhostHighlight(part));
-            else
+            else if (tint == 3)
                 TintRenderer(renderer, tint);
         }
     }
 
-    // Tint the base colour each material actually has (glTFast, URP or legacy), slot by slot and starting from that
-    // material's own colour, so textures and transparency are kept: 1 hover, 2 selected (toward the accent), 3 dimmed
-    // (toward black). Dark colours take more of the accent, and the selection takes most of the metal's metallic
-    // (the hover half as much), so dark metal and rubber show it too.
+    // The dimming (3): the base colour each material actually has (glTFast, URP or legacy), slot by slot and starting
+    // from that material's own colour, toward black, so textures and transparency are kept. The selection (2) and the
+    // hover (1) get no block: their real materials show.
     private void TintRenderer(Renderer renderer, int tint)
     {
+        if (tint != 3)
+            return;
         if (highlightBlock == null)
             highlightBlock = new MaterialPropertyBlock();
         renderer.GetSharedMaterials(materialScratch);
@@ -2219,27 +2254,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                     continue;
                 highlightBlock.Clear();
                 Color original = material.GetColor(colorId);
-                Color highlight;
-                if (tint == 3)
-                    highlight = Color.Lerp(original, Color.black, DimAmount);
-                else
-                {
-                    float dark = Mathf.Clamp01(1f - original.grayscale / 0.45f);
-                    float amount = tint == 2 ? Mathf.Lerp(HighlightAmount, HighlightAmountDark, dark)
-                        : Mathf.Lerp(HoverAmount, HoverAmountDark, dark);
-                    highlight = Color.Lerp(original, HighlightTint, amount);
-                    int metallicId = material.HasProperty(GltfMetallicId) ? GltfMetallicId
-                        : material.HasProperty(MetallicId) ? MetallicId : -1;
-                    if (metallicId != -1)
-                    {
-                        float metallic = material.GetFloat(metallicId);
-                        float target = Mathf.Min(metallic, HighlightMetallic);
-                        if (tint == 1)
-                            target = Mathf.Lerp(metallic, target, 0.5f);
-                        if (target != metallic)
-                            highlightBlock.SetFloat(metallicId, target);
-                    }
-                }
+                Color highlight = Color.Lerp(original, Color.black, DimAmount);
                 highlight.a = original.a;
                 highlightBlock.SetColor(colorId, highlight);
             }
@@ -2261,7 +2276,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     {
         if (part == null || part.Tint == 0)
             return;
-        // Only per-slot blocks were added; dropping them restores the original renderer state and its
+        // Only the dimming added per-slot blocks; dropping them restores the original renderer state and its
         // SRP Batcher compatibility. Glass keeps its blocks, with the highlight off.
         foreach (Renderer renderer in part.Renderers)
         {
@@ -2272,6 +2287,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                 WriteGhostBlocks(ghost, 0f);
                 continue;
             }
+            if (part.Tint != 3)
+                continue;
             renderer.GetSharedMaterials(materialScratch);
             for (int i = 0; i < materialScratch.Count; i++)
                 renderer.SetPropertyBlock(null, i);
@@ -2585,7 +2602,10 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // The explorer's runtime scene objects (the X-ray light, slot ghosts, the isolation blocker, the section plane),
     // found in one pass.
     private static readonly string[] StaleRuntimeObjectNames =
-        { "Car Explorer X-Ray Light", SlotGhostName, IsolationBlockerName, SectionPlaneName };
+    {
+        "Car Explorer X-Ray Light", SlotGhostName, IsolationBlockerName, SectionPlaneName, ExhibitVolumeName,
+        ExhibitUplightName + "1", ExhibitUplightName + "2", ExhibitUplightName + "3", ExhibitUplightName + "4"
+    };
 
     private static void DestroyStaleRuntimeObjects()
     {
@@ -2751,5 +2771,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             Destroy(ghostGlassMaterial);
         if (xrayLight != null)
             Destroy(xrayLight.gameObject);
+        DestroyExhibitLighting();
+        DestroySelectionShowcase();
     }
 }

@@ -121,6 +121,28 @@ public sealed partial class CarExplorerController
     private float transitionMoveEnd = 1f;
     private float transitionRate = 1f;
 
+    // The exploded showcase's own timed moves (BeginMotion): coming apart (explodingOut) runs at least
+    // ShowcaseExplodeSeconds, each node landing on a spring (SpringOut), its overshoot at most SpringOvershootMax
+    // (metres) past its place, and an assembly that rises more than ShowcaseArcMinLift lifts first, then moves out
+    // (ShowcaseArcLiftShare of its way up, the move out from ShowcaseArcOutStart on). Closing (collapsingShowcase) runs
+    // at least ShowcaseCollapseSeconds, its stagger at ShowcaseCollapseDelayScale, on the smoother curve and without
+    // overshoot. Every other move eases as before (Smooth).
+    private const float ShowcaseExplodeSeconds = 2.6f;
+    private const float ShowcaseCollapseSeconds = 2.0f;
+    private const float ShowcaseCollapseDelayScale = 0.6f;
+    private const float SpringOvershootMax = 0.05f;
+    private const float ShowcaseArcMinLift = 0.3f;
+    private const float ShowcaseArcLiftShare = 0.55f;
+    private const float ShowcaseArcOutStart = 0.3f;
+    // The spring's damping ratio and natural frequency (rad/s on the 0..1 progress), and where it blends into the rest.
+    private const float SpringDamping = 0.62f;
+    private const float SpringFrequency = 9.5f;
+    private const float SpringLandStart = 0.85f;
+    private static readonly float SpringDampedFrequency =
+        SpringFrequency * Mathf.Sqrt(1f - SpringDamping * SpringDamping);
+    private bool explodingOut;
+    private bool collapsingShowcase;
+
     private bool IsOpen(Node node)
     {
         for (int i = 0; i < openPath.Count; i++)
@@ -208,6 +230,14 @@ public sealed partial class CarExplorerController
         if (sequence == AssemblyMove.None)
             ReleaseAssembly(true);
         bool glide = sequence == AssemblyMove.Stage;
+        // The exploded showcase's own staggered moves: coming apart into it (the timed explode, the assembly
+        // sequence's prelude into it) and closing out of it, each with its own length and easing (AnimateParts).
+        explodingOut = staggered && !glide && !collapsing && view == CarExplorerView.Exploded;
+        collapsingShowcase = staggered && !glide && collapsing;
+        if (explodingOut)
+            duration = Mathf.Max(duration, ShowcaseExplodeSeconds);
+        if (collapsingShowcase)
+            duration = Mathf.Max(duration, ShowcaseCollapseSeconds);
         assemblyMotion = glide;
         transitionRate = 1f;
         // A command's move takes over from a slider's scrub or gesture (commands end the gesture first: EndAdjust).
@@ -223,7 +253,7 @@ public sealed partial class CarExplorerController
         ClearAllDrops();
         UpdateWorldOffsets();
         // The exploded view's stagger is per node (the outer shell first, each deeper level after its parent);
-        // collapsing runs it backwards.
+        // collapsing runs it backwards, compressed (ShowcaseCollapseDelayScale), so each node still travels about 1 s.
         float latest = 0f;
         foreach (Node node in allNodes)
             if (node.Assembly != null)
@@ -236,7 +266,8 @@ public sealed partial class CarExplorerController
             if (node.Assembly == null)
                 continue;
             Node assembly = node.Assembly;
-            float delay = glide || !staggered ? 0f : collapsing ? latest - node.ExplodeDelay : node.ExplodeDelay;
+            float delay = glide || !staggered ? 0f
+                : collapsing ? (latest - node.ExplodeDelay) * ShowcaseCollapseDelayScale : node.ExplodeDelay;
             maxDelay = Mathf.Max(maxDelay, delay);
             node.Delay = delay;
             node.Target = GetPlannedOffset(node);
@@ -403,6 +434,39 @@ public sealed partial class CarExplorerController
         return t * t * (3f - 2f * t);
     }
 
+    // Smootherstep: no speed and no acceleration at either end.
+    private static float Smoother(float t)
+    {
+        return t * t * t * (t * (6f * t - 15f) + 10f);
+    }
+
+    // A damped spring's step response on the 0..1 progress (about 8 % overshoot near 0.42), blended into exactly 1
+    // with no speed from SpringLandStart on.
+    private static float SpringOut(float t)
+    {
+        if (t <= 0f)
+            return 0f;
+        if (t >= 1f)
+            return 1f;
+        const float decay = SpringDamping * SpringFrequency;
+        float damped = SpringDampedFrequency;
+        float x = 1f - Mathf.Exp(-decay * t) * (Mathf.Cos(damped * t) + decay / damped * Mathf.Sin(damped * t));
+        return Mathf.LerpUnclamped(x, 1f, Smooth(Mathf.Clamp01((t - SpringLandStart) / (1f - SpringLandStart))));
+    }
+
+    // A spring's share of a move of this length, its overshoot kept to SpringOvershootMax (metres) past the end.
+    private static float ClampOvershoot(float amount, Vector3 travel)
+    {
+        if (amount <= 1f)
+            return amount;
+        return 1f + (amount - 1f) * Mathf.Min(1f, SpringOvershootMax / Mathf.Max(1e-4f, travel.magnitude));
+    }
+
+    // Each node's raw progress u (its own stretch of the move: windowed, or its phase in a staggered move) eases by
+    // Smooth; in the exploded showcase's moves, a node coming apart lands on a spring (an assembly rising more than
+    // ShowcaseArcMinLift lifts first and then moves out) and a node closing glides on the smoother curve. A path (a
+    // taken-out assembly's) and the assembly sequence's glides keep their own easing. FinishTransition writes every
+    // node's exact target at the end.
     private void AnimateParts()
     {
         PollAssembly();
@@ -419,28 +483,43 @@ public sealed partial class CarExplorerController
                     Mathf.Clamp01((transitionClock - node.Delay) / assemblySpan[node.Index]));
                 continue;
             }
-            float local = Mathf.Clamp01((transitionClock - node.Delay) / transitionSpan);
-            float amount = Smooth(local);
+            float u = Mathf.Clamp01((transitionClock - node.Delay) / transitionSpan);
             if (windowedMotion)
-                amount = Smooth(Mathf.Clamp01((local - node.WindowStart) /
-                                              Mathf.Max(1e-4f, node.WindowEnd - node.WindowStart)));
+                u = Mathf.Clamp01((u - node.WindowStart) / Mathf.Max(1e-4f, node.WindowEnd - node.WindowStart));
             else if (phasedMotion)
             {
-                float first = Smooth(Mathf.Clamp01(local / FirstPhaseShare));
-                float second = Smooth(Mathf.Clamp01((local - SecondPhaseStart) / (1f - SecondPhaseStart)));
                 bool isAssembly = node == node.Assembly;
-                amount = isAssembly == node.Spreading ? first : second;
+                u = isAssembly == node.Spreading ? Mathf.Clamp01(u / FirstPhaseShare)
+                    : Mathf.Clamp01((u - SecondPhaseStart) / (1f - SecondPhaseStart));
             }
             if (node.PathCount > 0)
             {
                 // A taken-out assembly's path: out of its place, over the car and down (BuildPath).
-                node.Offset = EvaluatePath(node, amount);
-                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, GetPathTurn(node, amount));
+                float along = Smooth(u);
+                node.Offset = EvaluatePath(node, along);
+                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, GetPathTurn(node, along));
                 continue;
             }
+            // Only a node moving out springs (one closing in the same move does not overshoot into what it closes on).
+            bool spring = explodingOut && node.Spreading;
+            if (spring && node == node.Assembly && node.Target.y - node.From.y > ShowcaseArcMinLift)
+            {
+                // Lift, then out: up on the smoother curve, across and along the car on the spring once well clear.
+                Vector3 way = node.Target - node.From;
+                float rise = way.y;
+                way.y = 0f;
+                float lift = Smoother(Mathf.Clamp01(u / ShowcaseArcLiftShare));
+                float outward = ClampOvershoot(
+                    SpringOut(Mathf.Clamp01((u - ShowcaseArcOutStart) / (1f - ShowcaseArcOutStart))), way);
+                node.Offset = node.From + Vector3.up * (rise * lift) + way * outward;
+                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, lift);
+                continue;
+            }
+            float amount = spring ? ClampOvershoot(SpringOut(u), node.Target - node.From)
+                : collapsingShowcase ? Smoother(u) : Smooth(u);
             node.Offset = Vector3.LerpUnclamped(node.From, node.Target, amount);
             if (node == node.Assembly)
-                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, amount);
+                node.Yaw = LerpYaw(node.FromYaw, node.TargetYaw, Mathf.Min(1f, amount));
         }
         UpdateWorldOffsets();
         float settle = Smooth(Mathf.Clamp01(transitionClock / transitionSpan));
@@ -2289,7 +2368,7 @@ public sealed partial class CarExplorerController
     // All levels together move a part at most ShowcaseSpreadMax from its assembly (ShowcaseShellSpreadMax in the shell,
     // the base and the suspension), and the V6's parts at most ShowcaseEngineRise up.
     private static readonly float[] ShowcaseShares = { 0.55f, 0.3f, 0.18f };
-    private static readonly float[] ShowcaseCaps = { 0.4f, 0.3f, 0.2f };
+    private static readonly float[] ShowcaseCaps = { 0.5f, 0.36f, 0.22f };
     private static readonly float[] ShowcaseShellCaps = { 0.08f, 0.05f, 0.03f };
     private static readonly float[] ShowcaseStrutCaps = { 0.12f, 0.05f, 0.03f };
     private const float ShowcaseCapOfExtent = 0.6f;
@@ -2300,9 +2379,9 @@ public sealed partial class CarExplorerController
     private const float ShowcaseGapAlong = 0.5f;
     private const float ShowcaseGapMin = 0.01f;
     private const float ShowcaseBias = 0.2f;
-    private const float ShowcaseSpreadMax = 0.4f;
+    private const float ShowcaseSpreadMax = 0.55f;
     private const float ShowcaseShellSpreadMax = 0.15f;
-    private const float ShowcaseEngineRise = 0.35f;
+    private const float ShowcaseEngineRise = 0.55f;
     // In the body, the structure, the closures and the interior, a child whose rest box shares more than
     // ShowcaseNestedShare of the smaller box with the anchor's is a nested shell (an inner panel in its skin, a seal round
     // its glass, a cushion on its frame): it stays nested, ShowcaseNestedShift off the anchor across the car (off the
@@ -2317,16 +2396,16 @@ public sealed partial class CarExplorerController
     private const float ShowcaseRoadWheelOut = 0.21f;
     private const float ShowcaseBrakeIn = 0.04f;
     // The tailgate with the rear window rises this much over the rear section, to the glass tier.
-    private const float ShowcaseTailgateLift = 0.48f;
+    private const float ShowcaseTailgateLift = 0.6f;
     // The base that stays (the floor tub, the underbody) comes apart this much less.
     private const float ShowcaseBaseScale = 0.5f;
     // Each level below the assembly starts this much later than the one above it (and closes this much earlier).
-    private const float ShowcaseDepthDelay = 0.06f;
+    private const float ShowcaseDepthDelay = 0.1f;
     // The V6 and the internals expand about the car's centre by these shares of their distance across the car, along
     // it, and above the floor.
-    private const float ShowcaseInnerAcross = 0.3f;
-    private const float ShowcaseInnerAlong = 0.1f;
-    private const float ShowcaseInnerLift = 0.2f;
+    private const float ShowcaseInnerAcross = 0.42f;
+    private const float ShowcaseInnerAlong = 0.18f;
+    private const float ShowcaseInnerLift = 0.45f;
     // Every moved part stays ShowcaseFloorClearance over the podium, or no lower than at rest where it stood lower (a
     // wheel's box reaches under the podium's surface: it stays standing on it). Under ShowcaseOverheadHeight over the
     // floor, where the visitors walk, a part ends at most ShowcasePodiumReach further out past PodiumInset inside the
@@ -2398,24 +2477,26 @@ public sealed partial class CarExplorerController
     private readonly List<Bounds> panelKeepOuts = new List<Bounds>();
     private readonly Vector3[] panelCorners = new Vector3[4];
 
-    // Level 1 in the car's axes (metres): the cabin lifts a little, the body and the rear section (off the tail) to the
-    // body layer, the doors (out to their side) a little over it, clear of the wheels slid out under them, the front
-    // clam (off the nose), the windscreen and the roof to the top shell; the wheels go out to their side (a steered
-    // wheel too); the V6 and the internals expand about the car's centre.
+    // Level 1 in the car's axes (metres), an open core: the body tiers keep to the periphery, over the eye band, so the
+    // mechanical core (the V6, the subframes, the harness) stands in it, seen between them. The cabin lifts a little,
+    // the body and the rear section (off the tail) to the body layer, the doors (out to their side) a little over it,
+    // clear of the wheels slid out under them, the front clam (off the nose) high, seen from below, the windscreen and
+    // the roof to the top shell; the wheels go out to their side (a steered wheel too), and the wheels, the floor and the
+    // underbody keep the car's silhouette on the podium; the V6 and the internals expand about the car's centre.
     private Vector3 GetShowcaseOffset(Node assembly)
     {
         Vector3 up = Vector3.up;
         Vector3 outward = carRight * assembly.Side;
         switch (assembly.Kind)
         {
-            case AssemblyKind.Roof: return up * 1.3f;
-            case AssemblyKind.Windscreen: return up * 1.1f + carForward * 0.12f;
-            case AssemblyKind.Front: return up * 1f + carForward * 0.25f;
-            case AssemblyKind.BodyFrame: return up * 0.6f;
-            case AssemblyKind.Rear: return up * 0.6f - carForward * 0.3f;
-            case AssemblyKind.Door: return up * 0.8f + outward * 0.55f;
-            case AssemblyKind.Cockpit: return up * 0.4f;
-            case AssemblyKind.Seats: return up * 0.35f;
+            case AssemblyKind.Roof: return up * 1.75f;
+            case AssemblyKind.Windscreen: return up * 1.5f + carForward * 0.2f;
+            case AssemblyKind.Front: return up * 1.3f + carForward * 0.3f;
+            case AssemblyKind.BodyFrame: return up * 1f;
+            case AssemblyKind.Rear: return up * 0.9f - carForward * 0.35f;
+            case AssemblyKind.Door: return up * 1f + outward * 0.7f;
+            case AssemblyKind.Cockpit: return up * 0.55f;
+            case AssemblyKind.Seats: return up * 0.5f;
             case AssemblyKind.Wheel: return outward * ShowcaseWheelOut;
             case AssemblyKind.Floor:
             case AssemblyKind.Chassis:
@@ -2487,25 +2568,29 @@ public sealed partial class CarExplorerController
         }
     }
 
-    // The exploded view comes apart from the top down: roof and body first, the engine and floor last; tagged
-    // assemblies by their system's tier. Each level below an assembly follows ShowcaseDepthDelay after the one above.
+    // The exploded view comes apart from the top down, as a cascade: the roof and the clam lift first, the doors and
+    // the seats follow, and the wheels and the mechanical core bloom last; tagged assemblies by their system's tier.
+    // Each level below an assembly follows ShowcaseDepthDelay after the one above. The latest delay (1.2 s, the V6's
+    // deepest level) must stay within max(explodeDuration, ShowcaseExplodeSeconds) less 0.3 s (GetExplodeShare's time
+    // base and shortest span), so that the Expand scrub still brings every node to its full share just as the amount
+    // reaches 1.
     private static float GetExplodeDelay(Node assembly)
     {
         switch (assembly.Kind)
         {
             case AssemblyKind.Roof: return 0f;
-            case AssemblyKind.Windscreen: return 0.04f;
-            case AssemblyKind.BodyFrame: return 0.08f;
+            case AssemblyKind.Windscreen: return 0.08f;
+            case AssemblyKind.BodyFrame: return 0.16f;
             case AssemblyKind.Front:
-            case AssemblyKind.Rear: return 0.12f;
-            case AssemblyKind.Door: return 0.18f;
-            case AssemblyKind.Seats: return 0.26f;
-            case AssemblyKind.Cockpit: return 0.3f;
-            case AssemblyKind.Wheel: return 0.34f;
-            case AssemblyKind.Engine: return 0.38f;
+            case AssemblyKind.Rear: return 0.24f;
+            case AssemblyKind.Door: return 0.34f;
+            case AssemblyKind.Seats: return 0.5f;
+            case AssemblyKind.Cockpit: return 0.56f;
+            case AssemblyKind.Wheel: return 0.66f;
+            case AssemblyKind.Engine: return 0.8f;
             case AssemblyKind.Floor:
-            case AssemblyKind.Chassis: return 0.42f;
-            default: return Mathf.Lerp(0.42f, 0.2f, Mathf.Clamp01(GetTierLift(assembly) / 2f));
+            case AssemblyKind.Chassis: return 0.9f;
+            default: return Mathf.Lerp(0.9f, 0.4f, Mathf.Clamp01(GetTierLift(assembly) / 2f));
         }
     }
 
