@@ -364,5 +364,69 @@ public static partial class CarsRealism
             if (o is Mesh m && m.name == name && m.isReadable) return m;
         return null;
     }
+
+    // ------------------------------------------------------------------------------------------------ uv density
+
+    /// <summary>
+    /// Density report of the felt liner and the undertray: per renderer the median metres per UV unit of its first UVs
+    /// (glTF mesh space) and the felt tile that the material's tiling gives there. A renderer more than 2x off the
+    /// density the tiling was set for (LinerDesignDensity, UndertrayDesignDensity) is flagged.
+    /// </summary>
+    private static string LinerDensityReport(Transform concept, string skipChild)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (MeshFilter filter in concept.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (skipChild != null && IsUnder(filter.transform, concept, skipChild)) continue;
+            bool liner = Library.IsFeltLiner(filter.name);
+            if (!liner && !Library.IsUndertray(filter.name, filter)) continue;
+            Mesh mesh = filter.sharedMesh;
+            string line;
+            if (mesh == null || !mesh.isReadable) line = "no readable mesh";
+            else
+            {
+                float density = MedianUvDensity(mesh);
+                float design = liner ? LinerDesignDensity : UndertrayDesignDensity;
+                float tiling = liner ? LinerTiling : UndertrayTiling;
+                float ratio = density / design;
+                // glTFast adds tangents only for glTF materials with a normal map. A normal map on a mesh without them
+                // renders the surface black, so that combination is flagged (and logged as an error).
+                bool tangents = mesh.HasVertexAttribute(VertexAttribute.Tangent);
+                Renderer renderer = filter.GetComponent<Renderer>();
+                Material material = renderer != null ? renderer.sharedMaterial : null;
+                bool normalMap = material != null && material.HasProperty("normalTexture") && material.GetTexture("normalTexture") != null;
+                line = density.ToString("0.0") + " m per UV, tile " + (density / tiling * 100f).ToString("0.0") + " cm" +
+                       (ratio > 2f || ratio < 0.5f ? " (MORE THAN 2x OFF " + design.ToString("0.0") + ")" : "") +
+                       (tangents ? ", tangents" : ", no tangents") + (normalMap ? ", normal map" : ", no normal map");
+                if (normalMap && !tangents)
+                {
+                    line += " (NORMAL MAP WITHOUT TANGENTS: RENDERS BLACK)";
+                    Debug.LogError("CarsRealism: " + filter.name + " has a normal map but its mesh has no tangents; it renders black");
+                }
+            }
+            sb.AppendLine("  " + (liner ? "felt liner " + filter.name : "undertray " + UndertrayRenderer + " (object " + filter.name + ")") + ": " + line);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Median over triangles of (two 3D edge lengths) / (the same two UV edge lengths); 0 without UVs.</summary>
+    private static float MedianUvDensity(Mesh mesh)
+    {
+        Vector3[] p = mesh.vertices;
+        Vector2[] uv = mesh.uv;
+        int[] tri = mesh.triangles;
+        if (uv == null || uv.Length != p.Length || tri.Length < 3) return 0f;
+        var ratios = new List<float>(tri.Length / 3);
+        for (int i = 0; i + 2 < tri.Length; i += 3)
+        {
+            int a = tri[i], b = tri[i + 1], c = tri[i + 2];
+            float e2 = (uv[b] - uv[a]).magnitude + (uv[c] - uv[a]).magnitude;
+            if (e2 <= 1e-7f) continue;
+            ratios.Add(((p[b] - p[a]).magnitude + (p[c] - p[a]).magnitude) / e2);
+        }
+        if (ratios.Count == 0) return 0f;
+        ratios.Sort();
+        return ratios[ratios.Count / 2];
+    }
 }
 #endif

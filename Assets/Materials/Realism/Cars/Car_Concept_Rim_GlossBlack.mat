@@ -138,7 +138,7 @@ Material:
     - roughnessFactor: 0.3
     - transmissionFactor: 0
     m_Colors:
-    - baseColorFactor: {r: 0.014, g: 0.014, b: 0.016, a: 1}
+    - baseColorFactor: {r: 0.05, g: 0.05, b: 0.057, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatRoughnessTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}

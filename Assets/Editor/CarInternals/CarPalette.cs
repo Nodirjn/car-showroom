@@ -72,9 +72,12 @@ namespace CarInternals
             { "CI_Brake_CopperNickel", new Finish("Drawn", 0.05f) },
         };
 
+        // Colours are sRGB (SetColor in a linear project): the blacks (black paint, rubber, black plastic, the black
+        // loom) sit at sRGB 0.11-0.16, about 1.2-2.2 % linear albedo like real e-coat, rubber and plastic, not the
+        // 0.2-0.3 % that read as black voids. Heat shields are gold-foil faced.
         // Metals
         public Material ZincSteel => Get("CI_Steel_ZincPlated", new Color(0.70f, 0.72f, 0.74f), 1f, 0.58f);
-        public Material BlackSteel => Get("CI_Steel_BlackPainted", new Color(0.045f, 0.047f, 0.05f), 0.15f, 0.52f);
+        public Material BlackSteel => Get("CI_Steel_BlackPainted", new Color(0.16f, 0.167f, 0.178f), 0.15f, 0.62f);
         public Material ForgedSteel => Get("CI_Steel_Forged", new Color(0.36f, 0.37f, 0.38f), 1f, 0.42f);
         public Material MachinedSteel => Get("CI_Steel_Machined", new Color(0.78f, 0.78f, 0.79f), 1f, 0.78f);
         public Material CastIron => Get("CI_Iron_Cast", new Color(0.30f, 0.30f, 0.31f), 0.85f, 0.3f);
@@ -83,7 +86,7 @@ namespace CarInternals
         public Material Chrome => Get("CI_Chrome", new Color(0.95f, 0.95f, 0.96f), 1f, 0.93f);
         public Material Copper => Get("CI_Copper", new Color(0.95f, 0.64f, 0.54f), 1f, 0.6f);
         public Material Brass => Get("CI_Brass", new Color(0.91f, 0.78f, 0.42f), 1f, 0.55f);
-        public Material HeatShield => Get("CI_Aluminium_HeatShield", new Color(0.82f, 0.82f, 0.8f), 1f, 0.5f);
+        public Material HeatShield => Get("CI_Aluminium_HeatShield", new Color(0.93f, 0.76f, 0.40f), 1f, 0.55f);
         public Material BraidedHose => Get("CI_Hose_Braided", new Color(0.62f, 0.63f, 0.64f), 0.9f, 0.4f);
 
         // Coloured finishes
@@ -93,12 +96,12 @@ namespace CarInternals
         public Material OrangeHighVoltage => Get("CI_Plastic_OrangeHV", new Color(0.9f, 0.35f, 0.03f), 0f, 0.45f);
 
         // Non-metals
-        public Material Rubber => Get("CI_Rubber", new Color(0.03f, 0.03f, 0.032f), 0f, 0.28f);
-        public Material BlackPlastic => Get("CI_Plastic_Black", new Color(0.035f, 0.036f, 0.04f), 0f, 0.42f);
+        public Material Rubber => Get("CI_Rubber", new Color(0.15f, 0.15f, 0.16f), 0f, 0.32f);
+        public Material BlackPlastic => Get("CI_Plastic_Black", new Color(0.16f, 0.165f, 0.183f), 0f, 0.5f);
         public Material GreyPlastic => Get("CI_Plastic_Grey", new Color(0.24f, 0.25f, 0.26f), 0f, 0.38f);
-        public Material BatteryCase => Get("CI_Plastic_BatteryCase", new Color(0.12f, 0.13f, 0.14f), 0f, 0.35f);
+        public Material BatteryCase => Get("CI_Plastic_BatteryCase", new Color(0.18f, 0.195f, 0.21f), 0f, 0.35f);
         public Material WireRed => Get("CI_Wire_Red", new Color(0.55f, 0.04f, 0.03f), 0f, 0.45f);
-        public Material WireBlack => Get("CI_Wire_Black", new Color(0.02f, 0.02f, 0.022f), 0f, 0.45f);
+        public Material WireBlack => Get("CI_Wire_Black", new Color(0.11f, 0.11f, 0.121f), 0f, 0.45f);
         public Material Reservoir => Get("CI_Plastic_TranslucentReservoir", new Color(0.92f, 0.9f, 0.82f, 0.55f), 0f, 0.7f, true);
 
         public int Count => cache.Count;
