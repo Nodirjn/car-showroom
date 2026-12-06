@@ -18,7 +18,16 @@ The visitor picks a car of the premium collection, or the hero CarConcept (as th
 | `TestDrivePeople.cs`, `TestDriveShoppers.cs`, `TestDriveIdlePerson.cs`, `TestDriveGait.cs` | Walkers on the promenade, shoppers going in and out of shops, the odd pair chatting by a shop window, people on benches and loungers, office workers at their desks; a stride-based walking gait (foot placement, pelvis, arm swing) for every pedestrian. |
 | `TestDriveBirds.cs` | Feral pigeons on the forecourt (head-bob walk, pecking, flock take-off and landing) and gulls over the sea, built from lofted meshes with painted plumage. |
 | `TestDriveShopInteriors.cs` | Enterable shops: the nearest ground-floor shops open as you walk up (sliding glass door, tiled entrance level with the sidewalk) into furnished, lit interiors: pharmacy, market, clothing, surf, gun shop, café, bakery, books, furniture and a small office, each with staff. |
-| `TestDriveNight.cs` | Headlamps and tail lamps on every car at night, light pools on the road, lanterns as downlights with their own pools. |
+| `TestDriveNight.cs` | Night lighting of the traffic: lens glare on every car's four lamps (`Resources/TestDriveGlare.shader`), light pools on the road, brake, reversing, broken and hazard lamps from each car's lamp state. |
+| `TestDriveLamps.cs`, `TestDriveLampCookie.cs` | The test car's own lamps: shaped low-beam headlights (generated cookie, real-time shadows on the desktop), tail lamps that brighten into brake lamps, reversing lamps, the dome light, and everything that must stay dark. |
+| `TestDriveStreetLights.cs` | The street lanterns at night: only the nearest few are real lights (48 on a PC, 6 on the Quest), the rest show a cheap glow pool (`Resources/TestDrive/CitySurfaces/LanternGlow.shader`). |
+| `TestDriveCityLook.cs`, `TestDriveCityBuildings.cs`, `TestDriveFacadeKit.cs`, `TestDriveGrassTufts.cs` | The city's look: CC0 PBR facades, roads, sidewalks, curbs, roofs and lawns (`Resources/TestDriveWorldLit.shader`, world-space box mapping), rooms behind the upper-floor windows (`Resources/TestDriveWindow.shader`), facade detail (sills, cornices, balconies), grass tufts, and the night sky (`Resources/TestDriveSkyBlend.shader`). The materials are written by `Assets/Editor/TestDrive/TestDriveCityMaterials.cs` and `TestDriveBuildingMaterials.cs`. |
+| `TestDriveLaneGuard.cs` | Keeps traffic routes and cars out of buildings. |
+| `TestDriveContracts.cs`, `TestDriveCrash.cs` | The crash bus and the shared hooks; the crash intake turns the test car's contacts into impacts (wall, pole, car, generic). |
+| `TestDriveDeform.cs`, `TestDriveDeformJobs.cs` | Dents and crush (Burst jobs, only at the moment of impact) on cloned meshes, with per-region limits and the driver's eye kept clear; repaired with the car. |
+| `TestDriveCarParts.cs`, `TestDriveCarGlass.cs`, `TestDriveCrashFx.cs`, `TestDriveCrashAudio.cs`, `TestDriveCrashHaptics.cs` | Bumpers and mirrors that hang loose and break off, cracked and shattered glass and broken lamps, sparks and steam, synthesised crash sounds, controller haptics. |
+| `TestDriveTrafficCrash.cs` | Traffic and parked cars that are hit: real masses at the moment of contact, then dented, hazards on, towed away. |
+| `TestDriveWheelGrab.cs`, `TestDriveHandPose.cs` | The visitor's hands: in VR the grips take hold of the steering wheel rim; the fingers wrap the rim on every driver. |
 | `TestDriveDayNight.cs` | Time of day while driving: sun path, colour, moonlight, sky exposure, ambient, fog, street lanterns at dusk and automatic headlights. 24 real minutes per day, starting at 16:30. |
 | `TestDriveVehicle.cs` | Physics and drivetrain: torque curve, automatic gearbox with shift time and kick-down, rev limiter, creep, engine braking or regeneration, ABS, traction control, Ackermann steering with speed-sensitive lock, anti-roll bars, drag and rolling resistance. Moves the wheels (suspension travel, steering, rolling), the steering wheel and the door. |
 | `TestDriveCarProfile.cs` | Real figures per car (mass, power, torque, gear ratios, steering ratio, top speed). |
@@ -39,14 +48,20 @@ Two small additions to existing scripts: `DesktopWalkthroughController.PlaceBody
 | Open the door | Grip the door handle, or A near the door | E near the door |
 | Get in | A (door open) | E |
 | Accelerate / brake | Right trigger / left trigger | W / S (arrows) |
-| Steer | Left or right thumbstick | A / D (arrows) |
+| Steer | Grip the steering wheel's rim with one or both grips and turn it; with no hand on the rim, the left or right thumbstick | A / D (arrows) |
 | Reverse | Hold the left trigger when stopped (then the left trigger drives backwards, the right trigger brakes and, when stopped, returns to D); or A | Hold S when stopped; or R |
-| Handbrake | Right grip | Space |
+| Handbrake | Right thumbstick click | Space |
 | Get out | B (below 3 km/h) | E |
 | Horn / lights | Y / X | H / L |
-| Recentre the seat | Left thumbstick click | C |
+| Recentre the seat | Left thumbstick click (a short click) | C |
+| Repair the car, or recover it when it is stuck or on its roof | Hold the left thumbstick click (1.5 s) | Hold T (1 s) |
+| Show the controls card | Hold the menu button | Hold F1 |
 | Camera | Head tracking | Mouse; V toggles the chase camera |
-| Back to the showroom | Hold the menu button 1.2 s | Hold Backspace |
+| Back to the showroom | Hold the menu button 1.2 s (the controls card shows meanwhile) | Hold Backspace (1.2 s) |
+
+A gamepad works too: left stick to steer, triggers to drive and brake, B (East) handbrake, Y (North) drive / reverse, A (South) door and get in, X (West) get out, left stick click horn, D-pad up lights, right stick click recentre, hold Select (View) to repair or recover, hold Start for the showroom.
+
+In the headset, a hand takes hold of the rim when the grip is squeezed (more than half way) with the palm within 10 cm of it; the hand snaps onto the rim with a short buzz, and the held hands turn the wheel one to one. A hand lets go when the grip is relaxed or the controller moves 25 cm away. After a crash the car stays drivable, with the damage felt in the steering; every visitor starts with a pristine car.
 
 The engine starts by itself after the door closes. Pressing the accelerator in P selects D. The glass of the test car is made clear so the city is visible from the seat. The engine sound is modelled from per-cylinder firing pulses through exhaust pipe resonances (four-cylinder rasp on the E30; inline six with turbo whistle, blow-off and overrun crackle on the M4).
 
@@ -55,5 +70,7 @@ The engine starts by itself after the door closes. Pressing the accelerator in P
 - Car figures: `TestDriveCarProfile`. Grip: the friction curves in `TestDriveCarBuilder.BuildPhysics`. Steering feel: `TestDriveVehicle.Steer` and the response curve in `TestDriveManager.UpdateSeated`.
 - Spawn point: `TestDriveManager.SpawnPosition` (the plaza, nose towards the avenue). The physics step is 1/90 s while a car is out and goes back afterwards.
 - If the seat height feels wrong on the headset, click the left thumbstick to recentre; the driver's eye comes from the seat cushion and headlining of each model.
+- Damage: the region limits (front crumple zone 0.55 m, rear 0.45 m, sides 0.16 m, pillars and roof 0.10 m, cabin 0.06 m) and the vertex budgets are in `TestDriveDeform`; the part thresholds in `TestDriveCarParts`. In the Editor and development builds the crash bench (`TestDriveCrashBench`) launches the seated car at a wall (F5), a pole (F6) or a parked car (F7) set up 25 m ahead of the spawn point, at 40 km/h (Shift 20, Ctrl 60; Alt aims the front-left corner).
+- Batch checks in `Assets/Editor/TestDrive`: `TestDriveLookShots.Run` (20 fixed shots by day and night, with stats and before/after comparisons), `TestDriveRoadAudit.Run` (lanes, ground, z-fighting, holes, traffic in buildings) and `TestDriveCrashChecks.Run` (crush depth, eye bubble, allocations, repair, for every car).
 
 The scripts compile against Unity 6000.3.12f1's assemblies and were tried in Play Mode in the Editor on macOS during development; the test drive has not yet been run on a headset.

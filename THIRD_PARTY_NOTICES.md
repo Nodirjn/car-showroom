@@ -17,12 +17,18 @@ The MIT License in [LICENSE](LICENSE) covers this project's own code and content
 | Poly Haven textures and HDRI | `Assets/Environment/` | CC0 1.0 | No attribution required |
 | Poly Haven textures and models for the interior | `Assets/ThirdParty/PolyHaven/` | CC0 1.0 | No attribution required; listed below |
 | ambientCG textures for the interior | `Assets/ThirdParty/ambientCG/` | CC0 1.0 | No attribution required; listed below |
+| Poly Haven textures and night sky for the city test drive | `Assets/ThirdParty/PolyHaven/` (12 folders, listed below) | CC0 1.0 | No attribution required; listed below |
+| ambientCG grass texture for the city test drive | `Assets/ThirdParty/ambientCG/Grass004/` | CC0 1.0 | No attribution required; listed below |
+| Test drive traffic vehicles | `Assets/Resources/TestDrive/Traffic/` | CC BY 4.0 | Attribution in `Docs/CREDITS_TEST_DRIVE.md` |
+| Test drive street trees (ez-tree exports) | `Assets/Resources/TestDrive/Trees/` | MIT | Notice in `Docs/CREDITS_TEST_DRIVE.md` |
 | Inter font | `Assets/VRTemplateAssets/Fonts/Inter/` | SIL OFL 1.1 | Licence text missing from the folder |
 | Liberation Sans font | `Assets/TextMesh Pro/Fonts/` | SIL OFL 1.1 | Licence text included |
 | VR template content | `Assets/VRTemplateAssets/`, `Assets/Scenes/BasicScene.unity` | Unity template terms | See below |
 | XR Interaction Toolkit 3.5.1 samples | `Assets/Samples/XR Interaction Toolkit/3.5.1/` | Unity Companion License | - |
 | XR Hands 1.8.1 sample | `Assets/Samples/XR Hands/1.8.1/` | Unity Package Distribution License | **Open issue** |
 | Planar reflective deck shader (modified copy of URP 17.3's Lit shader) | `Assets/Scripts/Rendering/AurellePlanarReflectiveLit.shader`, `AurellePlanarReflection.hlsl` | Unity Companion License | See below |
+| World box lit shader of the city test drive (modified copy of URP 17.3's Lit shader) | `Assets/Resources/TestDriveWorldLit.shader`, `TestDriveWorldBox.hlsl` | Unity Companion License | See below |
+| Detachable car parts of the test drive (logic adapted from Randomation Vehicle Physics) | `Assets/Scripts/TestDrive/TestDriveCarParts.cs` | MIT License | Licence text in `Assets/ThirdParty/Licenses/RVP_MIT.txt`; see below |
 | Unity packages | `Packages/manifest.json` (downloaded, not stored in the repository) | Per package | See below |
 
 ## 3D models
@@ -114,7 +120,7 @@ The MIT License in [LICENSE](LICENSE) covers this project's own code and content
 
 ### City test drive assets
 
-The traffic vehicles (CC BY 4.0, comrade1280) and the generated trees (ez-tree, MIT) used by the test drive are listed in [Docs/CREDITS_TEST_DRIVE.md](Docs/CREDITS_TEST_DRIVE.md).
+The traffic vehicles (CC BY 4.0, comrade1280) and the generated trees (ez-tree, MIT) used by the test drive are listed in [Docs/CREDITS_TEST_DRIVE.md](Docs/CREDITS_TEST_DRIVE.md). The city's CC0 textures and night sky are listed in [City test drive textures and sky](#city-test-drive-textures-and-sky-poly-haven-ambientcg), its world box lit shader in [Shader code derived from Universal RP](#shader-code-derived-from-universal-rp), and the detachable car parts in [Code adapted from Randomation Vehicle Physics](#code-adapted-from-randomation-vehicle-physics-mit).
 
 ## Textures and sky
 
@@ -158,6 +164,36 @@ Poly Haven's preview renders (`*_preview_thumb_*.png`) are not covered by CC0 an
 
 The first twelve assets come from Poly Haven and the last six from ambientCG. The materials and meshes that the interior tool generates in `Assets/Materials/Realism/Interior` are project content. The display posters in its `Textures` folder are renders of the CC BY 4.0 CarConcept ([Display posters](#display-posters-renders-of-the-carconcept)).
 
+## City test drive textures and sky (Poly Haven, ambientCG)
+
+The city of the test drive uses the CC0 assets below for its facades, roads, sidewalks, curbs, roofs, lawns, street tree bark and night sky. Like the interior's assets they are dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), so no attribution is required; the authors are credited as a courtesy in [Docs/CREDITS_TEST_DRIVE.md](Docs/CREDITS_TEST_DRIVE.md). Each asset has its own folder under `Assets/ThirdParty/PolyHaven/` or `Assets/ThirdParty/ambientCG/`, with a `SOURCE.txt` that records the source page, the licence, the download date and the changes.
+
+Changes made in this project:
+
+- The colour and normal maps are the source's 2K files (the OpenGL normal maps), unmodified; `Grass004` is the 1K set.
+- The `*_mask_1k.png` and `Grass004_1K_Mask.png` maps pack metallic (R), ambient occlusion (G), 0 (B) and smoothness (A, 1 - roughness) from the source's ARM map (or its ambient occlusion and roughness maps) for URP Lit. The ARM maps themselves are not included.
+- `asphalt_02` adds only its normal and mask maps: its colour map was already in `Assets/Environment/Textures/PolyHaven`.
+- The HDRI is unchanged.
+- Only the maps the city uses are included. Poly Haven's preview renders are not included.
+
+| Asset | Kind | Licence | Used for | Source |
+| --- | --- | --- | --- | --- |
+| `beige_wall_001` | Texture set | CC0 1.0 | Cream and white plaster facades | [polyhaven.com/a/beige_wall_001](https://polyhaven.com/a/beige_wall_001) |
+| `sandstone_blocks_08` | Texture set | CC0 1.0 | Light limestone facades | [polyhaven.com/a/sandstone_blocks_08](https://polyhaven.com/a/sandstone_blocks_08) |
+| `red_bricks_04` | Texture set | CC0 1.0 | Warm brick facades | [polyhaven.com/a/red_bricks_04](https://polyhaven.com/a/red_bricks_04) |
+| `brick_wall_001` | Texture set | CC0 1.0 | Dark brick facades | [polyhaven.com/a/brick_wall_001](https://polyhaven.com/a/brick_wall_001) |
+| `concrete_panels` | Texture set | CC0 1.0 | Graphite panel facades | [polyhaven.com/a/concrete_panels](https://polyhaven.com/a/concrete_panels) |
+| `rectangular_facade_tiles` | Texture set | CC0 1.0 | Blue ceramic facades | [polyhaven.com/a/rectangular_facade_tiles](https://polyhaven.com/a/rectangular_facade_tiles) |
+| `concrete_floor_worn_001` | Texture set | CC0 1.0 | Curbs and stone trim (window heads, floor reveals, balcony slabs) | [polyhaven.com/a/concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001) |
+| `concrete_pavement` | Texture set | CC0 1.0 | Sidewalks | [polyhaven.com/a/concrete_pavement](https://polyhaven.com/a/concrete_pavement) |
+| `asphalt_02` | Normal and mask maps | CC0 1.0 | Roads, cycle lanes and road markings | [polyhaven.com/a/asphalt_02](https://polyhaven.com/a/asphalt_02) |
+| `tarred_gravel` | Texture set | CC0 1.0 | Flat roofs | [polyhaven.com/a/tarred_gravel](https://polyhaven.com/a/tarred_gravel) |
+| `bark_platanus` | Texture set | CC0 1.0 | Street tree bark | [polyhaven.com/a/bark_platanus](https://polyhaven.com/a/bark_platanus) |
+| `kloppenheim_02_puresky` | HDRI (2K) | CC0 1.0 | Night sky with the moon (`TestDriveSkyBlend.shader`) | [polyhaven.com/a/kloppenheim_02_puresky](https://polyhaven.com/a/kloppenheim_02_puresky) |
+| `Grass004` | Texture set | CC0 1.0 | Lawns, verges and the distant hills | [ambientcg.com/view?id=Grass004](https://ambientcg.com/view?id=Grass004) |
+
+The first twelve assets come from Poly Haven and the last from ambientCG. The city also reuses two of the interior's assets above: `granite_tile` for plinths, parapets and planters, and `synthetic_wood` for the bench slats. The materials that use these textures (`Assets/Materials/Exterior/*.mat`, rewritten by `Assets/Editor/TestDrive/TestDriveCityMaterials.cs`, and the materials in `Assets/Resources/TestDrive/CitySurfaces`, `CityBuildings` and `Trees`) are project content.
+
 ## Content generated by this project (not third-party)
 
 The editor tools generate the following from this project's own code. Except where noted, it contains no third-party data and is project content under the MIT License:
@@ -167,6 +203,7 @@ The editor tools generate the following from this project's own code. Except whe
 - **Bicycles:** the 11 meshes in `Assets/Models/Bicycle` and the 14 materials in `Assets/Materials/Realism/Bicycle`, built by `ExteriorBicycleBuilder`, with no text or logos.
 - **Hero studio:** the softbox and contact-shadow materials and `AurelleHeroContactShadow.png` in `Assets/Materials/Realism/Rendering` (the texture is a blurred footprint rasterised from the CarConcept's meshes, see [CarConcept](#carconcept)), and `Assets/Settings/Rendering/AurelleMirrorRenderer.asset`.
 - **Interior:** the generated glazing film texture `Assets/Materials/Realism/Interior/Textures/Interior_Glass_Manifestation.png`, besides the interior materials and meshes described above.
+- **City test drive:** the shaders `TestDriveSkyBlend.shader` (day and night sky blend; the night panorama it samples is the CC0 `kloppenheim_02_puresky` above), `TestDriveWindow.shader` (interior-mapped upper-floor windows), `TestDriveGrass.shader` (grass tufts), `TestDriveGlare.shader` (lamp glare) and `TestDrive/CitySurfaces/LanternGlow.shader` in `Assets/Resources`; the generated `MacroNoise.png` and `PaintWear.png` in `Assets/Resources/TestDrive/CitySurfaces` (written by `TestDriveCityMaterials.cs`); and the materials in `Assets/Resources/TestDrive/CitySurfaces`, `CityBuildings`, `Trees`, `Damage` and `Fx`, written by the tools in `Assets/Editor/TestDrive` (those that use a texture use the CC0 textures above or the models' own textures). At run time, not saved: the headlamp and lantern light cookies (`TestDriveLampCookie`, `TestDriveStreetLights`), the windscreen crack mask (`TestDriveCrackTexture`), the synthesised crash sounds (`TestDriveCrashAudio`), the facade detail kit and grass tufts (`TestDriveFacadeKit`, `TestDriveGrassTufts`), and the dented copies of the cars' meshes (`TestDriveDeform`), which are adaptations of those models under their own licences and are never written to disk.
 - **Car Explorer panel (at run time, not saved):** the panel's sprite atlas and line icons (`CarExplorerHudAtlas`, `CarExplorerHudIcons`, signed distance fields drawn from the project's own shapes) and the section plane's grid texture are generated by code when needed; no image file is added. The panel's text uses the TextMesh Pro default font (Liberation Sans, below).
 
 ## Fonts
@@ -186,12 +223,25 @@ The editor tools generate the following from this project's own code. Except whe
 - **Origin:** copied pass for pass from the Lit shader of Universal RP 17.3 (`Lit.shader`, and `LitPassFragment` in `LitForwardPass.hlsl`) and modified to swap in the podium's planar reflection. The rest of `AurellePlanarReflection.hlsl` is this project's code.
 - **Licence:** "com.unity.render-pipelines.universal copyright © 2020 Unity Technologies ApS. Licensed under the Unity Companion License for Unity-dependent projects" (the package's `LICENSE.md`). The modified copies stay under the [Unity Companion License](https://unity.com/legal/licenses/unity-companion-license), not the MIT License, and may only be used in Unity-dependent projects.
 
+The city test drive has a second modified copy of the same shader:
+
+- **Files:** `Assets/Resources/TestDriveWorldLit.shader` (`Aurelle/World Box Lit`, used by the city's facade, road, sidewalk, curb, trim, roof and lawn materials while a test drive runs) and `Assets/Resources/TestDriveWorldBox.hlsl`.
+- **Origin:** the ForwardLit, ShadowCaster, DepthOnly, DepthNormals and Meta passes, with their properties, keywords and the unchanged `UnityPerMaterial` constant buffer of `LitInput.hlsl`, are copied from the Lit shader of Universal RP 17.3 (`Lit.shader`). The changes: each vertex stage first maps the base UVs and tangents from world space (a box projection along the dominant axis of the world normal, in `TestDriveWorldBox.hlsl`, which then calls URP Lit's own vertex function of that pass); a depth offset (`_ZOffsetFactor`, `_ZOffsetUnits`) is added for surfaces lying on another one, such as road markings; and the ForwardLit pass replaces `InitializeStandardLitSurfaceData` with a version that reads occlusion from the packed mask and skips the detail mask and detail normal fetches. The rest of `TestDriveWorldBox.hlsl` is this project's code.
+- **Licence:** the same Unity Companion License as above; the modified copy is not covered by the MIT License and may only be used in Unity-dependent projects.
+
+## Code adapted from Randomation Vehicle Physics (MIT)
+
+- **File:** `Assets/Scripts/TestDrive/TestDriveCarParts.cs`: the test car's bumpers and door mirrors, which hang loose after a hit, break off after a harder one and are put back when the car is repaired.
+- **Origin:** the detach logic of `Assets/Scripts/Damage/DetachablePart.cs` and its `PartJoint` class in [Randomation Vehicle Physics](https://github.com/JustInvoke/Randomation-Vehicle-Physics) by Justin Couch (loose versus break thresholds, a hinge joint while a part hangs loose, reattaching on repair) is adapted, not copied. The part finding, the thresholds and the rest of the file are this project's code.
+- **Licence:** MIT License, "Copyright (c) 2021 Justin Couch". The full licence text, with the source and the licence file's address, is in `Assets/ThirdParty/Licenses/RVP_MIT.txt`.
+- **References only:** the Burst deformation jobs in `Assets/Scripts/TestDrive/TestDriveDeformJobs.cs` follow ideas from keenanwoodall/Deform (MIT), Unity-Technologies/MeshApiExamples (MIT) and Randomation Vehicle Physics' `VehicleDamage` (MIT); no code is copied from them.
+
 ## Unity packages
 
 Packages listed in `Packages/manifest.json` are downloaded by the Unity Package Manager and are not stored in this repository. Their licences, from each package's `LICENSE.md`:
 
-- **Unity Companion License:** Universal RP, Input System, uGUI, XR Plug-in Management, XR Interaction Toolkit, XR Core Utilities, AR Foundation, Android XR (OpenXR), and the source code of OpenXR, Meta OpenXR and XR Composition Layers.
-- **Unity Package Distribution License:** XR Hands, and the parts of OpenXR, Meta OpenXR and XR Composition Layers that are not source code.
+- **Unity Companion License:** Universal RP, Input System, uGUI, XR Plug-in Management, XR Interaction Toolkit, XR Core Utilities, AR Foundation, Android XR (OpenXR), Collections (`com.unity.collections`), Mathematics (`com.unity.mathematics`), and the source code of OpenXR, Meta OpenXR, XR Composition Layers and Burst (`com.unity.burst`).
+- **Unity Package Distribution License:** XR Hands, and the parts of OpenXR, Meta OpenXR, XR Composition Layers and Burst that are not source code.
 - **Apache License 2.0:** glTFast (`com.unity.cloud.gltfast`) and KTX for Unity (`com.unity.cloud.ktx`).
 - **Unity Terms of Service:** AI Assistant (`com.unity.ai.assistant`) and Unity Pipeline (`com.unity.pipeline`).
 
