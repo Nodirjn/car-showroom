@@ -40,6 +40,9 @@ public sealed class TestDriveCarProfile
     public float BrakeTorque = 3600f;    // Nm per front wheel at full pedal
     public float RideFrequency = 1.55f;  // Hz
 
+    // Cabin.
+    public bool HasDriverCluster = true; // false: no instrument cluster behind the wheel (the Model 3 uses its centre screen)
+
     // Kiosk figures.
     public string PowerText;
     public string SprintText;
@@ -194,6 +197,7 @@ public sealed class TestDriveCarProfile
             SteeringRatio = 10.3f,
             BrakeTorque = 4000f,
             RideFrequency = 1.6f,
+            HasDriverCluster = false,
             PowerText = "283 hp",
             SprintText = "5.6 s",
             TopSpeedText = "225 km/h"

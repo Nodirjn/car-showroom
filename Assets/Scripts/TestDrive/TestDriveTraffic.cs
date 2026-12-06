@@ -4,7 +4,9 @@ using UnityEngine;
 /// <summary>
 /// Lets the city react to the visitor's test-drive car: the traffic agents read <see cref="Movers"/> and yield to it
 /// like to a rider, and <see cref="EnsureTrafficColliders"/> gives the traffic and parked cars a solid body, so the
-/// driven car cannot pass through them.
+/// driven car cannot pass through them. For a crash (<see cref="TestDriveTrafficCrash"/>), <see cref="Arm"/> turns a
+/// city car into a real dynamic body for a moment (on four wheel spheres, its box floating clear of the road), so the
+/// test car and it exchange momentum; <see cref="Release"/> makes it kinematic again.
 /// </summary>
 public static class TestDriveTraffic
 {
@@ -69,6 +71,164 @@ public static class TestDriveTraffic
         if (exterior == null) return;
         foreach (Transform t in exterior.GetComponentsInChildren<Transform>(true))
             if (t.name == "Parked Customer Vehicle") AddBox(t, false);
+    }
+
+    // ------------------------------------------------------------------ crash response
+
+    private sealed class Held
+    {
+        public Rigidbody body;
+        public bool addedBody, wasKinematic;
+        public float mass;
+        public RigidbodyInterpolation interpolation;
+        public CollisionDetectionMode detection;
+        public readonly SphereCollider[] wheels = new SphereCollider[4];
+    }
+
+    private static readonly Dictionary<Transform, Held> held = new Dictionary<Transform, Held>();
+    private static PhysicsMaterial slipMaterial, brakeMaterial, handbrakeMaterial;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        held.Clear();
+        Movers.Clear();
+        collidersAdded = false;
+        slipMaterial = brakeMaterial = handbrakeMaterial = null;
+    }
+
+    /// <summary>True while the crash response holds the car as a dynamic body.</summary>
+    public static bool IsHeld(Transform car) => car != null && held.ContainsKey(car);
+
+    /// <summary>The car's box in its own space: its solid body box (<see cref="AddBox"/>, grown back to the renderers'
+    /// size), else its own meshes (not the glow, beams and road pools the lights hang under it, nor crack decals).</summary>
+    public static bool LocalBox(Transform car, out Bounds box)
+    {
+        box = new Bounds();
+        Transform solid = car.Find(ColliderName);
+        BoxCollider collider = solid != null ? solid.GetComponent<BoxCollider>() : null;
+        if (collider != null && collider.transform.parent == car && collider.transform.localRotation == Quaternion.identity &&
+            collider.transform.localPosition == Vector3.zero && collider.transform.localScale == Vector3.one)
+        {
+            Vector3 size = collider.size, centre = collider.center;
+            float bottom = centre.y - size.y * 0.5f - 0.18f, top = centre.y + size.y * 0.5f;
+            box = new Bounds(new Vector3(centre.x, (bottom + top) * 0.5f, centre.z), new Vector3(size.x / 0.96f, top - bottom, size.z / 0.97f));
+            return box.size.z >= 2f;
+        }
+        bool found = false;
+        foreach (MeshFilter filter in car.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (filter.sharedMesh == null || filter.GetComponent<MeshRenderer>() == null || Decoration(filter.transform, car)) continue;
+            Bounds b = TestDriveWheelRig.CarBox(car.worldToLocalMatrix * filter.transform.localToWorldMatrix, filter.sharedMesh.bounds);
+            if (!found) { box = b; found = true; }
+            else box.Encapsulate(b);
+        }
+        return found && box.size.z >= 2f;
+    }
+
+    /// <summary>Lamp glow, beams, road pools and crack decals added under a car at run time.</summary>
+    private static bool Decoration(Transform t, Transform car)
+    {
+        for (Transform p = t; p != null && p != car; p = p.parent)
+            if (p.name == "Night Glow" || p.name.StartsWith("Crack Decal")) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Makes a city car a dynamic body of <paramref name="mass"/> kg: centre of mass 0.55 m up, angular damping 0.6,
+    /// interpolated, continuous; four spheres of 0.33 m at its wheels carry it (its box floats 0.18 m above the road).
+    /// <paramref name="grip"/>: 0 rolling free (the wheels turn), 1 braking hard, 2 on the handbrake (parked).
+    /// Returns its body, or null when it has no box to stand on.
+    /// </summary>
+    public static Rigidbody Arm(Transform car, float mass, int grip)
+    {
+        if (car == null) return null;
+        if (held.TryGetValue(car, out Held existing)) { SetGrip(car, grip); return existing.body; }
+        if (!LocalBox(car, out Bounds box)) return null;
+        var h = new Held();
+        Rigidbody body = car.GetComponent<Rigidbody>();
+        h.addedBody = body == null;
+        if (body == null) body = car.gameObject.AddComponent<Rigidbody>();
+        h.body = body;
+        h.wasKinematic = body.isKinematic;
+        h.mass = body.mass;
+        h.interpolation = body.interpolation;
+        h.detection = body.collisionDetectionMode;
+        float halfW = box.extents.x, halfL = box.extents.z, ground = box.min.y;
+        for (int i = 0; i < 4; i++)
+        {
+            var go = new GameObject("Test Drive Crash Wheel " + i) { layer = car.gameObject.layer };
+            go.transform.SetParent(car, false);
+            float x = box.center.x + ((i & 1) == 0 ? -1f : 1f) * Mathf.Max(0.3f, halfW - 0.28f);
+            float z = box.center.z + ((i & 2) == 0 ? 1f : -1f) * Mathf.Max(0.5f, halfL - 0.85f);
+            go.transform.localPosition = new Vector3(x, ground + 0.33f, z);
+            SphereCollider sphere = go.AddComponent<SphereCollider>();
+            sphere.radius = 0.33f;
+            h.wheels[i] = sphere;
+        }
+        held[car] = h;
+        SetGrip(car, grip);
+        body.mass = mass;
+        body.isKinematic = false;
+        body.useGravity = true;
+        body.centerOfMass = new Vector3(box.center.x, ground + 0.55f, box.center.z);
+        body.angularDamping = 0.6f;
+        body.linearDamping = 0.02f;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        body.WakeUp();
+        return body;
+    }
+
+    /// <summary>The wheel spheres' friction: 0 rolling free, 1 braking (0.75 dynamic, 0.9 static), 2 handbrake (0.6).</summary>
+    public static void SetGrip(Transform car, int grip)
+    {
+        if (car == null || !held.TryGetValue(car, out Held h)) return;
+        if (slipMaterial == null)
+        {
+            slipMaterial = new PhysicsMaterial("Test Drive Rolling Wheel")
+            {
+                dynamicFriction = 0f, staticFriction = 0f, bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum, bounceCombine = PhysicsMaterialCombine.Minimum
+            };
+            brakeMaterial = new PhysicsMaterial("Test Drive Braking Wheel")
+            {
+                dynamicFriction = 0.75f, staticFriction = 0.9f, bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Maximum, bounceCombine = PhysicsMaterialCombine.Minimum
+            };
+            handbrakeMaterial = new PhysicsMaterial("Test Drive Handbrake Wheel")
+            {
+                dynamicFriction = 0.6f, staticFriction = 0.6f, bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Maximum, bounceCombine = PhysicsMaterialCombine.Minimum
+            };
+        }
+        PhysicsMaterial m = grip == 0 ? slipMaterial : grip == 1 ? brakeMaterial : handbrakeMaterial;
+        for (int i = 0; i < 4; i++)
+            if (h.wheels[i] != null) h.wheels[i].sharedMaterial = m;
+    }
+
+    /// <summary>Back to how <see cref="Arm"/> found the car: its spheres gone, its body kinematic (or removed).</summary>
+    public static void Release(Transform car)
+    {
+        if (car == null || !held.TryGetValue(car, out Held h)) return;
+        held.Remove(car);
+        for (int i = 0; i < 4; i++)
+            if (h.wheels[i] != null) Object.Destroy(h.wheels[i].gameObject);
+        Rigidbody body = h.body;
+        if (body == null) return;
+        if (!body.isKinematic)
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
+        // Discrete before kinematic: a kinematic body takes no continuous mode but the speculative one.
+        body.collisionDetectionMode = h.detection == CollisionDetectionMode.ContinuousSpeculative ? h.detection : CollisionDetectionMode.Discrete;
+        body.isKinematic = true;
+        body.collisionDetectionMode = h.detection;
+        body.interpolation = h.interpolation;
+        body.mass = h.mass;
+        if (h.addedBody) Object.Destroy(body);
+        else if (!h.wasKinematic) body.isKinematic = false;
     }
 
     private static void AddBox(Transform car, bool moving)

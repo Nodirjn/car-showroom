@@ -1,16 +1,65 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 /// <summary>
 /// Turns a copy of a showroom display car into a <see cref="TestDriveVehicle"/>: the copy is set nose along +Z with
 /// its wheels on y = 0, its wheels are rigged and given wheel colliders, its driver's door gets a hinge (the model's
 /// own door node, or a door cut out of a one-piece body mesh), the steering wheel a pivot, and the driver's eye point
 /// is found from the cabin geometry (seat cushion and headlining). Everything is done once per car, at run time.
+/// Other systems (lamps, centre screen, mirrors, damage, crash sound) hook in with <see cref="AddBuildStep"/>.
 /// </summary>
 public static class TestDriveCarBuilder
 {
     private const float DoorDepth = 0.17f;
     private const float SuspensionTarget = 0.5f;
+
+    private struct BuildStep
+    {
+        public int order;
+        public Action<TestDriveCarBuildInfo> run;
+    }
+
+    private static readonly Dictionary<string, BuildStep> steps = new Dictionary<string, BuildStep>();
+
+    static TestDriveCarBuilder()
+    {
+        // The vehicle core's own steps; the other systems register theirs the same way.
+        AddBuildStep("core.centre-screen", 200, TestDriveCenterScreen.Attach);
+        AddBuildStep("core.mirrors", 210, TestDriveCarMirrors.Attach);
+        AddBuildStep("core.crash-audio", 710, TestDriveCrashAudio.Attach);
+        AddBuildStep("core.crash-haptics", 720, TestDriveCrashHaptics.Attach);
+    }
+
+    /// <summary>
+    /// Registers a step that runs on every car built from now on, after the car is complete (physics, lights, sound)
+    /// and before the vehicle is initialised, in ascending <paramref name="order"/>. Registering the same key again
+    /// replaces the step. Reserved orders: 100 lamps, 200 centre screen, 210 mirrors, 300 detachable parts,
+    /// 400 deformation, 500 glass, 600 crash intake, 700 crash effects, 710 crash audio, 720 haptics.
+    /// </summary>
+    public static void AddBuildStep(string key, int order, Action<TestDriveCarBuildInfo> step)
+    {
+        if (string.IsNullOrEmpty(key)) throw new ArgumentException("A build step needs a key.", nameof(key));
+        if (step == null) { steps.Remove(key); return; }
+        steps[key] = new BuildStep { order = order, run = step };
+    }
+
+    private static void RunBuildSteps(TestDriveCarBuildInfo info)
+    {
+        if (steps.Count == 0) return;
+        var keys = new List<string>(steps.Keys);
+        keys.Sort((a, b) =>
+        {
+            int c = steps[a].order.CompareTo(steps[b].order);
+            return c != 0 ? c : string.CompareOrdinal(a, b);
+        });
+        for (int i = 0; i < keys.Count; i++)
+        {
+            try { steps[keys[i]].run(info); }
+            catch (Exception e) { Debug.LogException(e); }
+        }
+    }
 
     public static TestDriveVehicle Build(GameObject template, TestDriveCarProfile profile)
     {
@@ -69,10 +118,12 @@ public static class TestDriveCarBuilder
         BuildSteering(root, template.transform, vehicle, bodyRenderers, frontZ, rearZ, body.max.y);
         BuildEye(root, vehicle, bodyRenderers, frontZ, track, body.max.y);
         BuildDoor(root, template.transform, vehicle, profile, bodyRenderers, side, frontZ, rearZ, radius, body.max.y);
-        TestDriveCluster.Create(root, vehicle, bodyRenderers);
+        // A car without a driver's cluster (the Model 3) shows its instruments on the centre screen (build step 200).
+        if (profile.HasDriverCluster) TestDriveCluster.Create(root, vehicle, bodyRenderers);
         ClearGlass(root);
         BuildPhysics(root, vehicle, profile, rig, rigged, frontZ, rearZ, radius, track, body);
         BuildLights(root, vehicle, radius);
+        ShadeCabin(root, vehicle, bodyRenderers, frontZ, rearZ, radius, body);
 
         rootObject.AddComponent<AudioSource>();
         vehicle.Audio = rootObject.AddComponent<TestDriveAudio>();
@@ -82,6 +133,21 @@ public static class TestDriveCarBuilder
             HalfLength = vehicle.HalfLength,
             HalfWidth = vehicle.HalfWidth
         };
+        RunBuildSteps(new TestDriveCarBuildInfo
+        {
+            Root = root,
+            Model = template.transform,
+            Vehicle = vehicle,
+            BodyRenderers = bodyRenderers,
+            FrontZ = frontZ,
+            RearZ = rearZ,
+            WheelRadius = radius,
+            Track = track,
+            BeltY = vehicle.BeltY,
+            Body = body,
+            BodyBox = vehicle.BodyBox,
+            CabinBox = vehicle.CabinBox
+        });
         vehicle.Initialise();
         return vehicle;
     }
@@ -669,6 +735,111 @@ public static class TestDriveCarBuilder
         m.SetShaderPassEnabled("ShadowCaster", false);
     }
 
+    // ------------------------------------------------------------------ cabin shade
+
+    private const float CabinNightOcclusion = 0.3f;   // share of the open sky's ambient light the cabin keeps at night
+    private static Texture2D cabinShadeTexture;
+
+    /// <summary>
+    /// The cabin sits under a roof, so at night its trim should not take the open sky's ambient light and reflections
+    /// the way the bodywork does; otherwise pale trim (the Model 3's white pillars and headliner) glows in the dark.
+    /// The interior sub-meshes (inside the cabin, not paint, glass, lamps or screens, and without an occlusion map of
+    /// their own) get runtime copies of their materials with a flat ambient-occlusion term, which
+    /// <see cref="TestDriveVehicle.SetCabinDaylight"/> fades in as night falls (none by day). Direct light (street
+    /// lights through the windows, the headlights' spill, the screen's glow) is untouched. The shared showroom
+    /// materials are never changed.
+    /// </summary>
+    private static void ShadeCabin(Transform root, TestDriveVehicle vehicle, List<MeshRenderer> renderers, float frontZ,
+        float rearZ, float radius, Bounds body)
+    {
+        float halfWidth = vehicle.HalfWidth;
+        float front = frontZ - radius + 0.1f, rear = rearZ + radius * 0.2f - 0.1f;
+        float low = radius * 0.62f, high = body.max.y * 0.97f;
+        Matrix4x4 rootFromWorld = root.worldToLocalMatrix;
+        var copies = new Dictionary<Material, Material>();
+        int shaded = 0;
+        for (int r = 0; r < renderers.Count; r++)
+        {
+            MeshRenderer renderer = renderers[r];
+            if (renderer == null) continue;
+            MeshFilter filter = renderer.GetComponent<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null) continue;
+            Mesh mesh = filter.sharedMesh;
+            Material[] materials = renderer.sharedMaterials;
+            Matrix4x4 toCar = rootFromWorld * renderer.transform.localToWorldMatrix;
+            bool changed = false;
+            int count = Mathf.Min(materials.Length, mesh.subMeshCount);
+            for (int s = 0; s < count; s++)
+            {
+                Material m = materials[s];
+                if (!CabinShadeCandidate(m)) continue;
+                Bounds local = mesh.GetSubMesh(s).bounds;
+                if (local.size.sqrMagnitude < 1e-8f) local = mesh.bounds;
+                Bounds b = TestDriveWheelRig.CarBox(toCar, local);
+                Vector3 c = b.center, size = b.size;
+                // Centred in the cabin, and not a shell as wide or nearly as long as the car (the headliner with its
+                // pillar trims runs from the windscreen to the rear window: 3 m of the Model 3's 4.7 m).
+                bool inside = Mathf.Abs(c.x) < halfWidth * 0.86f && c.y > low && c.y < high && c.z > rear && c.z < front &&
+                              size.x < halfWidth * 2f * 0.95f && size.z < body.size.z * 0.8f;
+                if (!inside) continue;
+                Material copy;
+                if (!copies.TryGetValue(m, out copy))
+                {
+                    copy = ShadedCopy(m);
+                    copies.Add(m, copy);
+                }
+                materials[s] = copy;
+                changed = true;
+                shaded++;
+            }
+            if (changed) renderer.sharedMaterials = materials;
+        }
+        var list = new Material[copies.Count];
+        copies.Values.CopyTo(list, 0);
+        vehicle.CabinMaterials = list;
+        Debug.Log("[Test Drive] " + vehicle.Profile.DisplayName + ": cabin shade on " + shaded + " interior surfaces (" + list.Length +
+                  " materials).");
+    }
+
+    /// <summary>An opaque, unlit-by-itself material that can take a flat occlusion term: glTFast's PBR graph or URP
+    /// Lit, without an occlusion map of its own; not paint, glass, a lamp, a mirror or a screen.</summary>
+    private static bool CabinShadeCandidate(Material m)
+    {
+        if (m == null || m.renderQueue >= 2450) return false;
+        if (m.IsKeywordEnabled("_EMISSIVE") || m.IsKeywordEnabled("_EMISSION") || m.IsKeywordEnabled("_CLEARCOAT")) return false;
+        string n = m.name.ToLowerInvariant();
+        if (n.Contains("paint") || n.Contains("glass") || n.Contains("lens") || n.Contains("light") || n.Contains("lamp") ||
+            n.Contains("mirror") || n.Contains("lcd") || n.Contains("screen")) return false;
+        if (m.HasProperty("occlusionTexture")) return !m.IsKeywordEnabled("_OCCLUSION");
+        if (m.HasProperty("_OcclusionMap")) return !m.IsKeywordEnabled("_OCCLUSIONMAP") && m.GetTexture("_OcclusionMap") == null;
+        return false;
+    }
+
+    private static Material ShadedCopy(Material m)
+    {
+        if (cabinShadeTexture == null)
+        {
+            byte v = (byte)Mathf.RoundToInt(CabinNightOcclusion * 255f);
+            cabinShadeTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false, true) { name = "Test Drive Cabin Shade" };
+            cabinShadeTexture.SetPixels32(new[] { new Color32(v, v, v, 255) });
+            cabinShadeTexture.Apply(false, true);
+        }
+        var copy = new Material(m) { name = m.name + " (cabin)" };
+        if (copy.HasProperty("occlusionTexture"))
+        {
+            copy.SetTexture("occlusionTexture", cabinShadeTexture);
+            copy.SetFloat("occlusionTexture_strength", 0f);
+            copy.EnableKeyword("_OCCLUSION");
+        }
+        else
+        {
+            copy.SetTexture("_OcclusionMap", cabinShadeTexture);
+            copy.SetFloat("_OcclusionStrength", 0f);
+            copy.EnableKeyword("_OCCLUSIONMAP");
+        }
+        return copy;
+    }
+
     // ------------------------------------------------------------------ physics
 
     private static void BuildPhysics(Transform root, TestDriveVehicle vehicle, TestDriveCarProfile profile,
@@ -698,6 +869,9 @@ public static class TestDriveCarBuilder
         upper.center = new Vector3(0f, (beltY + height * 0.97f) * 0.5f, (cabinFront + cabinRear) * 0.5f);
         upper.size = new Vector3(halfWidth * 2f * 0.8f, height * 0.97f - beltY, Mathf.Max(0.8f, cabinFront - cabinRear));
         upper.sharedMaterial = material;
+        vehicle.BodyBox = lower;
+        vehicle.CabinBox = upper;
+        vehicle.BeltY = beltY;
 
         Rigidbody rb = root.gameObject.AddComponent<Rigidbody>();
         rb.mass = profile.Mass;
@@ -808,8 +982,11 @@ public static class TestDriveCarBuilder
         {
             var fill = new GameObject("Cabin Fill Light");
             fill.transform.SetParent(root, false);
-            fill.transform.localPosition = new Vector3(vehicle.EyeAnchor.localPosition.x * 0.4f, vehicle.EyeAnchor.localPosition.y + 0.05f,
-                vehicle.EyeAnchor.localPosition.z + 0.35f);
+            Vector3 eye = vehicle.EyeAnchor.localPosition;
+            fill.transform.localPosition = new Vector3(eye.x * 0.4f, eye.y + 0.05f, eye.z + 0.35f);
+            // At night it sinks to the centre screen (moved onto the screen itself by the centre screen step).
+            vehicle.CabinDayPosition = fill.transform.localPosition;
+            vehicle.CabinScreenPosition = new Vector3(0f, eye.y - 0.28f, eye.z + 0.62f);
             Light cabin = fill.AddComponent<Light>();
             cabin.type = LightType.Point;
             cabin.color = new Color(1f, 0.95f, 0.9f);

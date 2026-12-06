@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -5,6 +6,8 @@ using UnityEngine;
 /// The drivable car: a rigid body on four wheel colliders with an engine (torque curve, automatic gearbox, rev limiter)
 /// or an electric motor, brakes with a simple ABS, traction control, anti-roll bars and air drag. It also moves the
 /// visible wheels, the steering wheel and the driver's door. Built by <see cref="TestDriveCarBuilder"/>.
+/// Damage enters through <see cref="SetCrush"/> (the body collider shrinks, the engine loses power) and
+/// <see cref="DamageWheel"/> (toe, camber, grip); the car always stays drivable, and <see cref="Repair"/> restores it.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class TestDriveVehicle : MonoBehaviour
@@ -18,6 +21,13 @@ public sealed class TestDriveVehicle : MonoBehaviour
         public bool front, left, driven;
         public float spinAngle;
         public float baseSideStiffness;
+        // Damage (DamageWheel), all back to rest on Repair.
+        public float toe;            // degrees added to the road-wheel angle (positive turns right)
+        public float camber;         // degrees, visual only
+        public float frictionScale = 1f;
+        public bool broken;
+        public float baseDamping, baseRadius;
+        public JointSpring baseSpring;
     }
 
     // ------------------------------------------------------------------ set by the builder
@@ -38,9 +48,21 @@ public sealed class TestDriveVehicle : MonoBehaviour
     public float SuspensionDistance = 0.16f;
     public Light[] Headlights = new Light[0];
     public Light CabinLight;
+    /// <summary>Car-space positions of the cabin fill light by day (over the console) and at night (at the centre
+    /// screen); <see cref="SetCabinDaylight"/> blends between them.</summary>
+    public Vector3 CabinDayPosition, CabinScreenPosition;
+    /// <summary>Runtime copies of the cabin interior's materials with a flat occlusion term (set by the builder):
+    /// <see cref="SetCabinDaylight"/> fades it in at night, when the roof hides the open sky from the trim.</summary>
+    public Material[] CabinMaterials = new Material[0];
     public TestDriveAudio Audio;
     public TestDriveTraffic.Mover TrafficMover;
     public TestDriveDriver VisitorBody;
+    /// <summary>The car's head-up display, set by the manager; may be null.</summary>
+    public TestDriveDashboard Dashboard;
+    /// <summary>The lower body collider (shrinks with the crush) and the cabin collider (the safety cell, never changes).</summary>
+    public BoxCollider BodyBox, CabinBox;
+    /// <summary>Height of the window line, car space.</summary>
+    public float BeltY;
 
     // ------------------------------------------------------------------ driver input
     private float acceleratorPedal, brakePedalRaw;   // what the driver presses
@@ -66,6 +88,20 @@ public sealed class TestDriveVehicle : MonoBehaviour
     private Quaternion steeringRestRotation = Quaternion.identity;
     private bool lightsOn;
     private float shiftFlash;
+    private float cabinShade = -1f;
+    private static readonly int GltfOcclusionStrength = Shader.PropertyToID("occlusionTexture_strength");
+    private static readonly int LitOcclusionStrength = Shader.PropertyToID("_OcclusionStrength");
+
+    // ------------------------------------------------------------------ steering wheel held by the hands (VR)
+    private bool wheelHeld;
+    private float heldDeg;
+    private float wheelAngleApplied;
+
+    // ------------------------------------------------------------------ damage
+    private float crushFront, crushRear, crushLeft, crushRight;
+    private Vector3 bodyRestCentre, bodyRestSize, cabinRestCentre, cabinRestSize;
+    private bool restCaptured;
+    private bool damageToastShown, powerToastShown;
 
     public Selector CurrentSelector => selector;
     public int Gear => gear;
@@ -82,6 +118,21 @@ public sealed class TestDriveVehicle : MonoBehaviour
     public float SteerAngle => steerAngle;
     public bool LightsOn => lightsOn;
     public float MaxSlip => maxSlip;
+    /// <summary>Degrees about the steering pivot's local +Z: exactly the turn LateUpdate applies to the wheel.</summary>
+    public float SteeringWheelAngle => wheelAngleApplied;
+    /// <summary>True while the visitor's hands hold the steering wheel (VR); the stick then does not steer.</summary>
+    public bool WheelHeld => wheelHeld;
+    /// <summary>1 for a healthy engine, falling with the front crush.</summary>
+    public float EngineHealth { get; private set; } = 1f;
+    /// <summary>Share of the full drive torque the damaged engine still gives.</summary>
+    public float PowerFactor { get; private set; } = 1f;
+    /// <summary>True once anything is damaged, until <see cref="Repair"/>.</summary>
+    public bool Damaged { get; private set; }
+    /// <summary>Limp mode: the damaged petrol engine holds the car to 45 km/h.</summary>
+    public bool LimpMode => !Profile.IsElectric && EngineHealth < 0.25f;
+    /// <summary>Raised by <see cref="Repair"/> after the vehicle's own state is restored; listeners reset meshes,
+    /// parts, glass and effects.</summary>
+    public event Action<TestDriveVehicle> Repairing;
     public bool DoorOpen => doorT > 0.98f;
     public bool DoorClosed => doorT < 0.02f && doorTarget <= 0f;
     public float DoorAmount => doorT;
@@ -113,7 +164,21 @@ public sealed class TestDriveVehicle : MonoBehaviour
         if (DoorHinge != null) doorClosedRotation = DoorHinge.localRotation;
         if (SteeringPivot != null) steeringRestRotation = SteeringPivot.localRotation;
         for (int i = 0; i < Wheels.Count; i++)
-            Wheels[i].baseSideStiffness = Wheels[i].collider.sidewaysFriction.stiffness;
+        {
+            WheelState w = Wheels[i];
+            w.baseSideStiffness = w.collider.sidewaysFriction.stiffness;
+            w.baseDamping = w.collider.wheelDampingRate;
+            w.baseRadius = w.collider.radius;
+            w.baseSpring = w.collider.suspensionSpring;
+        }
+        CaptureColliderRest();
+    }
+
+    private void CaptureColliderRest()
+    {
+        if (BodyBox != null) { bodyRestCentre = BodyBox.center; bodyRestSize = BodyBox.size; }
+        if (CabinBox != null) { cabinRestCentre = CabinBox.center; cabinRestSize = CabinBox.size; }
+        restCaptured = true;
     }
 
     private void OnEnable()
@@ -166,6 +231,19 @@ public sealed class TestDriveVehicle : MonoBehaviour
         SetDoor(false, true);
         SetLights(false);
         Physics.SyncTransforms();
+    }
+
+    /// <summary>Recovery: puts the car at rest at a pose like <see cref="Park"/>, but a running engine keeps running
+    /// and the lights stay as they were.</summary>
+    public void PlaceOnRoad(Vector3 position, Quaternion rotation)
+    {
+        bool running = engineRunning || starterTimer > 0f;
+        bool lights = lightsOn;
+        Park(position, rotation);
+        SetLights(lights);
+        if (!running) return;
+        engineRunning = true;
+        rpm = Profile.IsElectric ? 0f : Profile.IdleRpm;
     }
 
     public void StartEngine()
@@ -228,8 +306,200 @@ public sealed class TestDriveVehicle : MonoBehaviour
     public void SetLights(bool on)
     {
         lightsOn = on;
-        for (int i = 0; i < Headlights.Length; i++)
-            if (Headlights[i] != null) Headlights[i].enabled = on;
+        Light[] lights = Headlights;
+        if (lights == null) return;
+        for (int i = 0; i < lights.Length; i++)
+            if (lights[i] != null) lights[i].enabled = on;
+    }
+
+    /// <summary>
+    /// The cabin for the time of day (1 day, 0 night). By day the fill light stands in for light bounced in through the
+    /// glass; at night it moves down to the centre screen and becomes its dim, cool glow, and the trim keeps only a
+    /// share of the sky's ambient light, so the pale trim and the A-pillars no longer shine.
+    /// </summary>
+    public void SetCabinDaylight(float daylight)
+    {
+        float d = Mathf.Clamp01(daylight);
+        TestDriveCarMirrors.SetDaylight(d);
+        // The trim loses the open sky's ambient light and reflections as night falls (see the builder's cabin shade).
+        float shade = 1f - d;
+        if (Mathf.Abs(shade - cabinShade) > 0.004f || (shade == 0f && cabinShade != 0f))
+        {
+            cabinShade = shade;
+            Material[] materials = CabinMaterials;
+            for (int i = 0; materials != null && i < materials.Length; i++)
+            {
+                if (materials[i] == null) continue;
+                materials[i].SetFloat(GltfOcclusionStrength, shade);
+                materials[i].SetFloat(LitOcclusionStrength, shade);
+            }
+        }
+        if (CabinLight == null) return;
+        Transform t = CabinLight.transform;
+        Vector3 position = Vector3.Lerp(CabinScreenPosition, CabinDayPosition, d);
+        if ((t.localPosition - position).sqrMagnitude > 1e-8f) t.localPosition = position;
+        CabinLight.color = Color.Lerp(new Color(0.75f, 0.85f, 1f), new Color(1f, 0.95f, 0.9f), d);
+        CabinLight.intensity = Mathf.Lerp(0.07f, 0.7f, d);
+        CabinLight.range = Mathf.Lerp(1.1f, 1.9f, d);
+    }
+
+    // ------------------------------------------------------------------ steering wheel in the hands
+
+    /// <summary>The hands hold the steering wheel at <paramref name="degrees"/> (about the pivot's local +Z, the same
+    /// convention as <see cref="SteeringWheelAngle"/>); the road wheels follow and the stick is ignored.</summary>
+    public void HoldSteeringWheel(float degrees)
+    {
+        wheelHeld = true;
+        heldDeg = float.IsNaN(degrees) ? 0f : degrees;
+    }
+
+    public void ReleaseSteeringWheel()
+    {
+        wheelHeld = false;
+    }
+
+    // ------------------------------------------------------------------ damage and repair
+
+    /// <summary>
+    /// Accumulated crush in metres at the front, rear, left and right (from the deformer). The lower body collider
+    /// shrinks with it (front up to 0.25 m, rear 0.2 m, sides 0.06 m); the cabin collider never changes. A crushed
+    /// front costs engine power.
+    /// </summary>
+    public void SetCrush(float front, float rear, float left, float right)
+    {
+        crushFront = Mathf.Max(crushFront, Mathf.Max(0f, front));
+        crushRear = Mathf.Max(crushRear, Mathf.Max(0f, rear));
+        crushLeft = Mathf.Max(crushLeft, Mathf.Max(0f, left));
+        crushRight = Mathf.Max(crushRight, Mathf.Max(0f, right));
+        if (!restCaptured) CaptureColliderRest();
+        if (BodyBox != null)
+        {
+            float cf = Mathf.Min(crushFront, 0.25f), cr = Mathf.Min(crushRear, 0.2f);
+            float cl = Mathf.Min(crushLeft, 0.06f), cRight = Mathf.Min(crushRight, 0.06f);
+            Vector3 centre = bodyRestCentre, size = bodyRestSize;
+            centre.z += -cf * 0.5f + cr * 0.5f;
+            size.z -= cf + cr;
+            centre.x += cl * 0.5f - cRight * 0.5f;
+            size.x -= cl + cRight;
+            size.x = Mathf.Max(0.2f, size.x);
+            size.z = Mathf.Max(0.5f, size.z);
+            BodyBox.center = centre;
+            BodyBox.size = size;
+        }
+
+        EngineHealth = 1f - Mathf.Clamp01((crushFront - 0.18f) / 0.42f);
+        if (Profile != null && Profile.IsElectric)
+        {
+            PowerFactor = EngineHealth < 0.5f ? 0.6f : 1f;
+            if (PowerFactor < 1f && !powerToastShown)
+            {
+                powerToastShown = true;
+                if (Dashboard != null) Dashboard.Toast("Reduced power", 3f);
+            }
+        }
+        else
+        {
+            PowerFactor = Mathf.Lerp(0.35f, 1f, EngineHealth);
+            if (EngineHealth < 0.25f && !powerToastShown)
+            {
+                powerToastShown = true;
+                if (Dashboard != null) Dashboard.Toast("Engine damaged: limp mode", 3f);
+            }
+        }
+        if (crushFront > 0.04f || crushRear > 0.04f || crushLeft > 0.025f || crushRight > 0.025f) MarkDamaged();
+    }
+
+    /// <summary>
+    /// A wheel took an impact <paramref name="excess"/> m/s above what it shrugs off. The wheel turns toward the side
+    /// it was hit from (<paramref name="sideSign"/>: the sign of the car-space x of the impact direction into the car,
+    /// so +1 is a hit from the left), so the car pulls toward the damaged corner; it also leans (visual), loses grip
+    /// and drags. Above 11 m/s the corner is broken: soft and low. The car always stays drivable.
+    /// </summary>
+    public void DamageWheel(int wheelIndex, float excess, float sideSign)
+    {
+        if (wheelIndex < 0 || wheelIndex >= Wheels.Count || !(excess > 0f)) return;
+        WheelState w = Wheels[wheelIndex];
+        float e = excess;
+        float side = sideSign > 0f ? 1f : sideSign < 0f ? -1f : 0f;
+        // A hit from the left (+1) turns the wheel left (a negative road-wheel angle).
+        w.toe = Mathf.Clamp(w.toe - side * Mathf.Min(0.55f * e, 6f), -7f, 7f);
+        w.camber = Mathf.Min(6f, w.camber + Mathf.Min(0.5f * e, 6f));
+        w.frictionScale = Mathf.Max(w.broken ? 0.5f : 0.65f, w.frictionScale * (1f - Mathf.Min(0.04f * e, 0.3f)));
+        if (w.collider != null)
+        {
+            w.collider.wheelDampingRate = Mathf.Max(w.collider.wheelDampingRate, w.baseDamping + Mathf.Min(0.35f * e, 4f));
+            if (e > 11f && !w.broken)
+            {
+                w.broken = true;
+                JointSpring spring = w.collider.suspensionSpring;
+                spring.spring *= 0.6f;
+                w.collider.suspensionSpring = spring;
+                w.collider.radius = Mathf.Max(0.1f, w.collider.radius - 0.03f);
+                w.frictionScale = Mathf.Max(0.5f, w.frictionScale);
+            }
+        }
+        MarkDamaged();
+    }
+
+    private void MarkDamaged()
+    {
+        Damaged = true;
+        if (damageToastShown) return;
+        damageToastShown = true;
+        if (Dashboard != null)
+            Dashboard.Toast(Dashboard.Xr ? "Damaged: hold the left stick to repair" : "Damaged: hold T to repair", 4f);
+    }
+
+    /// <summary>
+    /// Back to the pristine car: wheels, colliders and engine to their rest values, lamps whole; then
+    /// <see cref="Repairing"/> lets the other systems restore meshes, parts, glass and effects.
+    /// </summary>
+    public void Repair()
+    {
+        for (int i = 0; i < Wheels.Count; i++)
+        {
+            WheelState w = Wheels[i];
+            w.toe = 0f;
+            w.camber = 0f;
+            w.frictionScale = 1f;
+            w.broken = false;
+            if (w.collider == null) continue;
+            if (w.baseRadius > 0f)
+            {
+                w.collider.wheelDampingRate = w.baseDamping;
+                w.collider.radius = w.baseRadius;
+                w.collider.suspensionSpring = w.baseSpring;
+            }
+            if (w.baseSideStiffness > 0f)
+            {
+                WheelFrictionCurve sideways = w.collider.sidewaysFriction;
+                sideways.stiffness = w.baseSideStiffness;
+                w.collider.sidewaysFriction = sideways;
+            }
+        }
+        if (restCaptured)
+        {
+            if (BodyBox != null) { BodyBox.center = bodyRestCentre; BodyBox.size = bodyRestSize; }
+            if (CabinBox != null) { CabinBox.center = cabinRestCentre; CabinBox.size = cabinRestSize; }
+        }
+        crushFront = crushRear = crushLeft = crushRight = 0f;
+        EngineHealth = 1f;
+        PowerFactor = 1f;
+        Damaged = false;
+        damageToastShown = powerToastShown = false;
+        TestDriveLampState lamps = GetComponent<TestDriveLampState>();
+        if (lamps == null) lamps = TestDriveLampState.Of(transform);
+        lamps.Clear();
+
+        Action<TestDriveVehicle> handlers = Repairing;
+        if (handlers == null) return;
+        // One failing listener must not stop the others from restoring their part of the car.
+        Delegate[] list = handlers.GetInvocationList();
+        for (int i = 0; i < list.Length; i++)
+        {
+            try { ((Action<TestDriveVehicle>)list[i])(this); }
+            catch (Exception ex) { Debug.LogException(ex); }
+        }
     }
 
     // ------------------------------------------------------------------ simulation
@@ -310,10 +580,24 @@ public sealed class TestDriveVehicle : MonoBehaviour
     private void Steer(float kmh, float dt)
     {
         float maxAngle = Mathf.Lerp(Profile.MaxSteerAngle, 6.5f, Mathf.InverseLerp(12f, 170f, kmh));
-        float target = steerInput * maxAngle;
-        float rate = Mathf.Lerp(240f, 80f, Mathf.InverseLerp(0f, 140f, kmh));
-        // Self-centring: the wheel comes back faster than the driver can turn it.
-        if (Mathf.Abs(target) < Mathf.Abs(steerAngle)) rate *= 1.4f;
+        float ratio = Mathf.Max(1f, Profile.SteeringRatio);
+        float target, rate;
+        if (wheelHeld)
+        {
+            // The hands turn the wheel: the road wheels follow it closely, the stick is ignored.
+            target = Mathf.Clamp(-heldDeg / ratio, -maxAngle, maxAngle);
+            rate = 600f;
+        }
+        else
+        {
+            target = steerInput * maxAngle;
+            rate = Mathf.Lerp(240f, 80f, Mathf.InverseLerp(0f, 140f, kmh));
+            // The steering wheel turns at most 720 deg/s, as fast as a quick driver's hands (lock to lock in about
+            // 0.5 s on the Tesla, 0.95 s on the E30).
+            rate = Mathf.Min(rate, 720f / ratio);
+            // Self-centring: the wheel comes back faster than the driver can turn it, up to 1000 deg/s.
+            if (Mathf.Abs(target) < Mathf.Abs(steerAngle)) rate = Mathf.Min(rate * 1.4f, 1000f / ratio);
+        }
         steerAngle = Mathf.MoveTowards(steerAngle, target, rate * dt);
 
         float angle = Mathf.Abs(steerAngle);
@@ -330,10 +614,11 @@ public sealed class TestDriveVehicle : MonoBehaviour
         for (int i = 0; i < Wheels.Count; i++)
         {
             WheelState w = Wheels[i];
-            if (!w.front) { w.collider.steerAngle = 0f; continue; }
+            // Damage toe is added on top of the steering (and is the only angle of a rear wheel).
+            if (!w.front) { w.collider.steerAngle = w.toe; continue; }
             // Turning right (positive) the right wheel is the inner one.
             bool isInner = (steerAngle > 0f && !w.left) || (steerAngle < 0f && w.left);
-            w.collider.steerAngle = isInner ? inner : outer;
+            w.collider.steerAngle = (isInner ? inner : outer) + w.toe;
         }
     }
 
@@ -371,7 +656,8 @@ public sealed class TestDriveVehicle : MonoBehaviour
         if (rpm >= redline) limiterCut = true;
         else if (rpm < redline - 250f) limiterCut = false;
         if (limiterCut || shiftTimer > 0f) throttle = 0f;
-        if (forwardSpeed * 3.6f > Profile.TopSpeedKmh && selector == Selector.D) throttle = 0f;
+        float topSpeed = LimpMode ? Mathf.Min(Profile.TopSpeedKmh, 45f) : Profile.TopSpeedKmh;
+        if (forwardSpeed * 3.6f > topSpeed && selector == Selector.D) throttle = 0f;
         throttleApplied = throttleInput;
 
         // Engine speed: the wheels set it once the clutch (torque converter) has locked; below that it slips
@@ -413,7 +699,7 @@ public sealed class TestDriveVehicle : MonoBehaviour
         float engineTorque = 0f;
         if (inGear)
         {
-            engineTorque = Profile.FullLoadTorque(Mathf.Max(rpm, Profile.IsElectric ? 300f : idle)) * throttle;
+            engineTorque = Profile.FullLoadTorque(Mathf.Max(rpm, Profile.IsElectric ? 300f : idle)) * throttle * PowerFactor;
             if (throttleInput < 0.03f)
             {
                 // Engine braking, or regeneration for the electric motor.
@@ -460,16 +746,14 @@ public sealed class TestDriveVehicle : MonoBehaviour
             if (hold) torque = Mathf.Max(torque, Profile.BrakeTorque * 0.5f);
             w.collider.brakeTorque = torque;
 
-            // The handbrake lets the rear slide.
-            if (!w.front)
+            // The handbrake lets the rear slide; a damaged wheel grips less.
+            float targetStiffness = w.baseSideStiffness * w.frictionScale;
+            if (!w.front && handbrakeInput && kmh > 10f) targetStiffness *= 0.55f;
+            WheelFrictionCurve side = w.collider.sidewaysFriction;
+            if (!Mathf.Approximately(side.stiffness, targetStiffness))
             {
-                WheelFrictionCurve side = w.collider.sidewaysFriction;
-                float targetStiffness = handbrakeInput && kmh > 10f ? w.baseSideStiffness * 0.55f : w.baseSideStiffness;
-                if (!Mathf.Approximately(side.stiffness, targetStiffness))
-                {
-                    side.stiffness = Mathf.MoveTowards(side.stiffness, targetStiffness, 0.08f);
-                    w.collider.sidewaysFriction = side;
-                }
+                side.stiffness = Mathf.MoveTowards(side.stiffness, targetStiffness, 0.08f);
+                w.collider.sidewaysFriction = side;
             }
         }
     }
@@ -528,12 +812,17 @@ public sealed class TestDriveVehicle : MonoBehaviour
             Quaternion rotation;
             w.collider.GetWorldPose(out position, out rotation);
             w.rig.steer.localPosition = transform.InverseTransformPoint(position);
-            w.rig.steer.localRotation = Quaternion.AngleAxis(w.collider.steerAngle - w.rig.restSteer, Vector3.up);
+            Quaternion steer = Quaternion.AngleAxis(w.collider.steerAngle - w.rig.restSteer, Vector3.up);
+            // A damaged wheel leans (camber), its top tipping out.
+            if (w.camber != 0f) steer *= Quaternion.AngleAxis(w.camber * (w.left ? 1f : -1f), Vector3.forward);
+            w.rig.steer.localRotation = steer;
             w.spinAngle = Mathf.Repeat(w.spinAngle + w.collider.rpm * 6f * dt, 360f);
             if (w.rig.spin != null) w.rig.spin.localRotation = Quaternion.AngleAxis(w.spinAngle, w.rig.axle);
         }
+        float lockDeg = Profile.MaxSteerAngle * Profile.SteeringRatio;
+        wheelAngleApplied = wheelHeld ? Mathf.Clamp(heldDeg, -lockDeg, lockDeg) : -steerAngle * Profile.SteeringRatio;
         if (SteeringPivot != null)
-            SteeringPivot.localRotation = steeringRestRotation * Quaternion.Euler(0f, 0f, -steerAngle * Profile.SteeringRatio);
+            SteeringPivot.localRotation = steeringRestRotation * Quaternion.Euler(0f, 0f, wheelAngleApplied);
 
         if (DoorHinge != null && !Mathf.Approximately(doorT, doorTarget))
         {
