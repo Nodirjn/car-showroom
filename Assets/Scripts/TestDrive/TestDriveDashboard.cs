@@ -5,7 +5,8 @@ using UnityEngine.UI;
 /// <summary>
 /// The car's head-up display, projected 2.3 m ahead of the driver's eye like a windscreen HUD: speed, the town
 /// speed limit, the selector (P R N D and the gear), a rev bar (a power / regeneration bar on the electric car), a
-/// status line and a controls card that shows while the car stands. Drawn on top of the cabin.
+/// status line, a hold bar (repair, recover, back to the showroom) and a controls card. The card shows for the first
+/// 10 s of a test drive, then only while the visitor asks for it (<see cref="SetHelp"/>). Drawn on top of the cabin.
 /// </summary>
 public sealed class TestDriveDashboard : MonoBehaviour
 {
@@ -17,16 +18,24 @@ public sealed class TestDriveDashboard : MonoBehaviour
     private RectTransform root;
     private CanvasGroup group;
     private TextMeshProUGUI speed, unit, gear, status, limit, rpmLabel;
+    private int shownSpeed = int.MinValue;
     private readonly TextMeshProUGUI[] selector = new TextMeshProUGUI[4];
     private readonly Image[] segments = new Image[Segments];
     private Image limitRing, holdFill;
     private RectTransform holdBar;
+    private TextMeshProUGUI holdLabel;
     private RectTransform helpCard;
     private CanvasGroup helpGroup;
+    private bool helpRequested;
+    private float introUntil = -1f;
+    // The controls card introduces itself once per test drive (the first time the visitor sits in a car).
+    private static bool introShown;
     private TextMeshProUGUI toast;
     private float toastUntil;
-    private float shownAt;
     private float visible;
+
+    /// <summary>True when the visitor drives in the headset (the hints name the controller buttons).</summary>
+    public bool Xr => xr;
 
     public static TestDriveDashboard Create(TestDriveVehicle vehicle, bool xr)
     {
@@ -102,6 +111,8 @@ public sealed class TestDriveDashboard : MonoBehaviour
         holdFill.rectTransform.pivot = new Vector2(0f, 0.5f);
         holdFill.rectTransform.offsetMin = Vector2.zero;
         holdFill.rectTransform.offsetMax = Vector2.zero;
+        holdLabel = TestDriveUi.Label(holdBar, "Label", "", 20f, TestDriveUi.HudWhite, TextAlignmentOptions.Right, FontStyles.Bold);
+        TestDriveUi.Place(holdLabel.rectTransform, -170f, -9f, 160f, 28f);
         holdBar.gameObject.SetActive(false);
 
         BuildHelp();
@@ -111,7 +122,7 @@ public sealed class TestDriveDashboard : MonoBehaviour
     private void BuildHelp()
     {
         helpCard = CarExplorerHudStyle.Rect("Controls", root);
-        TestDriveUi.Place(helpCard, -420f, 0f, 400f, 300f);
+        TestDriveUi.Place(helpCard, -420f, 0f, 400f, 362f);
         helpGroup = CarExplorerHudStyle.Group(helpCard);
         Image back = TestDriveUi.Rounded(helpCard, "Backing", 22, TestDriveUi.HudBacking);
         CarExplorerHudStyle.Stretch(back.rectTransform);
@@ -121,14 +132,16 @@ public sealed class TestDriveDashboard : MonoBehaviour
             ? new[,]
             {
                 { "Right trigger", "Accelerate" }, { "Left trigger", "Brake" }, { "Thumbstick", "Steer" },
-                { "A", "Drive / Reverse" }, { "Right grip", "Handbrake" }, { "B", "Get out (stopped)" },
-                { "Y  ·  X", "Horn  ·  Lights" }, { "Stick click", "Recentre seat" }, { "Hold Menu", "Back to showroom" }
+                { "Grips", "Hold the wheel" }, { "A", "Drive / Reverse" }, { "R stick click", "Handbrake" },
+                { "B", "Get out (stopped)" }, { "Y  /  X", "Horn  /  Lights" }, { "L stick click", "Recentre seat" },
+                { "Hold L stick", "Repair / recover" }, { "Hold Menu", "Back to showroom" }
             }
             : new[,]
             {
                 { "W / S", "Accelerate / brake" }, { "A / D", "Steer" }, { "R", "Drive / Reverse" },
-                { "Space", "Handbrake" }, { "E", "Get out (stopped)" }, { "H  ·  L", "Horn  ·  Lights" },
-                { "V  ·  C", "Camera  ·  Recentre" }, { "Mouse", "Look around" }, { "Hold Backspace", "Back to showroom" }
+                { "Space", "Handbrake" }, { "E", "Get out (stopped)" }, { "H  /  L", "Horn  /  Lights" },
+                { "V  /  C", "Camera  /  Recentre" }, { "Mouse", "Look around" }, { "Hold T", "Repair / recover" },
+                { "Hold F1", "Show controls" }, { "Hold Backspace", "Back to showroom" }
             };
         for (int i = 0; i < rows.GetLength(0); i++)
         {
@@ -144,9 +157,19 @@ public sealed class TestDriveDashboard : MonoBehaviour
     {
         if (root == null) return;
         root.gameObject.SetActive(on);
-        if (on) shownAt = Time.time;
+        if (on && !introShown)
+        {
+            introShown = true;
+            introUntil = Time.time + 10f;
+        }
         visible = on ? 1f : 0f;
     }
+
+    /// <summary>A new test drive: the controls card introduces itself again at the visitor's first time in the seat.</summary>
+    public static void ResetIntro() => introShown = false;
+
+    /// <summary>Show the controls card while true (F1 held, or the menu button held in the headset). Call every frame.</summary>
+    public void SetHelp(bool on) => helpRequested = on;
 
     public void Toast(string text, float seconds)
     {
@@ -156,12 +179,18 @@ public sealed class TestDriveDashboard : MonoBehaviour
     }
 
     /// <summary>Progress (0..1) of the "back to showroom" hold; 0 hides the bar.</summary>
-    public void SetHold(float progress)
+    public void SetHold(float progress) => SetHold(progress, null);
+
+    /// <summary>Progress (0..1) of a hold, with what it does ("Hold to repair"); 0 hides the bar.</summary>
+    public void SetHold(float progress, string label)
     {
         if (holdBar == null) return;
         bool on = progress > 0.01f;
         if (holdBar.gameObject.activeSelf != on) holdBar.gameObject.SetActive(on);
-        if (on) holdFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(progress), 1f);
+        if (!on) return;
+        holdFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(progress), 1f);
+        string text = label ?? string.Empty;
+        if (!string.Equals(holdLabel.text, text)) holdLabel.text = text;
     }
 
     private void LateUpdate()
@@ -169,7 +198,12 @@ public sealed class TestDriveDashboard : MonoBehaviour
         if (vehicle == null || root == null || !root.gameObject.activeSelf) return;
         TestDriveCarProfile profile = vehicle.Profile;
         int kmh = Mathf.RoundToInt(vehicle.SpeedKmh);
-        speed.text = kmh.ToString();
+        if (kmh != shownSpeed)
+        {
+            // SetText formats into TMP's own buffer: no string per frame.
+            shownSpeed = kmh;
+            speed.SetText("{0}", kmh);
+        }
         bool speeding = kmh > SpeedLimitKmh + 2;
         speed.color = speeding ? TestDriveUi.HudAmber : TestDriveUi.HudWhite;
         limitRing.color = speeding ? Color.Lerp(TestDriveUi.HudRed, Color.white, 0.5f + 0.5f * Mathf.Sin(Time.time * 8f)) : TestDriveUi.HudRed;
@@ -208,8 +242,8 @@ public sealed class TestDriveDashboard : MonoBehaviour
 
         if (Time.time > toastUntil && toast.text.Length > 0) toast.text = "";
 
-        // Controls card: while the car stands, and for the first seconds of the drive.
-        bool showHelp = vehicle.SpeedKmh < 3f || Time.time - shownAt < 10f;
+        // Controls card: for the first 10 s of the test drive, then only on request.
+        bool showHelp = helpRequested || Time.time < introUntil;
         helpGroup.alpha = Mathf.MoveTowards(helpGroup.alpha, showHelp ? 1f : 0f, Time.deltaTime * 2.5f);
         group.alpha = Mathf.MoveTowards(group.alpha, visible, Time.deltaTime * 3f);
     }

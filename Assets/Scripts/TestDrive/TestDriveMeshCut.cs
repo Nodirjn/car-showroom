@@ -5,7 +5,8 @@ using UnityEngine.Rendering;
 /// <summary>
 /// Splits readable meshes by triangle: picks triangles with a test in car space and builds a new mesh from them
 /// (vertices moved into a pivot's space), or a copy of the source without them. Used for the wheels that share one
-/// mesh and for the driver's door of models whose body is a single mesh.
+/// mesh, for the driver's door of models whose body is a single mesh, and (<see cref="Regroup"/>) for lamp lenses
+/// whose head, tail and reverse lamps share one mesh and are told apart by position or by UV.
 /// </summary>
 public static class TestDriveMeshCut
 {
@@ -49,6 +50,115 @@ public static class TestDriveMeshCut
             }
         }
         return selection;
+    }
+
+    /// <summary>Triangle test that also sees the triangle's mean UV (channel 0, Unity convention: a glTF texture's
+    /// v is 1 - uv.y).</summary>
+    public delegate bool UvTrianglePredicate(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Vector2 uv);
+
+    /// <summary><see cref="Select(Mesh, Matrix4x4, TrianglePredicate)"/> with the mean UV of each triangle.</summary>
+    public static Selection Select(Mesh mesh, Matrix4x4 toCar, UvTrianglePredicate predicate)
+    {
+        var selection = new Selection
+        {
+            triangles = new int[mesh.subMeshCount][],
+            picked = new bool[mesh.subMeshCount][]
+        };
+        if (!mesh.isReadable)
+        {
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                selection.triangles[s] = new int[0];
+                selection.picked[s] = new bool[0];
+            }
+            return selection;
+        }
+        Vector3[] vertices = mesh.vertices;
+        var uv = new List<Vector2>(vertices.Length);
+        mesh.GetUVs(0, uv);
+        bool hasUv = uv.Count == vertices.Length;
+        for (int v = 0; v < vertices.Length; v++) vertices[v] = toCar.MultiplyPoint3x4(vertices[v]);
+        bool flip = toCar.determinant < 0f;
+        for (int s = 0; s < mesh.subMeshCount; s++)
+        {
+            int[] tris = mesh.GetTopology(s) == MeshTopology.Triangles ? mesh.GetTriangles(s) : new int[0];
+            selection.triangles[s] = tris;
+            var picked = new bool[tris.Length / 3];
+            selection.picked[s] = picked;
+            for (int t = 0, i = 0; t + 2 < tris.Length; t += 3, i++)
+            {
+                Vector3 a = vertices[tris[t]], b = vertices[tris[t + 1]], c = vertices[tris[t + 2]];
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                if (flip) n = -n;
+                float length = n.magnitude;
+                n = length > 1e-9f ? n / length : Vector3.zero;
+                Vector2 mean = hasUv ? (uv[tris[t]] + uv[tris[t + 1]] + uv[tris[t + 2]]) / 3f : Vector2.zero;
+                if (!predicate(a, b, c, n, mean)) continue;
+                picked[i] = true;
+                selection.count++;
+            }
+        }
+        return selection;
+    }
+
+    /// <summary>
+    /// A copy of <paramref name="source"/> (same vertices and space) whose triangles are sorted into sub-meshes:
+    /// <paramref name="group"/> gives each triangle of each source sub-mesh a group (0 keeps it in its own sub-mesh,
+    /// 1..groupCount move it). The source's sub-meshes keep their indices; every non-empty (group, source sub-mesh)
+    /// pair is appended after them, in group order. <paramref name="appended"/> receives, per appended sub-mesh,
+    /// x = group and y = the source sub-mesh it came from (whose material it should start from). Null when nothing
+    /// moves or the mesh is not readable.
+    /// </summary>
+    public static Mesh Regroup(Mesh source, int[][] group, int groupCount, string name, List<Vector2Int> appended)
+    {
+        appended.Clear();
+        if (source == null || !source.isReadable || group == null) return null;
+        int subCount = source.subMeshCount;
+        var kept = new List<int>[subCount];
+        var moved = new List<int>[groupCount + 1, subCount];
+        int movedTriangles = 0;
+        for (int s = 0; s < subCount; s++)
+        {
+            int[] tris = source.GetTopology(s) == MeshTopology.Triangles ? source.GetTriangles(s) : null;
+            kept[s] = new List<int>(tris != null ? tris.Length : 0);
+            if (tris == null) continue;
+            int[] owner = s < group.Length ? group[s] : null;
+            for (int t = 0, i = 0; t + 2 < tris.Length; t += 3, i++)
+            {
+                int g = owner != null && i < owner.Length ? owner[i] : 0;
+                List<int> list;
+                if (g <= 0 || g > groupCount) list = kept[s];
+                else
+                {
+                    list = moved[g, s];
+                    if (list == null) moved[g, s] = list = new List<int>();
+                    movedTriangles++;
+                }
+                list.Add(tris[t]);
+                list.Add(tris[t + 1]);
+                list.Add(tris[t + 2]);
+            }
+        }
+        if (movedTriangles == 0) return null;
+        var lists = new List<List<int>>();
+        for (int s = 0; s < subCount; s++) lists.Add(kept[s]);
+        for (int g = 1; g <= groupCount; g++)
+            for (int s = 0; s < subCount; s++)
+            {
+                if (moved[g, s] == null || moved[g, s].Count == 0) continue;
+                lists.Add(moved[g, s]);
+                appended.Add(new Vector2Int(g, s));
+            }
+        Mesh copy = Object.Instantiate(source);
+        copy.name = name;
+        copy.subMeshCount = lists.Count;
+        for (int s = 0; s < lists.Count; s++)
+        {
+            if (s < subCount && source.GetTopology(s) != MeshTopology.Triangles) continue;
+            copy.SetTriangles(lists[s], s, false);
+        }
+        copy.RecalculateBounds();
+        return copy;
     }
 
     public static Mesh Extract(Mesh source, Matrix4x4 toCar, Vector3 origin, TrianglePredicate predicate, string name)

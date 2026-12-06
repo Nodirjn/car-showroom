@@ -13,10 +13,152 @@ public static class TestDriveCabin
     {
         public Vector3 centre;          // car space
         public Vector3 axis;            // column axis, pointing forward (away from the driver)
-        public float radius;            // rim radius
+        public float radius;            // rim radius (centreline, RimShape.Rc)
         public MeshRenderer renderer;   // the body mesh it is part of (island case)
         public TestDriveMeshCut.IslandMap map;
         public int island = -1;
+        public RimShape rim;            // the rim measured around centre and axis
+    }
+
+    /// <summary>
+    /// The steering wheel's rim, measured from its vertices around the column axis: the centreline radius Rc, the
+    /// tube (half thickness), the outer edge, the rim plane's offset along the axis and the centreline radius in 24
+    /// bins of 15 degrees. Angles are clockwise as the driver sees the wheel, 12 o'clock = 0; the in-plane frame is
+    /// LookRotation(axis, up), which is the steering pivot's rest frame.
+    /// </summary>
+    public struct RimShape
+    {
+        public const int Bins = 24;
+        public float Rc, Tube, Rout, PlaneOffset;
+        public float[] Radii;
+
+        public bool Measured => Radii != null && Radii.Length == Bins;
+
+        /// <summary>Centreline radius at a rim angle (degrees, clockwise as the driver sees it, 12 o'clock = 0).</summary>
+        public float RadiusAt(float degrees)
+        {
+            if (Radii == null || Radii.Length != Bins) return Rc;
+            float x = Mathf.Repeat(degrees, 360f) / 15f;
+            int k = Mathf.Min((int)x, Bins - 1);
+            return Mathf.Lerp(Radii[k], Radii[(k + 1) % Bins], x - k);
+        }
+
+        /// <summary>A plain round rim, when nothing could be measured.</summary>
+        public static RimShape Round(float radius)
+        {
+            return new RimShape { Rc = radius, Tube = 0.018f, Rout = radius + 0.018f, PlaneOffset = 0f, Radii = null };
+        }
+    }
+
+    /// <summary>
+    /// Measures the rim from wheel vertices: d = distance from the axis line through <paramref name="mean"/>; the outer
+    /// edge is the 95th percentile of d; the ring is every point beyond 0.78 of it; Rc is the ring's median d, the tube
+    /// the outer edge minus Rc, the plane offset the ring's mean distance along the axis; each 15 degree bin holds the
+    /// centreline radius under its own outer edge (Rc plus its 90th percentile of d minus the ring's), with empty bins
+    /// and narrow dips (a bin with only a spoke root and no outer-edge vertex) interpolated from their neighbours, so an
+    /// oval or flat-bottomed wheel keeps its shape.
+    /// </summary>
+    public static RimShape MeasureRim(List<Vector3> points, Vector3 mean, Vector3 axis)
+    {
+        int n = points != null ? points.Count : 0;
+        if (n < 12 || axis.sqrMagnitude < 1e-8f) return RimShape.Round(0.18f);
+        axis.Normalize();
+        Quaternion frame = Quaternion.LookRotation(axis, Mathf.Abs(axis.y) > 0.98f ? Vector3.forward : Vector3.up);
+        Vector3 x = frame * Vector3.right, y = frame * Vector3.up;
+        var d = new float[n];
+        var angle = new float[n];
+        var along = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 q = points[i] - mean;
+            float px = Vector3.Dot(q, x), py = Vector3.Dot(q, y);
+            d[i] = Mathf.Sqrt(px * px + py * py);
+            angle[i] = Mathf.Repeat(Mathf.Atan2(px, py) * Mathf.Rad2Deg, 360f);
+            along[i] = Vector3.Dot(q, axis);
+        }
+        var sorted = (float[])d.Clone();
+        System.Array.Sort(sorted);
+        float rout = sorted[Mathf.Clamp(Mathf.RoundToInt(0.95f * (n - 1)), 0, n - 1)];
+        float threshold = 0.78f * rout;
+
+        var ring = new List<float>(n);
+        var bins = new List<float>[RimShape.Bins];
+        for (int k = 0; k < RimShape.Bins; k++) bins[k] = new List<float>();
+        double plane = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (d[i] <= threshold) continue;
+            ring.Add(d[i]);
+            plane += along[i];
+            bins[Mathf.RoundToInt(angle[i] / 15f) % RimShape.Bins].Add(d[i]);
+        }
+        if (ring.Count < 8) return RimShape.Round(Mathf.Clamp(rout, 0.14f, 0.22f));
+        float rc = Mathf.Clamp(Median(ring), 0.14f, 0.22f);
+        var shape = new RimShape
+        {
+            Rc = rc,
+            Rout = rout,
+            Tube = Mathf.Clamp(rout - rc, 0.012f, 0.025f),
+            PlaneOffset = (float)(plane / ring.Count),
+            Radii = new float[RimShape.Bins]
+        };
+        // Each bin follows the rim's outer edge, where the palm lies: Rc moved by how far the bin's 90th percentile of d
+        // lies from the whole ring's. (A bin's median wanders with the mesh: thumb rests, stitching and spoke roots.)
+        float ringEdge = Percentile(ring, 0.9f);
+        var filled = new bool[RimShape.Bins];
+        for (int k = 0; k < RimShape.Bins; k++)
+        {
+            if (bins[k].Count < 3) continue;
+            shape.Radii[k] = Mathf.Clamp(rc + Percentile(bins[k], 0.9f) - ringEdge, rc * 0.8f, rc * 1.15f);
+            filled[k] = true;
+        }
+        // A bin well inside its neighbours (more than half the tube below the median of the nine bins around it, 120
+        // degrees) has no vertices on the rim's outer edge, only a spoke root (a low-poly rim's long faces skip some
+        // bins): it is treated as empty and interpolated. An oval or a flat bottom changes slowly and widely, and stays.
+        var dips = new bool[RimShape.Bins];
+        var window = new List<float>(9);
+        for (int k = 0; k < RimShape.Bins; k++)
+        {
+            if (!filled[k]) continue;
+            window.Clear();
+            for (int j = -4; j <= 4; j++)
+            {
+                int b = (k + j + RimShape.Bins) % RimShape.Bins;
+                if (filled[b]) window.Add(shape.Radii[b]);
+            }
+            if (window.Count >= 5 && shape.Radii[k] < Median(window) - 0.5f * shape.Tube) dips[k] = true;
+        }
+        int any = 0;
+        for (int k = 0; k < RimShape.Bins; k++)
+        {
+            if (dips[k]) filled[k] = false;
+            if (filled[k]) any++;
+        }
+        for (int k = 0; k < RimShape.Bins; k++)
+        {
+            if (filled[k]) continue;
+            if (any == 0) { shape.Radii[k] = rc; continue; }
+            // Nearest filled bins on both sides, linearly interpolated around the circle.
+            int before = 1, after = 1;
+            while (!filled[(k - before + RimShape.Bins) % RimShape.Bins]) before++;
+            while (!filled[(k + after) % RimShape.Bins]) after++;
+            float a = shape.Radii[(k - before + RimShape.Bins) % RimShape.Bins], b = shape.Radii[(k + after) % RimShape.Bins];
+            shape.Radii[k] = Mathf.Lerp(a, b, before / (float)(before + after));
+        }
+        return shape;
+    }
+
+    private static float Percentile(List<float> values, float p)
+    {
+        values.Sort();
+        return values[Mathf.Clamp(Mathf.RoundToInt(p * (values.Count - 1)), 0, values.Count - 1)];
+    }
+
+    private static float Median(List<float> values)
+    {
+        values.Sort();
+        int count = values.Count;
+        return count % 2 == 1 ? values[count / 2] : 0.5f * (values[count / 2 - 1] + values[count / 2]);
     }
 
     public sealed class Layout
@@ -81,15 +223,32 @@ public static class TestDriveCabin
         if (axis.z < 0.5f) return null;
         best.axis = axis;
         best.radius = radius;
+        best.rim = MeasureRim(points, best.centre, axis);
         return best;
     }
 
-    /// <summary>Least-spread axis of a point set (power iteration on trace·I − C) and the RMS distance from it.</summary>
+    /// <summary>Least-spread axis of a point set (power iteration on trace·I − C) in car space, and the rim's centreline
+    /// radius around it (<see cref="MeasureRim"/>'s Rc). A steering column lies in the car's vertical, lengthwise plane:
+    /// the axis keeps its pitch and loses any yaw (a lopsided hub or spoke set, as on the concept car's wheel, tips the
+    /// least-spread axis sideways by several degrees, which would set the driver's arms askew and wobble the turning
+    /// wheel).</summary>
     public static void Fit(List<Vector3> points, Vector3 mean, out Vector3 axis, out float radius)
+    {
+        axis = LeastSpread(points, mean, null);
+        if (Mathf.Abs(axis.x) < 0.5f)
+        {
+            Vector3 square = new Vector3(0f, axis.y, axis.z);
+            if (square.sqrMagnitude > 1e-6f) axis = square.normalized;
+        }
+        radius = MeasureRim(points, mean, axis).Rc;
+    }
+
+    private static Vector3 LeastSpread(List<Vector3> points, Vector3 mean, bool[] use)
     {
         float xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
         for (int i = 0; i < points.Count; i++)
         {
+            if (use != null && !use[i]) continue;
             Vector3 d = points[i] - mean;
             xx += d.x * d.x; xy += d.x * d.y; xz += d.x * d.z;
             yy += d.y * d.y; yz += d.y * d.z; zz += d.z * d.z;
@@ -104,15 +263,7 @@ public static class TestDriveCabin
             if (length < 1e-9f) break;
             v = next / length;
         }
-        axis = v;
-        double sum = 0;
-        for (int i = 0; i < points.Count; i++)
-        {
-            Vector3 d = points[i] - mean;
-            float along = Vector3.Dot(d, v);
-            sum += Mathf.Max(0f, d.sqrMagnitude - along * along);
-        }
-        radius = points.Count > 0 ? Mathf.Clamp(Mathf.Sqrt((float)(sum / points.Count)), 0.15f, 0.21f) : 0.18f;
+        return v;
     }
 
     /// <summary>Seat cushion height: the 60th percentile of upward faces just ahead of the hip point.</summary>
@@ -184,7 +335,7 @@ public static class TestDriveCabin
             Fit(points, mean, out axis, out radius);
             if (axis.z < 0f) axis = -axis;
             if (axis.z < 0.5f || Mathf.Abs(mean.x) < 0.1f || mean.y < ground + 0.45f) continue;
-            wheel = new SteeringWheel { centre = mean, axis = axis, radius = radius };
+            wheel = new SteeringWheel { centre = mean, axis = axis, radius = radius, rim = MeasureRim(points, mean, axis) };
             break;
         }
         if (wheel == null) wheel = FindWheelIsland(root, renderers, ground, frontZ, rearZ, top, false);
