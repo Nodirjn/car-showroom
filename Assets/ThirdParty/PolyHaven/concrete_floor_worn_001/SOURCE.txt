@@ -1,0 +1,6 @@
+Source: https://polyhaven.com/a/concrete_floor_worn_001 (files: https://api.polyhaven.com/files/concrete_floor_worn_001)
+License: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+Downloaded via the Poly Haven public API (dl.polyhaven.org) on 2026-12-05 (MD5 checked against the API listing).
+Files: concrete_floor_worn_001_diff_2k.jpg, concrete_floor_worn_001_nor_gl_2k.jpg, concrete_floor_worn_001_mask_1k.png
+Changes: concrete_floor_worn_001_mask_1k.png packs metallic (R), ambient occlusion (G), 0 (B) and smoothness (A = 1 - roughness) from the 1k ARM map for URP Lit; the ARM map itself is not included.
+Poly Haven preview renders are NOT included.

@@ -1,0 +1,6 @@
+Source: https://polyhaven.com/a/red_bricks_04 (files: https://api.polyhaven.com/files/red_bricks_04)
+License: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+Downloaded via the Poly Haven public API (dl.polyhaven.org) on 2026-12-05 (MD5 checked against the API listing).
+Files: red_bricks_04_diff_2k.jpg, red_bricks_04_nor_gl_2k.jpg, red_bricks_04_mask_1k.png
+Changes: red_bricks_04_mask_1k.png packs metallic (R), ambient occlusion (G), 0 (B) and smoothness (A = 1 - roughness) from the 1k ARM map for URP Lit; the ARM map itself is not included.
+Poly Haven preview renders are NOT included.

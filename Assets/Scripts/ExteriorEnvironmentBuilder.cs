@@ -265,7 +265,8 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
 
     private void BuildNorthSouthStreet(Transform parent,float x)
     {
-        Box(parent,"North South Asphalt",new Vector3(x,-.018f,(NorthSouthStart+NorthSouthEnd)*.5f),new Vector3(13f,.09f,NorthSouthEnd-NorthSouthStart),asphaltVertical,true);
+        // 4 mm under the east-west asphalt, so the junction squares where they overlap never fight.
+        Box(parent,"North South Asphalt",new Vector3(x,-.022f,(NorthSouthStart+NorthSouthEnd)*.5f),new Vector3(13f,.09f,NorthSouthEnd-NorthSouthStart),asphaltVertical,true);
         for(int side=-1;side<=1;side+=2)
         {
             float curbX=x+side*6.65f,sidewalkX=x+side*11.8f;
@@ -1285,7 +1286,6 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
                 if(gx<2||gy<2)value*=.58f;
                 else value+=((x/64+y/64)%2==0?.025f:-.02f);
             }
-            else if(name=="FacadeStone") value+=((x/32+y/24)%2==0?.035f:-.015f);
             else if(name=="GrassGrain")value+=Mathf.PerlinNoise(x*.09f,y*.09f)*.05f-.025f;
             byte c=(byte)Mathf.Clamp(Mathf.RoundToInt(value*255f),0,255);
             pixels[y*resolution+x]=new Color32(c,c,c,255);
@@ -1305,7 +1305,8 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
         for(int z=0;z<rows;z++)for(int x=0;x<columns;x++)
         {
             float wx=xs[x];float wz=zs[z];
-            float edge=Mathf.Max(Mathf.InverseLerp(125f,210f,Mathf.Abs(wx)),Mathf.Max(Mathf.InverseLerp(-75f,-130f,wz),Mathf.InverseLerp(150f,270f,wz)));
+            // Relief only in the north, where nothing was built; the test drive's streets run on flat ground to the east, west and south.
+            float edge=Mathf.InverseLerp(150f,270f,wz);
             float wave=(Mathf.PerlinNoise((wx+270f)*.018f,(wz+340f)*.021f)-.5f)*2f;
             float y=-.05f+Mathf.Pow(Mathf.Clamp01(edge),2.3f)*Mathf.Max(0f,wave)*1.15f;
             if(x>=x0 && x<=x1 && z>=z0 && z<=z1) y=ShowroomGroundY;

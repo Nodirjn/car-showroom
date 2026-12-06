@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Sky_Blend
+  m_Shader: {fileID: 4800000, guid: 15a791a6bc50a4308acc2f829bf5827b, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _DayTex:
+        m_Texture: {fileID: 2800000, guid: e94e6c86a47f844c09693983764a5596, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NightTex:
+        m_Texture: {fileID: 2800000, guid: debd2ebc7b10f4174a3118d9a897247b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _DayExposure: 1
+    - _DayRotation: 0
+    - _GlowFalloff: 7
+    - _Night: 0
+    - _NightExposure: 0.08
+    - _NightMax: 16
+    - _NightRotation: 0
+    m_Colors:
+    - _DayTint: {r: 0.5, g: 0.5, b: 0.5, a: 0.5}
+    - _GlowColor: {r: 0.035, g: 0.022, b: 0.012, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

@@ -1,0 +1,4 @@
+Source: https://ambientcg.com/view?id=Grass004 (download https://ambientcg.com/get?file=Grass004_1K-JPG.zip)
+License: CC0 1.0 Universal, https://docs.ambientcg.com/license/ ("All ambientCG assets are provided under the Creative Commons CC0 1.0 Universal License.")
+Downloaded from ambientcg.com on 2026-12-05.
+Files: Grass004_1K_Color.jpg and Grass004_1K_NormalGL.jpg (the zip's Grass004_1K-JPG_Color.jpg and _NormalGL.jpg, renamed, unchanged); Grass004_1K_Mask.png packs metallic 0 (R), ambient occlusion (G), 0 (B) and smoothness (A = 1 - roughness) from the zip's AmbientOcclusion and Roughness maps for URP Lit. The other files of the zip (displacement, DX normal, blend/usd/mtlx) are not included.

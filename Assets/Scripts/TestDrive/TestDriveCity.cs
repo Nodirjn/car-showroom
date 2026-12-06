@@ -54,6 +54,37 @@ public static class TestDriveCity
 
     public static readonly List<ShopBuilding> Shops = new List<ShopBuilding>();
 
+    // ------------------------------------------------------------------ hooks for the other city parts
+    /// <summary>Raised in <see cref="Install"/> once the city root exists, before the scene's materials are looked up by
+    /// name (so a handler can swap the scene's materials and the new streets and blocks pick them up).</summary>
+    public static event System.Action PreInstall;
+    /// <summary>Raised with the city root after everything is built and furnished, before it is static-batched.</summary>
+    public static event System.Action<Transform> PreBatch;
+    /// <summary>Raised with the city root at the very end of <see cref="Install"/>.</summary>
+    public static event System.Action<Transform> Installed;
+    /// <summary>When set (before <see cref="Install"/>, e.g. in <see cref="PreInstall"/>), the new buildings pick their
+    /// facade from this palette instead of the scene's four finishes. The pick uses the same random draw either way,
+    /// so the layout of the city does not change.</summary>
+    public static Material[] FacadePalette;
+    /// <summary>The Quest path (Low quality or Android): fewer blocks, cars and lights.</summary>
+    public static bool IsQuest => installed ? quest : QualitySettings.GetQualityLevel() <= 1 || Application.platform == RuntimePlatform.Android;
+    /// <summary>Every building made here, with its kind (shop or office kind, see Kinds).</summary>
+    public static readonly Dictionary<Transform, string> BuildingKinds = new Dictionary<Transform, string>();
+
+    private static void Raise(System.Delegate handlers, Transform arg)
+    {
+        if (handlers == null) return;
+        foreach (System.Delegate h in handlers.GetInvocationList())
+        {
+            try
+            {
+                if (h is System.Action plain) plain();
+                else if (h is System.Action<Transform> withRoot) withRoot(arg);
+            }
+            catch (System.Exception e) { Debug.LogException(e); }
+        }
+    }
+
     public const float OceanZ = -118f, OuterX = 320f, ShoreZ = -147f;
     /// <summary>The walkers' lines on a sidewalk, from the street's centre line; bins, trees and lanterns keep off them.</summary>
     public const float WalkInner = 11.6f, WalkOuter = 13.0f;
@@ -89,6 +120,7 @@ public static class TestDriveCity
         quest = QualitySettings.GetQualityLevel() <= 1 || Application.platform == RuntimePlatform.Android;
         if (GameObject.Find("Rolling City Ground") == null && GameObject.Find("East West Asphalt") == null) return; // no exterior in this scene
         root = new GameObject("City Expansion").transform;
+        Raise(PreInstall, root);
         FindMaterials();
         RegisterExistingStreets();
         ShopWindowsInExistingBuildings();
@@ -102,6 +134,8 @@ public static class TestDriveCity
         Physics.SyncTransforms();
         CollectWalkLines();
         StreetFurniture();
+        SceneRoadRuns();
+        Raise(PreBatch, root);
         Batch(root);
         // Sky and sun for the sea and the shop glass before the time of day takes over.
         Shader.SetGlobalColor("_TestDriveSkyTop", RenderSettings.ambientSkyColor.maxColorComponent > 0.05f ? RenderSettings.ambientSkyColor * 1.3f : new Color(0.45f, 0.6f, 0.8f));
@@ -114,7 +148,11 @@ public static class TestDriveCity
         Shader.SetGlobalFloat("_TestDriveShopLight", 0.8f);
         TestDriveBirds.Install(root, quest);
         TestDriveShopInteriors.Install(root);
-        Debug.Log("[Test Drive] City expansion: " + Streets.Count + " streets, " + ShopDoors.Count + " shop doors.");
+        // What a car can drive into, for the traffic's lanes and look-ahead (TestDriveLaneGuard).
+        Physics.SyncTransforms();
+        TestDriveLaneGuard.CollectSolids();
+        Debug.Log("[Test Drive] City expansion: " + Streets.Count + " streets, " + ShopDoors.Count + " shop doors, " + TestDriveLaneGuard.SolidCount + " solids for the lane guard.");
+        Raise(Installed, root);
     }
 
     // ------------------------------------------------------------------ materials
@@ -282,59 +320,181 @@ public static class TestDriveCity
     private static void BuildStreets()
     {
         var group = Group("New Streets");
-        // Ocean Drive, the avenue and the south street carried out to the outer streets.
-        EastWest(group, OceanZ, -OuterX - HalfRoad, OuterX + HalfRoad, new[] { -OuterX, -96f, 96f, OuterX });
-        EastWest(group, 60f, 140f, OuterX + HalfRoad, new[] { OuterX });
-        EastWest(group, 60f, -OuterX - HalfRoad, -140f, new[] { -OuterX });
-        EastWest(group, -47f, 140f, OuterX + HalfRoad, new[] { OuterX });
-        EastWest(group, -47f, -OuterX - HalfRoad, -140f, new[] { -OuterX });
-        NorthSouth(group, OuterX, OceanZ - HalfRoad, 60f + HalfRoad, new[] { OceanZ, -47f, 60f });
-        NorthSouth(group, -OuterX, OceanZ - HalfRoad, 60f + HalfRoad, new[] { OceanZ, -47f, 60f });
-        NorthSouth(group, 96f, OceanZ, -60f, new[] { OceanZ });
-        NorthSouth(group, -96f, OceanZ, -60f, new[] { OceanZ });
-        foreach (float x in new[] { -OuterX, -96f, 96f, OuterX }) Junctions.Add(new Vector2(x, OceanZ));
+        // The scene's buildings as they stand, so no new street runs through one (TestDriveLaneGuard).
+        Physics.SyncTransforms();
+        TestDriveLaneGuard.CollectSolids();
+        float[] none = new float[0];
+        // The x = -96 street runs on down to the sea. The x = 96 one does not: South Apartments stand across its line.
+        bool westToSea = CarriagewayClear(false, -96f, OceanZ, -60f);
+        // Ocean Drive, the avenue and the south street carried out to the outer streets. Each side of a street has its
+        // own crossings (the sidewalk stops only where a street meets that side).
+        EastWest(group, OceanZ, -OuterX - HalfRoad, OuterX + HalfRoad, westToSea ? new[] { -OuterX, -96f, OuterX } : new[] { -OuterX, OuterX }, none);
+        EastWest(group, 60f, 140f, OuterX + HalfRoad, none, new[] { OuterX });
+        EastWest(group, 60f, -OuterX - HalfRoad, -140f, none, new[] { -OuterX });
+        EastWest(group, -47f, 140f, OuterX + HalfRoad, new[] { OuterX }, new[] { OuterX });
+        EastWest(group, -47f, -OuterX - HalfRoad, -140f, new[] { -OuterX }, new[] { -OuterX });
+        NorthSouth(group, OuterX, OceanZ - HalfRoad, 60f + HalfRoad, new[] { OceanZ, -47f, 60f }, none);
+        NorthSouth(group, -OuterX, OceanZ - HalfRoad, 60f + HalfRoad, none, new[] { OceanZ, -47f, 60f });
+        if (westToSea) NorthSouth(group, -96f, OceanZ, -60f, new[] { OceanZ }, new[] { OceanZ });
+        foreach (float x in westToSea ? new[] { -OuterX, -96f, OuterX } : new[] { -OuterX, OuterX }) Junctions.Add(new Vector2(x, OceanZ));
         foreach (float x in new[] { -OuterX, OuterX }) { Junctions.Add(new Vector2(x, -47f)); Junctions.Add(new Vector2(x, 60f)); }
     }
 
-    private static void EastWest(Transform parent, float z, float x0, float x1, float[] crossings)
+    /// <summary>No solid (a building, a wall) on the carriageway: 6.3 m either side of the centre line, 0.3-1.9 m up.</summary>
+    private static bool CarriagewayClear(bool eastWest, float centre, float from, float to)
     {
+        if (to < from) { float t = from; from = to; to = t; }
+        float mid = (from + to) * 0.5f, half = (to - from) * 0.5f;
+        Vector3 c = eastWest ? new Vector3(mid, 1.1f, centre) : new Vector3(centre, 1.1f, mid);
+        Vector3 extents = eastWest ? new Vector3(half, 0.8f, 6.3f) : new Vector3(6.3f, 0.8f, half);
+        foreach (Collider hit in Physics.OverlapBox(c, extents, Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (!TestDriveLaneGuard.Contains(hit)) continue;
+            Debug.LogWarning("[Test Drive] Street " + (eastWest ? "z = " : "x = ") + centre + " from " + from + " to " + to +
+                             " not built: its carriageway runs into " + TestDriveLaneGuard.Describe(hit) + ".");
+            return false;
+        }
+        return true;
+    }
+
+    private static bool EastWest(Transform parent, float z, float x0, float x1, float[] north, float[] south)
+    {
+        if (!CarriagewayClear(true, z, x0, x1)) return false;
         Streets.Add(new Street { eastWest = true, centre = z, from = x0, to = x1 });
-        float mid = (x0 + x1) * 0.5f, len = x1 - x0;
-        Box(parent, "East West Asphalt", new Vector3(mid, -0.018f, z), new Vector3(len, 0.09f, 13f), asphalt, true);
+        float[] crossings = Union(north, south);
+        Slab(parent, "East West Asphalt", true, z, x0, x1, -0.018f, 0.09f, 13f, asphalt, true);
         for (int side = -1; side <= 1; side += 2)
         {
-            foreach (Vector2 run in Runs(x0, x1, crossings, 6.8f))
-                Box(parent, "Raised Granite Curb", new Vector3((run.x + run.y) * 0.5f, 0.035f, z + side * 6.65f), new Vector3(run.y - run.x, 0.22f, 0.3f), curb, false);
-            foreach (Vector2 run in Runs(x0, x1, crossings, 13.8f))
-                Box(parent, "Concrete Sidewalk", new Vector3((run.x + run.y) * 0.5f, 0.015f, z + side * SidewalkOffset), new Vector3(run.y - run.x, 0.08f, 4f), sidewalk, true);
+            float[] gaps = side > 0 ? north : south;
+            foreach (Vector2 run in Runs(x0, x1, gaps, 6.8f))
+                Slab(parent, "Raised Granite Curb", true, z + side * 6.65f, run.x, run.y, 0.035f, 0.22f, 0.3f, curb, false);
+            foreach (Vector2 run in Runs(x0, x1, gaps, 13.8f))
+                Slab(parent, "Concrete Sidewalk", true, z + side * SidewalkOffset, run.x, run.y, 0.015f, 0.08f, 4f, sidewalk, true);
         }
+        // Markings 4 mm proud of the asphalt (top 0.027).
         for (float x = x0 + 4f; x < x1 - 4f; x += 7.5f)
         {
             if (Near(x, crossings, 8.6f)) continue;
-            Box(parent, "Broken Center Line", new Vector3(x, 0.032f, z), new Vector3(4.2f, 0.018f, 0.13f), line, false);
-            Box(parent, "Lane Dash", new Vector3(x, 0.032f, z - 3.7f), new Vector3(2.7f, 0.016f, 0.1f), line, false);
-            Box(parent, "Lane Dash", new Vector3(x, 0.032f, z + 3.7f), new Vector3(2.7f, 0.016f, 0.1f), line, false);
+            Box(parent, "Broken Center Line", new Vector3(x, MarkY, z), new Vector3(4.2f, MarkH, 0.13f), line, false);
+            Box(parent, "Lane Dash", new Vector3(x, MarkY, z - 3.7f), new Vector3(2.7f, MarkH, 0.1f), line, false);
+            Box(parent, "Lane Dash", new Vector3(x, MarkY, z + 3.7f), new Vector3(2.7f, MarkH, 0.1f), line, false);
         }
+        return true;
     }
 
-    private static void NorthSouth(Transform parent, float x, float z0, float z1, float[] crossings)
+    private static bool NorthSouth(Transform parent, float x, float z0, float z1, float[] west, float[] east)
     {
         if (z1 < z0) { float t = z0; z0 = z1; z1 = t; }
+        if (!CarriagewayClear(false, x, z0, z1)) return false;
         Streets.Add(new Street { eastWest = false, centre = x, from = z0, to = z1 });
-        float mid = (z0 + z1) * 0.5f, len = z1 - z0;
-        Box(parent, "North South Asphalt", new Vector3(x, -0.017f, mid), new Vector3(13f, 0.09f, len), asphalt, true);
+        float[] crossings = Union(west, east);
+        // The asphalt runs between the crossings, which keep the east-west asphalt, so the two never lie one on the other.
+        foreach (Vector2 run in Runs(z0, z1, crossings, HalfRoad))
+            Slab(parent, "North South Asphalt", false, x, run.x, run.y, -0.018f, 0.09f, 13f, asphalt, true);
         for (int side = -1; side <= 1; side += 2)
         {
-            foreach (Vector2 run in Runs(z0, z1, crossings, 6.8f))
-                Box(parent, "Raised Granite Curb", new Vector3(x + side * 6.65f, 0.035f, (run.x + run.y) * 0.5f), new Vector3(0.3f, 0.22f, run.y - run.x), curb, false);
-            foreach (Vector2 run in Runs(z0, z1, crossings, 13.8f))
-                Box(parent, "Concrete Sidewalk", new Vector3(x + side * SidewalkOffset, 0.015f, (run.x + run.y) * 0.5f), new Vector3(4f, 0.08f, run.y - run.x), sidewalk, true);
+            float[] gaps = side < 0 ? west : east;
+            foreach (Vector2 run in Runs(z0, z1, gaps, 6.8f))
+                Slab(parent, "Raised Granite Curb", false, x + side * 6.65f, run.x, run.y, 0.035f, 0.22f, 0.3f, curb, false);
+            // To the cross street's curb line, so the sidewalk fills the corner square.
+            foreach (Vector2 run in Runs(z0, z1, gaps, 6.8f))
+                Slab(parent, "Concrete Sidewalk", false, x + side * SidewalkOffset, run.x, run.y, 0.015f, 0.08f, 4f, sidewalk, true);
         }
         for (float z = z0 + 4f; z < z1 - 4f; z += 7.5f)
         {
             if (Near(z, crossings, 8.6f)) continue;
-            Box(parent, "Broken Center Line", new Vector3(x, 0.033f, z), new Vector3(0.13f, 0.018f, 4.2f), line, false);
+            Box(parent, "Broken Center Line", new Vector3(x, MarkY, z), new Vector3(0.13f, MarkH, 4.2f), line, false);
         }
+        return true;
+    }
+
+    private const float MarkY = 0.029f, MarkH = 0.004f;
+
+    /// <summary>
+    /// Every slab of a street (asphalt, curb, sidewalk) in pieces of at most <see cref="SlabLength"/> along it: the Quest's
+    /// forward renderer lights each object with at most four lights, and a 650 m slab would get four lanterns along its
+    /// whole length. One collider keeps the whole length (no seams for the wheels or the walkers).
+    /// </summary>
+    private static void Slab(Transform parent, string name, bool alongX, float lateral, float a, float b, float y, float height, float width, Material m, bool collider)
+    {
+        if (b < a) { float t = a; a = b; b = t; }
+        float length = b - a;
+        if (length < 0.01f) return;
+        if (collider)
+        {
+            var c = new GameObject(name);
+            c.transform.SetParent(parent, false);
+            c.transform.localPosition = alongX ? new Vector3((a + b) * 0.5f, y, lateral) : new Vector3(lateral, y, (a + b) * 0.5f);
+            c.transform.localScale = alongX ? new Vector3(length, height, width) : new Vector3(width, height, length);
+            c.AddComponent<BoxCollider>();
+            c.isStatic = true;
+        }
+        int pieces = Mathf.Max(1, Mathf.CeilToInt(length / SlabLength - 1e-3f));
+        float step = length / pieces;
+        for (int i = 0; i < pieces; i++)
+        {
+            float mid = a + step * (i + 0.5f);
+            Vector3 p = alongX ? new Vector3(mid, y, lateral) : new Vector3(lateral, y, mid);
+            Vector3 size = alongX ? new Vector3(step, height, width) : new Vector3(width, height, step);
+            Box(parent, name, p, size, m, false);
+        }
+    }
+
+    private const float SlabLength = 26f;   // the lantern spacing (StreetFurniture)
+
+    private static float[] Union(float[] a, float[] b)
+    {
+        var list = new List<float>(a);
+        foreach (float v in b) if (!list.Contains(v)) list.Add(v);
+        return list.ToArray();
+    }
+
+    /// <summary>
+    /// The scene's own road slabs: its north-south asphalt lay across the east-west asphalt at the same height (six
+    /// coplanar squares at the old junctions), so it is drawn again in runs between the crossings and the long slab only
+    /// keeps its collider. On the Quest every scene slab is drawn in pieces of at most 26 m (four lights per object).
+    /// The pieces are renderers only, under 'Quest Road Segments' (Quest) or 'Scene Road Runs' (desktop).
+    /// </summary>
+    private static void SceneRoadRuns()
+    {
+        Transform group = null;
+        int made = 0, hidden = 0;
+        foreach (MeshRenderer r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            bool northSouth = r.name == "North South Asphalt", eastWest = r.name == "East West Asphalt";
+            if (!northSouth && !eastWest || !r.enabled || r.transform.IsChildOf(root)) continue;
+            if (eastWest && !quest) continue;
+            Transform t = r.transform;
+            Vector3 p = t.position, s = t.lossyScale;
+            if (Mathf.Abs(t.eulerAngles.y) > 0.5f && Mathf.Abs(t.eulerAngles.y - 360f) > 0.5f) continue;   // only axis-aligned slabs
+            if (group == null) group = Group(quest ? "Quest Road Segments" : "Scene Road Runs");
+            var runs = new List<Vector2>();
+            if (northSouth)
+            {
+                var crossings = new List<float>();
+                foreach (Street st in Streets)
+                    if (st.eastWest && p.x >= st.from && p.x <= st.to) crossings.Add(st.centre);
+                runs = Runs(p.z - s.z * 0.5f, p.z + s.z * 0.5f, crossings.ToArray(), HalfRoad);
+            }
+            else runs.Add(new Vector2(p.x - s.x * 0.5f, p.x + s.x * 0.5f));
+            foreach (Vector2 run in runs)
+            {
+                float length = run.y - run.x;
+                int pieces = quest ? Mathf.Max(1, Mathf.CeilToInt(length / SlabLength - 1e-3f)) : 1;
+                float step = length / pieces;
+                for (int i = 0; i < pieces; i++)
+                {
+                    float mid = run.x + step * (i + 0.5f);
+                    if (northSouth)
+                        Box(group, r.name, new Vector3(p.x, p.y, mid), new Vector3(s.x, s.y, step), r.sharedMaterial, false);
+                    else Box(group, r.name, new Vector3(mid, p.y, p.z), new Vector3(step, s.y, s.z), r.sharedMaterial, false);
+                    made++;
+                }
+            }
+            r.enabled = false;
+            hidden++;
+        }
+        if (hidden > 0) Debug.Log("[Test Drive] Scene road slabs: " + hidden + " redrawn as " + made + " pieces (" + (quest ? "Quest, 26 m" : "between the crossings") + ").");
     }
 
     private static List<Vector2> Runs(float a, float b, float[] gaps, float halfGap)
@@ -368,17 +528,25 @@ public static class TestDriveCity
         // East and west of the old district, and a wide apron round everything so the edge of the world is far away.
         // Grass with its texture repeating every 4 m (a stretched box made it one flat grey colour).
         Material lawn = Lit(new Color(0.3f, 0.45f, 0.22f), 0f, 0.12f);
-        if (grass != null && grass.HasProperty("_BaseMap") && grass.GetTexture("_BaseMap") != null)
+        // A world-mapped grass (Aurelle/World Box Lit) tiles by itself; a copy with a texture scale would fight that.
+        if (WorldMapped(grass)) lawn = grass;
+        else if (grass != null && grass.HasProperty("_BaseMap") && grass.GetTexture("_BaseMap") != null)
         {
             lawn = new Material(grass) { name = "Tiled City Grass" };
             lawn.SetTextureScale("_BaseMap", Vector2.one);
             lawn.SetColor("_BaseColor", grass.GetColor("_BaseColor") * new Color(0.95f, 1.08f, 0.9f));
         }
-        Plane(group, "Outer City Ground", new Rect(-700f, -140f, 1400f, 520f), -0.06f, lawn);
-        Plane(group, "East District Ground", new Rect(OuterX - 118f, -135f, 160f, 230f), 0.005f, lawn);
-        Plane(group, "West District Ground", new Rect(-OuterX - 42f, -135f, 160f, 230f), 0.005f, lawn);
-        Plane(group, "Ocean Drive Verge", new Rect(-OuterX - 15f, OceanZ - 12f, 2 * OuterX + 30f, 30f), 0.004f, lawn);
+        // The grass stops under the promenade (its sea edge is at z -131.8), so the beach is sand right up to it.
+        Plane(group, "Outer City Ground", new Rect(-700f, PromenadeEdge, 1400f, 380f - PromenadeEdge), -0.06f, lawn);
+        Plane(group, "East District Ground", new Rect(OuterX - 118f, PromenadeEdge, 160f, 95f - PromenadeEdge), 0.005f, lawn);
+        Plane(group, "West District Ground", new Rect(-OuterX - 42f, PromenadeEdge, 160f, 95f - PromenadeEdge), 0.005f, lawn);
+        // 5 mm under the district grounds where they overlap (no coplanar fight).
+        Plane(group, "Ocean Drive Verge", new Rect(-OuterX - 15f, OceanZ - 12f, 2 * OuterX + 30f, 30f), 0f, lawn);
     }
+
+    private const float PromenadeEdge = -131.6f;
+
+    private static bool WorldMapped(Material m) => m != null && m.shader != null && m.shader.name == "Aurelle/World Box Lit";
 
     private static void Plane(Transform parent, string name, Rect r, float y, Material m)
     {
@@ -406,7 +574,8 @@ public static class TestDriveCity
         var random = new System.Random(2026);
         int kindIndex = 0, made = 0;
         // Ocean Drive's north side faces the sea (yaw 180: front towards -z).
-        foreach (Vector2 span in new[] { new Vector2(-306f, -112f), new Vector2(-80f, 80f), new Vector2(112f, 306f) })
+        // The east part starts at x 84 (no street at x 96 down to the sea); its houses stand 5 m clear of South Apartments.
+        foreach (Vector2 span in new[] { new Vector2(-306f, -112f), new Vector2(-80f, 80f), new Vector2(84f, 306f) })
             made += Row(group, span, OceanZ + HalfRoad + 5.5f, 180f, random, ref kindIndex, true);
         {
             foreach (float side in new[] { 1f, -1f })
@@ -437,7 +606,9 @@ public static class TestDriveCity
             string kind = seaside && random.NextDouble() < 0.45 ? (random.NextDouble() < 0.5 ? "surf" : "cafe") : Kinds[kindIndex++ % Kinds.Length];
             string[] names = SignNames[kind];
             string sign = names[random.Next(names.Length)];
-            Material wall = new[] { wallCream, wallBlue, wallWarm, wallGraphite }[random.Next(4)];
+            Material wall = FacadePalette != null && FacadePalette.Length > 0
+                ? FacadePalette[random.Next(FacadePalette.Length)]
+                : new[] { wallCream, wallBlue, wallWarm, wallGraphite }[random.Next(4)];
             float centreZ = frontZ + (yaw > 90f ? depth * 0.5f : -depth * 0.5f);
             Building(parent, sign, new Vector3(x + width * 0.5f, 0f, centreZ), yaw, width, depth, height, floors, wall, kind, sign);
             count++;
@@ -453,6 +624,7 @@ public static class TestDriveCity
         b.SetParent(parent, false);
         b.localPosition = position;
         b.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        BuildingKinds[b] = kind;
         float front = depth * 0.5f;
         Box(b, "Facade Mass", new Vector3(0f, height * 0.5f, 0f), new Vector3(width, height, depth), wall, true);
         Box(b, "Ground Floor Plinth", new Vector3(0f, 0.24f, 0f), new Vector3(width + 0.25f, 0.48f, depth + 0.2f), plinth, false);
@@ -493,10 +665,14 @@ public static class TestDriveCity
             float level = floor * (height / floors);
             Box(b, "Continuous Floor Reveal", new Vector3(0f, level, 0f), new Vector3(width + 0.1f, 0.1f, depth + 0.1f), metal, false);
             float h = Mathf.Min(1.75f, height / floors * 0.54f);
+            // Office towers (5 floors and up) get a curtain wall: the front windows fill the bays edge to edge.
+            bool curtain = kind == "office" && floors >= 5;
+            float storey = height / floors;
             for (int i = 0; i < bays; i++)
             {
                 float x = -width * 0.5f + bay * (i + 0.5f);
-                Box(b, "Upper Floor Window", new Vector3(x, level + (height / floors) * 0.53f, front + 0.045f), new Vector3(bay * 0.69f, h, 0.08f), glass, false);
+                if (curtain) Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.5f, front + 0.045f), new Vector3(bay - 0.12f, storey - 0.55f, 0.08f), glass, false);
+                else Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.53f, front + 0.045f), new Vector3(bay * 0.69f, h, 0.08f), glass, false);
             }
             // The side facing the next street gets windows too, on the corner buildings' long faces.
             for (float z = -depth * 0.5f + 2f; z < depth * 0.5f - 1.5f; z += 3.4f)
@@ -534,18 +710,20 @@ public static class TestDriveCity
     private static void BuildBeach()
     {
         var group = Group("Beach and Sea");
+        // The umbrellas and towers keep to the city's width; the sand runs the whole width of the outer ground.
         float x0 = -OuterX - 25f, x1 = OuterX + 25f, top = OceanZ - 13.9f, bottom = -205f;
-        // Sand: from the promenade's edge down under the water line.
+        float sandX0 = -700f, sandX1 = 700f, sandTop = PromenadeEdge + 0.1f;   // tucked 0.3 m under the promenade
+        // Sand: from under the promenade's edge down under the water line.
         var mesh = new Mesh { name = "Beach Sand" };
-        int nx = 40, nz = 14;
+        int nx = 110, nz = 14;
         var v = new Vector3[(nx + 1) * (nz + 1)];
         var uv = new Vector2[v.Length];
         var tris = new List<int>();
         for (int j = 0; j <= nz; j++)
             for (int i = 0; i <= nx; i++)
             {
-                float x = Mathf.Lerp(x0, x1, i / (float)nx), z = Mathf.Lerp(top, bottom, j / (float)nz);
-                float depthIn = (top - z);
+                float x = Mathf.Lerp(sandX0, sandX1, i / (float)nx), z = Mathf.Lerp(sandTop, bottom, j / (float)nz);
+                float depthIn = Mathf.Max(0f, top - z);
                 float y = 0.02f - depthIn * 0.024f - Mathf.Max(0f, depthIn - 18f) * 0.03f + Mathf.Sin(x * 0.07f) * 0.08f * Mathf.Clamp01(depthIn / 8f);
                 v[j * (nx + 1) + i] = new Vector3(x, y, z);
                 uv[j * (nx + 1) + i] = new Vector2(x * 0.25f, z * 0.25f);
@@ -642,8 +820,12 @@ public static class TestDriveCity
         var park = new GameObject(large ? "City Park" : "Pocket Park").transform;
         park.SetParent(parent, false);
         Vector3 c = new Vector3(area.center.x, Ground(area.center.x, area.center.y), area.center.y);
-        Material lawn = Lit(new Color(0.24f, 0.42f, 0.18f), 0f, 0.15f), path = Lit(new Color(0.72f, 0.66f, 0.56f), 0f, 0.2f);
-        Material border = Lit(new Color(0.55f, 0.55f, 0.52f), 0f, 0.3f), rubber = Lit(new Color(0.55f, 0.18f, 0.15f), 0f, 0.1f);
+        // The city's own grass (when it is the world-mapped one) and sidewalk; the kerb in the curb concrete.
+        Material lawn = WorldMapped(grass) ? grass : Lit(new Color(0.24f, 0.42f, 0.18f), 0f, 0.15f);
+        Material path = sidewalk != null ? sidewalk : Lit(new Color(0.72f, 0.66f, 0.56f), 0f, 0.2f);
+        Material border = Resources.Load<Material>("TestDrive/CitySurfaces/Curb_Concrete");
+        if (border == null) border = Lit(new Color(0.55f, 0.55f, 0.52f), 0f, 0.3f);
+        Material rubber = Lit(new Color(0.55f, 0.18f, 0.15f), 0f, 0.1f);
         Box(park, "Park Lawn", new Vector3(c.x, c.y + 0.03f, c.z), new Vector3(area.width, 0.06f, area.height), lawn, true);
         Box(park, "Park Kerb", new Vector3(c.x, c.y + 0.07f, area.yMin), new Vector3(area.width, 0.14f, 0.2f), border, false);
         Box(park, "Park Kerb", new Vector3(c.x, c.y + 0.07f, area.yMax), new Vector3(area.width, 0.14f, 0.2f), border, false);
@@ -660,18 +842,16 @@ public static class TestDriveCity
             Court(park, new Vector3(c.x + area.width * 0.28f, c.y, c.z + area.height * 0.22f));
         }
         // Trees round the edges and benches along the paths.
-        GameObject tree = null;
-        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
-            if (t.name == "Street Tree" && t.Find("Generated Tree") != null) { tree = t.gameObject; break; }
+        List<GameObject> trees = TreeTemplates();
         GameObject bench = GameObject.Find("Street Bench");
         var random = new System.Random((int)(area.x * 7 + area.y));
         for (float x = area.xMin + 4f; x < area.xMax - 3f; x += large ? 13f : 11f)
             foreach (float z in new[] { area.yMin + 2.2f, area.yMax - 2.2f })
             {
-                if (tree == null) break;
+                if (trees.Count == 0) break;
                 Vector3 p = new Vector3(x + (float)(random.NextDouble() - 0.5) * 3f, 0f, z);
                 if (Mathf.Abs(p.x - play.x) < 8f && Mathf.Abs(p.z - play.z) < 7f) continue;
-                GameObject copy = Object.Instantiate(tree, park);
+                GameObject copy = Object.Instantiate(TreeAt(trees, p), park);
                 copy.transform.position = new Vector3(p.x, Ground(p.x, p.z), p.z);
                 copy.transform.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
             }
@@ -890,9 +1070,7 @@ public static class TestDriveCity
     {
         var group = Group("Bins, Lanterns and Trees");
         GameObject lantern = GameObject.Find("Warm LED Street Lantern");
-        GameObject tree = null;
-        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
-            if (t.name == "Street Tree" && t.Find("Generated Tree") != null) { tree = t.gameObject; break; }
+        List<GameObject> trees = TreeTemplates();
         Material binGreen = Lit(new Color(0.12f, 0.25f, 0.16f), 0.3f, 0.35f), binBlack = Lit(new Color(0.05f, 0.05f, 0.05f), 0.2f, 0.3f);
         Material binBlue = Lit(new Color(0.1f, 0.25f, 0.55f), 0f, 0.4f);
         var random = new System.Random(77);
@@ -916,7 +1094,7 @@ public static class TestDriveCity
                     if (s.eastWest && Mathf.Approximately(s.centre, OceanZ) && side < 0) continue;
                     if (!isNew) continue;
                     if (lantern != null && ((int)(a / 26f) % 2 == 0)) Place(lantern, group, s, a + 6f, side, 7.65f, true);
-                    else if (tree != null) Place(tree, group, s, a + 6f, side, 8.6f, false);
+                    else if (trees.Count > 0) Place(TreeAt(trees, StreetPoint(s, a + 6f, side * 8.6f)), group, s, a + 6f, side, 8.6f, false);
                 }
             }
         }
@@ -933,6 +1111,30 @@ public static class TestDriveCity
             if ((p - j).sqrMagnitude < d * d) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// The scene's street trees, already replaced by generated ones (<see cref="TestDriveTrees"/>: three oak models at
+    /// several sizes and turns), in a fixed order. The new streets and the parks copy them, picked by position, so the
+    /// trees vary along a street and stay the same from run to run.
+    /// </summary>
+    private static List<GameObject> TreeTemplates()
+    {
+        var list = new List<GameObject>();
+        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (t.name == "Street Tree" && t.Find("Generated Tree") != null) list.Add(t.gameObject);
+        list.Sort((a, b) =>
+        {
+            Vector3 p = a.transform.position, q = b.transform.position;
+            return p.x != q.x ? p.x.CompareTo(q.x) : p.z.CompareTo(q.z);
+        });
+        return list;
+    }
+
+    private static GameObject TreeAt(List<GameObject> templates, Vector3 p)
+    {
+        uint hash = (uint)(Mathf.RoundToInt(p.x * 3.1f) * 73856093) ^ (uint)(Mathf.RoundToInt(p.z * 2.3f) * 19349663);
+        return templates[(int)(hash % (uint)templates.Count)];
     }
 
     private static Vector3 StreetPoint(Street s, float along, float lateral)
@@ -1185,7 +1387,10 @@ public static class TestDriveCity
         go.transform.SetParent(parent, false);
         go.transform.localPosition = local;
         go.transform.localScale = size;
-        go.GetComponent<Renderer>().sharedMaterial = material;
+        Renderer renderer = go.GetComponent<Renderer>();
+        renderer.sharedMaterial = material;
+        // Flat slabs (roads, sidewalks, markings, lawns) cast no shadow worth its cost.
+        if (size.y < 0.1f) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         go.isStatic = true;
         return go;
     }
