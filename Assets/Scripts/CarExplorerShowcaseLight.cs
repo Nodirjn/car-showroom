@@ -3,22 +3,27 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
-/// Exhibit lighting of the exploded showcase and the assembly sequence: the hall dims by about half a stop through a
-/// runtime global volume (exposure, a little more contrast and vignette) while the hero rig's key and rims rise so the
-/// car's lit side stays as bright as at rest, and four warm uplights at the podium ring light the car and the
-/// undersides of the lifted parts, like a lit display base. It fades with the move and ends with every rig light back
-/// at exactly its rest intensity and the volume and uplights off. Desktop high tier with post-processing only: Quest
-/// (level 1, no post) and PC VR (its XR camera renders no post, so a dimmed exposure could not apply) never get it.
+/// Exhibit lighting of the exploded showcase and the assembly sequence: the hall dims by about a third of a stop
+/// through a runtime global volume (exposure, a little more contrast and vignette) while the hero rig's key and rims
+/// rise so the car's lit side stays as bright as at rest, the key's shadow softens so the parts under the lifted tiers
+/// (the V6's block under its heads and valvetrain, the bay under the body) still read, four warm uplights at the
+/// podium ring light the car and the undersides of the lifted parts, like a lit display base, and a top light high in
+/// front of the car lights the powertrain's front. It fades with the move and ends with every rig light back at
+/// exactly its rest intensity and shadow strength and the volume, the uplights and the top light off. Desktop high
+/// tier with post-processing only: Quest (level 1, no post) and PC VR (its XR camera renders no post, so a dimmed
+/// exposure could not apply) never get it.
 /// Allocation-free after the first use; the rig lights may be missing (each is skipped).
 /// </summary>
 public sealed partial class CarExplorerController
 {
     private const string ExhibitVolumeName = "Car Explorer Exhibit Volume";
     private const string ExhibitUplightName = "Car Explorer Exhibit Uplight ";
+    private const string ExhibitFrontName = "Car Explorer Exhibit Front";
     private const int ExhibitUplightCount = 4;
     private const float ExhibitFadeSeconds = 1.2f;
-    // Volume: exposure and contrast relative to the hall's own post volume, and the vignette it fades to.
-    private const float ExhibitExposureDrop = 0.5f;
+    // Volume: exposure and contrast relative to the hall's own post volume, and the vignette it fades to. A third of a
+    // stop: at half a stop the V6's cast aluminium sat at 22-30 of 255 in the exploded close-up (A5).
+    private const float ExhibitExposureDrop = 0.3f;
     private const float ExhibitContrastRise = 4f;
     private const float ExhibitVignette = 0.3f;
     private const float ExhibitVignetteSmoothness = 0.45f;
@@ -27,6 +32,10 @@ public sealed partial class CarExplorerController
     // Rig: the key rises more than the rims, so the key-lit parts keep their brightness under the lower exposure.
     private const float ExhibitKeyRise = 0.6f;
     private const float ExhibitRimRise = 0.4f;
+    // The key's shadow strength in the full exhibit look (at most; its rest strength when that is lower): the key
+    // stands high front-left, so in the exploded layout every lifted tier shades the one under it, and at full strength
+    // the V6's block and plenum read nearly black.
+    private const float ExhibitKeyShadowStrength = 0.5f;
     // Uplights: on a ring at the podium's edge just above the deck, aimed at a point over the car. The aim sits high
     // and the cone is wide, so the beams reach the undersides of the lifted tiers (the roof at about 2.9 m, the front
     // section at about 1.5 m), not only the chassis and the cabin under them.
@@ -40,6 +49,21 @@ public sealed partial class CarExplorerController
     private const float ExhibitUplightIntensity = 10f;
     // The lower cone edge stays this far above the deck plane, so the deck gets no hotspot.
     private const float ExhibitUplightDeckClearance = 2f;
+    // Front top light: the key hangs 4 m to the car's left and about level with its nose (RenderSetup keeps its image
+    // in the clear coat off the nose), so in the exploded layout it rakes along the V6 instead of lighting its front,
+    // and the block, the bores and the pistons under the lifted front section read dark in the close-up (A5: the V6's
+    // box at a mean of 39 of 255, its metal at a median of 44). A shadowless spot high over the deck in front of the
+    // car (metres ahead of the car's centre and above the deck), aimed down at the powertrain's front, brings them to
+    // 57 and 52 (block face 54); steep enough that the pistons' crowns do not mirror it into the A5 eye (a lower,
+    // flatter light clipped them).
+    private const float ExhibitFrontAhead = 4.15f;
+    private const float ExhibitFrontHeight = 4.8f;
+    private const float ExhibitFrontAimAhead = 1.65f;
+    private const float ExhibitFrontAimHeight = 0.68f;
+    private const float ExhibitFrontSpotAngle = 36f;
+    private const float ExhibitFrontInnerSpotAngle = 18f;
+    private const float ExhibitFrontRange = 7f;
+    private const float ExhibitFrontIntensity = 16f;
 
     // 0 at rest, 1 in the full exhibit look.
     private float exhibitLevel;
@@ -50,10 +74,13 @@ public sealed partial class CarExplorerController
     // Key, rim, rim right, and their intensities when the exhibit look started from rest.
     private readonly Light[] exhibitRig = new Light[3];
     private readonly float[] exhibitRigRest = new float[3];
+    // The key's shadow strength when the exhibit look started from rest.
+    private float exhibitKeyShadowRest;
     private GameObject exhibitVolumeObject;
     private Volume exhibitVolume;
     private VolumeProfile exhibitProfile;
     private readonly Light[] exhibitUplights = new Light[ExhibitUplightCount];
+    private Light exhibitFront;
 
     // Modelled on UpdateXRayLight: on in the exploded view and while the assembly sequence plays, fading over
     // ExhibitFadeSeconds.
@@ -79,6 +106,8 @@ public sealed partial class CarExplorerController
             for (int i = 0; i < exhibitRig.Length; i++)
                 if (exhibitRig[i] != null)
                     exhibitRigRest[i] = exhibitRig[i].intensity;
+            if (exhibitRig[0] != null)
+                exhibitKeyShadowRest = exhibitRig[0].shadowStrength;
         }
         exhibitLevel = Mathf.MoveTowards(exhibitLevel, target, Time.deltaTime / ExhibitFadeSeconds);
         if (exhibitLevel <= 0f)
@@ -95,6 +124,9 @@ public sealed partial class CarExplorerController
         for (int i = 0; i < exhibitRig.Length; i++)
             if (exhibitRig[i] != null)
                 exhibitRig[i].intensity = exhibitRigRest[i] * (1f + (i == 0 ? ExhibitKeyRise : ExhibitRimRise) * k);
+        if (exhibitRig[0] != null)
+            exhibitRig[0].shadowStrength = Mathf.Lerp(exhibitKeyShadowRest,
+                Mathf.Min(exhibitKeyShadowRest, ExhibitKeyShadowStrength), k);
         for (int i = 0; i < exhibitUplights.Length; i++)
         {
             Light uplight = exhibitUplights[i];
@@ -102,15 +134,23 @@ public sealed partial class CarExplorerController
             uplight.intensity = ExhibitUplightIntensity * k;
             uplight.enabled = true;
         }
+        if (exhibitFront != null)
+        {
+            exhibitFront.intensity = ExhibitFrontIntensity * k;
+            exhibitFront.enabled = true;
+        }
     }
 
-    // Every rig light at exactly its rest intensity (plain assignment), the volume and the uplights off.
+    // Every rig light at exactly its rest intensity and the key at its rest shadow strength (plain assignment), the
+    // volume, the uplights and the top light off.
     private void RestoreExhibitRest()
     {
         exhibitLevel = 0f;
         for (int i = 0; i < exhibitRig.Length; i++)
             if (exhibitRig[i] != null)
                 exhibitRig[i].intensity = exhibitRigRest[i];
+        if (exhibitRig[0] != null)
+            exhibitRig[0].shadowStrength = exhibitKeyShadowRest;
         if (exhibitVolume != null)
         {
             exhibitVolume.weight = 0f;
@@ -121,6 +161,11 @@ public sealed partial class CarExplorerController
             if (exhibitUplights[i] == null) continue;
             exhibitUplights[i].intensity = 0f;
             exhibitUplights[i].enabled = false;
+        }
+        if (exhibitFront != null)
+        {
+            exhibitFront.intensity = 0f;
+            exhibitFront.enabled = false;
         }
     }
 
@@ -148,6 +193,9 @@ public sealed partial class CarExplorerController
         for (int i = 0; i < exhibitUplights.Length; i++)
             if (exhibitUplights[i] != null)
                 Destroy(exhibitUplights[i].gameObject);
+        if (exhibitFront != null)
+            Destroy(exhibitFront.gameObject);
+        exhibitFront = null;
         exhibitVolumeObject = null;
         exhibitVolume = null;
         exhibitProfile = null;
@@ -232,6 +280,27 @@ public sealed partial class CarExplorerController
             lightObject.SetActive(true);
             exhibitUplights[i] = uplight;
         }
+
+        Vector3 frontPosition = carRestCenter + carForward * ExhibitFrontAhead;
+        frontPosition.y = center.y + ExhibitFrontHeight;
+        Vector3 frontAim = carRestCenter + carForward * ExhibitFrontAimAhead;
+        frontAim.y = center.y + ExhibitFrontAimHeight;
+        GameObject frontObject = new GameObject(ExhibitFrontName);
+        frontObject.layer = 0;
+        frontObject.SetActive(false);
+        frontObject.transform.SetPositionAndRotation(frontPosition, Quaternion.LookRotation(frontAim - frontPosition));
+        exhibitFront = frontObject.AddComponent<Light>();
+        exhibitFront.type = LightType.Spot;
+        exhibitFront.spotAngle = ExhibitFrontSpotAngle;
+        exhibitFront.innerSpotAngle = ExhibitFrontInnerSpotAngle;
+        exhibitFront.range = ExhibitFrontRange;
+        exhibitFront.color = Color.white;
+        exhibitFront.useColorTemperature = true;
+        exhibitFront.colorTemperature = ExhibitUplightTemperature;
+        exhibitFront.shadows = LightShadows.None;
+        exhibitFront.intensity = 0f;
+        exhibitFront.enabled = false;
+        frontObject.SetActive(true);
     }
 
     private static Light FindSceneLight(string path)

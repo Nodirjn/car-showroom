@@ -135,7 +135,7 @@ Material:
     - normalTexture_texCoord: 0
     - occlusionTexture_strength: 0.55
     - occlusionTexture_texCoord: 1
-    - roughnessFactor: 1
+    - roughnessFactor: 1.7
     - transmissionFactor: 0
     m_Colors:
     - baseColorFactor: {r: 0.56, g: 0.014, b: 0.024, a: 1}

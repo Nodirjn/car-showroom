@@ -5,14 +5,22 @@
 // Resources.Load("AurelleSelectionOutline"), so it is in every build.
 //
 // Three material set-ups use this shader (render state from the material, see CarExplorerSelectionShowcase):
-//   mask: no push, no colour, Cull Off, drawn a hair toward the eye; it sets a stencil bit where the selection's own
-//         surface is seen (desktop only);
-//   hull: Cull Front, pushed out and a hair away from the eye, drawn only where that bit is clear, so a group of parts
-//         gets one line round its silhouette and the line never covers the selection itself;
-//   core: a narrower, brighter hull over the first one (desktop only).
-// Depth: tested, never written, after the opaque and alpha-tested geometry (queue AlphaTest+20..40), so the line hides
-// behind whatever stands in front of the part and adds nothing to the depth that later passes read. On Quest only the
-// hull is drawn: its back faces sit behind the part's own front faces, which the depth test keeps clear.
+//   mask: no push, no colour, Cull Off, ZTest Always, Pass Replace: it sets the set's stencil bit wherever any of its
+//         renderers covers the screen, occluded or not, so the bits hold the union silhouette of the whole node
+//         (desktop only);
+//   hull: Cull Front, pushed out and a hair away from the eye, drawn only where the set's bit (and, for the hover, the
+//         selection's) is clear, and it sets the bit as it draws, so the union gets one line round its silhouette,
+//         each pixel of the line is drawn once (no doubled blending where hulls overlap) and the line never covers the
+//         selection itself;
+//   core: a narrower, brighter hull drawn before the hull (desktop only); the hull then fills the rest of the line.
+// Stencil bits: URP 17.3 uses bits 2-3 for stencil LOD cross-fade (off in this project), 4-6 for the deferred
+// renderer's lights and material types (this project renders Forward+ on the desktop and Forward on Android) and
+// reserves bit 7; bit 0 is written only by the XR motion-vector pass, into its own target. The outline uses the user
+// bits 0 and 1 (CarExplorerSelectionShowcase: OutlineSelectionBit, OutlineHoverBit), read and written through masks.
+// Depth: tested, never written, after the opaque and alpha-tested geometry (queues AlphaTest+20 mask, +30 core, +35
+// hull, +40 hover hull, so the order is explicit inside URP's opaque pass), so the line hides behind whatever stands
+// in front of the part and adds nothing to the depth that later passes read. On Quest only the hull is drawn: its back
+// faces sit behind the part's own front faces, which the depth test keeps clear.
 Shader "Aurelle/Selection Outline"
 {
     Properties
@@ -23,12 +31,15 @@ Shader "Aurelle/Selection Outline"
         _OutlinePush ("Push out (0 mask, 1 hull)", Float) = 1
         _OutlineDepthPush ("Depth push (metres away from the eye)", Float) = 0.001
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 1
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth Test", Float) = 4
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Source Blend", Float) = 5
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Destination Blend", Float) = 10
         _ColorMask ("Colour Mask", Float) = 15
-        _StencilRef ("Stencil Bit", Float) = 128
-        [Enum(UnityEngine.Rendering.CompareFunction)] _StencilComp ("Stencil Compare", Float) = 8
-        [Enum(UnityEngine.Rendering.StencilOp)] _StencilPass ("Stencil Pass", Float) = 0
+        _StencilRef ("Stencil Reference", Float) = 2
+        _StencilReadMask ("Stencil Read Mask", Float) = 2
+        _StencilWriteMask ("Stencil Write Mask", Float) = 2
+        [Enum(UnityEngine.Rendering.CompareFunction)] _StencilComp ("Stencil Compare", Float) = 6
+        [Enum(UnityEngine.Rendering.StencilOp)] _StencilPass ("Stencil Pass", Float) = 2
     }
 
     SubShader
@@ -36,7 +47,7 @@ Shader "Aurelle/Selection Outline"
         Tags
         {
             "RenderType" = "Opaque"
-            "Queue" = "AlphaTest+30"
+            "Queue" = "AlphaTest+35"
             "RenderPipeline" = "UniversalPipeline"
             "IgnoreProjector" = "True"
         }
@@ -48,14 +59,14 @@ Shader "Aurelle/Selection Outline"
 
             Cull [_Cull]
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Blend [_SrcBlend] [_DstBlend]
             ColorMask [_ColorMask]
             Stencil
             {
                 Ref [_StencilRef]
-                ReadMask [_StencilRef]
-                WriteMask [_StencilRef]
+                ReadMask [_StencilReadMask]
+                WriteMask [_StencilWriteMask]
                 Comp [_StencilComp]
                 Pass [_StencilPass]
             }
@@ -100,7 +111,7 @@ Shader "Aurelle/Selection Outline"
 
                 float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
                 // Along the eye's ray the point stays where it is on screen; only its depth changes (the hull a hair
-                // behind the part's own surface, the mask a hair in front of it).
+                // behind the part's own surface).
                 float3 fromEye = positionWS - GetCameraPositionWS();
                 positionWS += fromEye * (_OutlineDepthPush * rsqrt(max(dot(fromEye, fromEye), 1e-8)));
                 float4 positionCS = TransformWorldToHClip(positionWS);

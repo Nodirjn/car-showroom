@@ -142305,8 +142305,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 584137339}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.3644132, y: -0.27953315, z: 0.115660265, w: 0.8807309}
-  m_LocalPosition: {x: 3.479237, y: 5.1800003, z: -1.7615383}
+  m_LocalRotation: {x: 0.3959761, y: -0.34575206, z: 0.16401869, w: 0.83471936}
+  m_LocalPosition: {x: 3.479237, y: 5.1800003, z: -0.76153827}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -142352,10 +142352,10 @@ Light:
   serializedVersion: 12
   m_Type: 0
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_Intensity: 90
-  m_Range: 12
-  m_SpotAngle: 50
-  m_InnerSpotAngle: 22
+  m_Intensity: 135
+  m_Range: 7
+  m_SpotAngle: 44
+  m_InnerSpotAngle: 20
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
     m_Type: 0
@@ -232353,8 +232353,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 961734963}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.111614235, y: 0.8845829, z: -0.3607864, w: 0.2736579}
-  m_LocalPosition: {x: -1.520763, y: 5.1800003, z: 6.0384617}
+  m_LocalRotation: {x: 0.20208599, y: 0.7852959, z: -0.326982, w: 0.48533955}
+  m_LocalPosition: {x: -2.920763, y: 5.1800003, z: 4.2384615}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -232371,7 +232371,7 @@ Light:
   serializedVersion: 12
   m_Type: 0
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_Intensity: 130
+  m_Intensity: 126
   m_Range: 12
   m_SpotAngle: 58
   m_InnerSpotAngle: 26
@@ -485890,8 +485890,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1974934542}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.35725534, y: 0.2409967, z: -0.09595548, w: 0.8972635}
-  m_LocalPosition: {x: -1.1207632, y: 5.1800003, z: -2.1615384}
+  m_LocalRotation: {x: 0.3949524, y: 0.29695362, z: -0.13659944, w: 0.8585871}
+  m_LocalPosition: {x: -1.1207632, y: 5.1800003, z: -1.1615384}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -485908,10 +485908,10 @@ Light:
   serializedVersion: 12
   m_Type: 0
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_Intensity: 90
-  m_Range: 12
-  m_SpotAngle: 50
-  m_InnerSpotAngle: 22
+  m_Intensity: 135
+  m_Range: 7
+  m_SpotAngle: 44
+  m_InnerSpotAngle: 20
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
     m_Type: 0

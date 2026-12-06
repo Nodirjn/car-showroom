@@ -10,14 +10,17 @@ using UnityEngine.XR;
 /// The selection as a product shot. The selected part keeps its own material (no tint, no property block: it stays in
 /// the SRP Batcher); instead it gets:
 /// <list type="bullet">
-/// <item>Outline: a thin blue line (CarExplorerHudStyle.Blue, with a brighter core) round the visible renderers of the
-/// selection, and a thinner, half-transparent one round the hovered node. An inverted hull (Resources/
+/// <item>Outline: a thin blue line (CarExplorerHudStyle.Blue, with a brighter core) round the selected node as a
+/// whole, and a thinner, half-transparent one round the hovered node. An inverted hull (Resources/
 /// AurelleSelectionOutline.shader) drawn every frame with Graphics.RenderMesh: a copy of each mesh with its normals
 /// averaged by position (made once per mesh, a few per frame after a selection, and cached), pushed out on screen
-/// about 2.5 pixels at 1080 lines on the desktop and about 0.08 degrees in XR. On the desktop a stencil mask of the
-/// selection's own surface comes first, so a group of parts gets one line round its silhouette; Quest draws only the
-/// hull (one extra draw per outlined renderer). Hidden, isolated-away, cut-away and glass renderers get none; at most
-/// OutlineMaxRenderers renderers (the largest on screen) are outlined.</item>
+/// about 2.5 pixels at 1080 lines on the desktop and about 0.08 degrees in XR. On the desktop a stencil union comes
+/// first: every outlined renderer of the set writes its stencil bit wherever it covers the screen (no colour, no depth
+/// test), and the hulls draw only where that bit is clear, so an assembly of many parts (the V6's valves, brackets
+/// and hoses) gets one line round the silhouette of the whole node instead of one round every part. Each hull also
+/// sets the bit where it draws, so every pixel of the line is drawn once. Quest draws only the hull (one extra draw
+/// per outlined renderer). Hidden, isolated-away, cut-away and glass renderers get none; at most OutlineMaxRenderers
+/// renderers (the largest on screen) are outlined.</item>
 /// <item>Product light: runtime spots 'Car Explorer Selection Key' (4800 K, from the viewer's side, 35 degrees left and
 /// 25 up), 'Car Explorer Selection Rim' (6500 K, behind the part, a little above) and, on the desktop high tier,
 /// 'Car Explorer Selection Sweep', a narrow spot that glides once over the part on each new selection (elsewhere the
@@ -55,9 +58,8 @@ public sealed partial class CarExplorerController
     private const float OutlineCoreDegreesXr = 0.035f;
     private const float HoverOutlineDegreesXr = 0.05f;
     private const float HoverOutlineAlpha = 0.5f;
-    // The hull sits a hair behind the part's surface, the mask a hair in front of it (metres along the eye's ray).
+    // The hull sits a hair behind the part's surface (metres along the eye's ray).
     private const float OutlineHullDepthPush = 0.001f;
-    private const float OutlineMaskDepthPush = -0.0005f;
     // Without the mask (Quest) the hull sits this far behind instead.
     private const float OutlineLeanDepthPush = 0.03f;
     private const int OutlineMaxRenderers = 400;
@@ -66,12 +68,16 @@ public sealed partial class CarExplorerController
     // Quest: a smaller weld budget, so the welding stays near a millisecond of the frame.
     private const int OutlineWeldBudgetLean = 8000;
     private const float OutlineWeldEpsilon = 1e-4f;
-    // After the opaque and alpha-tested geometry, inside the opaque range: the mask first, then the line, then its core.
+    // After the opaque and alpha-tested geometry, inside URP's opaque pass (sorted by queue first): both masks, then
+    // the selection's core, the selection's line round it, and the hover's line last (it never covers the selection's).
     private const int OutlineMaskQueue = (int)RenderQueue.AlphaTest + 20;
-    private const int OutlineHullQueue = (int)RenderQueue.AlphaTest + 30;
-    private const int OutlineCoreQueue = (int)RenderQueue.AlphaTest + 40;
-    private const int OutlineSelectionBit = 128;
-    private const int OutlineHoverBit = 64;
+    private const int OutlineCoreQueue = (int)RenderQueue.AlphaTest + 30;
+    private const int OutlineHullQueue = (int)RenderQueue.AlphaTest + 35;
+    private const int HoverHullQueue = (int)RenderQueue.AlphaTest + 40;
+    // Stencil bits no URP 17.3 feature uses in this project's camera targets (user bits 0-1; bits 2-3 are stencil
+    // LOD cross-fade, 4-6 the deferred renderer, 7 reserved): the selection's union and line, the hover's.
+    private const int OutlineSelectionBit = 1 << 1;
+    private const int OutlineHoverBit = 1 << 0;
     private static readonly Color OutlineCoreColor = new Color(0.46f, 0.8f, 0.97f, 1f);
 
     // Product light. Fades; the key's place (degrees left and up from the line from the part to the eye), the rim's
@@ -131,10 +137,13 @@ public sealed partial class CarExplorerController
     private static readonly int OutlinePushId = Shader.PropertyToID("_OutlinePush");
     private static readonly int OutlineDepthPushId = Shader.PropertyToID("_OutlineDepthPush");
     private static readonly int OutlineCullId = Shader.PropertyToID("_Cull");
+    private static readonly int OutlineZTestId = Shader.PropertyToID("_ZTest");
     private static readonly int OutlineSrcBlendId = Shader.PropertyToID("_SrcBlend");
     private static readonly int OutlineDstBlendId = Shader.PropertyToID("_DstBlend");
     private static readonly int OutlineColorMaskId = Shader.PropertyToID("_ColorMask");
     private static readonly int OutlineStencilRefId = Shader.PropertyToID("_StencilRef");
+    private static readonly int OutlineStencilReadMaskId = Shader.PropertyToID("_StencilReadMask");
+    private static readonly int OutlineStencilWriteMaskId = Shader.PropertyToID("_StencilWriteMask");
     private static readonly int OutlineStencilCompId = Shader.PropertyToID("_StencilComp");
     private static readonly int OutlineStencilPassId = Shader.PropertyToID("_StencilPass");
     private static readonly int GhostHighlightColorId = Shader.PropertyToID("_HighlightColor");
@@ -287,21 +296,26 @@ public sealed partial class CarExplorerController
         {
             Color blue = CarExplorerHudStyle.Blue;
             Color hoverBlue = new Color(blue.r, blue.g, blue.b, HoverOutlineAlpha);
+            // The masks: the set's bit wherever any of its renderers covers the screen (ZTest Always: the union of
+            // the whole node, also where another part stands in front of it).
             outlineMaskMaterial = CreateOutlineMaterial("Car Explorer Selection Outline (mask)", OutlineMaskQueue,
-                blue, 0f, OutlineMaskDepthPush, CullMode.Off, false, OutlineSelectionBit, CompareFunction.Always,
-                StencilOp.Replace);
-            outlineHullMaterial = CreateOutlineMaterial("Car Explorer Selection Outline", OutlineHullQueue, blue,
-                OutlinePixels, OutlineHullDepthPush, CullMode.Front, true, OutlineSelectionBit,
-                CompareFunction.NotEqual, StencilOp.Keep);
+                blue, 0f, 0f, CullMode.Off, CompareFunction.Always, false, OutlineSelectionBit, OutlineSelectionBit,
+                CompareFunction.Always);
+            // The selection's core and line: only where its bit is clear, setting it (each pixel drawn once).
             outlineCoreMaterial = CreateOutlineMaterial("Car Explorer Selection Outline (core)", OutlineCoreQueue,
-                OutlineCoreColor, OutlineCorePixels, OutlineHullDepthPush, CullMode.Front, true, OutlineSelectionBit,
-                CompareFunction.NotEqual, StencilOp.Keep);
+                OutlineCoreColor, OutlineCorePixels, OutlineHullDepthPush, CullMode.Front, CompareFunction.LessEqual,
+                true, OutlineSelectionBit, OutlineSelectionBit, CompareFunction.NotEqual);
+            outlineHullMaterial = CreateOutlineMaterial("Car Explorer Selection Outline", OutlineHullQueue, blue,
+                OutlinePixels, OutlineHullDepthPush, CullMode.Front, CompareFunction.LessEqual, true,
+                OutlineSelectionBit, OutlineSelectionBit, CompareFunction.NotEqual);
             hoverMaskMaterial = CreateOutlineMaterial("Car Explorer Hover Outline (mask)", OutlineMaskQueue, hoverBlue,
-                0f, OutlineMaskDepthPush, CullMode.Off, false, OutlineHoverBit, CompareFunction.Always,
-                StencilOp.Replace);
-            hoverHullMaterial = CreateOutlineMaterial("Car Explorer Hover Outline", OutlineHullQueue, hoverBlue,
-                HoverOutlinePixels, OutlineHullDepthPush, CullMode.Front, true, OutlineHoverBit,
-                CompareFunction.NotEqual, StencilOp.Keep);
+                0f, 0f, CullMode.Off, CompareFunction.Always, false, OutlineHoverBit, OutlineHoverBit,
+                CompareFunction.Always);
+            // The hover's line: only where neither bit is set (reference 1 Greater than the two bits read: both 0), so
+            // it covers neither the hovered node nor the selection and its line.
+            hoverHullMaterial = CreateOutlineMaterial("Car Explorer Hover Outline", HoverHullQueue, hoverBlue,
+                HoverOutlinePixels, OutlineHullDepthPush, CullMode.Front, CompareFunction.LessEqual, true,
+                OutlineHoverBit, OutlineHoverBit | OutlineSelectionBit, CompareFunction.Greater);
             outlineMaskParams = CreateOutlineParams(outlineMaskMaterial);
             outlineHullParams = CreateOutlineParams(outlineHullMaterial);
             outlineCoreParams = CreateOutlineParams(outlineCoreMaterial);
@@ -326,8 +340,10 @@ public sealed partial class CarExplorerController
         }
     }
 
+    // Every set-up writes its own bit where it passes (Pass Replace, write mask = the bit) and reads readMask.
     private Material CreateOutlineMaterial(string materialName, int queue, Color color, float pixels, float depthPush,
-        CullMode cull, bool drawsColour, int stencilBit, CompareFunction stencilCompare, StencilOp stencilPass)
+        CullMode cull, CompareFunction depthTest, bool drawsColour, int stencilBit, int readMask,
+        CompareFunction stencilCompare)
     {
         var material = new Material(outlineShader) { name = materialName, hideFlags = HideFlags.DontSave };
         material.SetColor(OutlineColorId, color);
@@ -336,12 +352,15 @@ public sealed partial class CarExplorerController
         material.SetFloat(OutlinePushId, pixels > 0f ? 1f : 0f);
         material.SetFloat(OutlineDepthPushId, depthPush);
         material.SetFloat(OutlineCullId, (float)cull);
+        material.SetFloat(OutlineZTestId, (float)depthTest);
         material.SetFloat(OutlineSrcBlendId, (float)(drawsColour ? BlendMode.SrcAlpha : BlendMode.One));
         material.SetFloat(OutlineDstBlendId, (float)(drawsColour ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
         material.SetFloat(OutlineColorMaskId, drawsColour ? 15f : 0f);
         material.SetFloat(OutlineStencilRefId, stencilBit);
+        material.SetFloat(OutlineStencilReadMaskId, readMask);
+        material.SetFloat(OutlineStencilWriteMaskId, stencilBit);
         material.SetFloat(OutlineStencilCompId, (float)stencilCompare);
-        material.SetFloat(OutlineStencilPassId, (float)stencilPass);
+        material.SetFloat(OutlineStencilPassId, (float)StencilOp.Replace);
         material.enableInstancing = true;
         material.renderQueue = queue;
         return material;
@@ -645,7 +664,8 @@ public sealed partial class CarExplorerController
             hoverHullMaterial.SetFloat(OutlineAngleId, xr ? HoverOutlineDegreesXr * Mathf.Deg2Rad : 0f);
         }
         // Quest: the hull alone (one draw per renderer), pushed further behind the part, so the line of a part over
-        // another part of the selection just behind it stays hidden. Elsewhere the mask first, the core over the line.
+        // another part of the selection just behind it stays hidden. Elsewhere the masks first (the union of each set),
+        // then the core and the line round it (the queues order the draws, not the submission).
         bool lean = QualitySettings.GetQualityLevel() <= QuestTierLevel;
         if (lean != outlineLean || !outlineLeanKnown)
         {

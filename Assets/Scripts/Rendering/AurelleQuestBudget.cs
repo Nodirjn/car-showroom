@@ -26,7 +26,7 @@ using UnityEngine.SceneManagement;
 // - Fewer real-time lights. The 30 'Warm Road LED' street lamps (real-time point lights in a daylight scene) are switched
 //   off, which also keeps the visible additional lights under URP's mobile cap of 32. The hero car keeps exactly two
 //   real-time lights, as before the three-point rig: the right rim and the side fill are switched off, and the key and
-//   the left rim run at half intensity (Quest has no tonemapping; 65 and 45 against the old 58 and 28).
+//   the left rim run at half intensity (Quest has no tonemapping; 63 and 68 against the old 58 and 28).
 public sealed class AurelleQuestBudget : MonoBehaviour
 {
     public const int MaxQualityLevel = 1;

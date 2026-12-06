@@ -1053,8 +1053,16 @@ public static partial class CarsRealism
         // Coat roughness 0.06 (was 0.015): the 1-2 px ceiling-ring lines in the reflection probe aliased into crawling
         // stair-stepped contours on the hood. 0.03 barely changed them (probe mip ~0.3); at 0.06 they soften into faint
         // smooth bands while the softbox strips stay crisp (0.10 blurred the strips too).
+        // Base roughness factor 1.7 (was 1): the flake mask's roughness (0.14-0.26 on the flakes, 0.36 between them,
+        // about 0.28 once mip-mapped) made the metallic base's own highlight of the studio lights a narrow lobe many
+        // times brighter than white in red, so the lit panels clipped into flat red patches. At 1.7 (flakes 0.24-0.44,
+        // pigment 0.61, about 0.48 mip-mapped, a usual metallic base coat under clear coat) the base's highlight is a
+        // soft red glow and the coat keeps the sharp reflections: red-clipped pixels in the rest views drop by a fifth
+        // to a tenth (A8 18400 -> 1600, A5 15300 -> 2100, A7 16900 -> 9100). The white clipped ellipse under the nose
+        // in A8 was the clear coat's image of the key, not this lobe (RenderSetup moved the key). glTF's roughness is
+        // the factor times the mask, unclamped below 1.
         Map[] flakes = { Map.Tiled("metallicRoughnessTexture", "Flakes_MR", 150f, 150f) };
-        yield return new Spec { Name = "Car_Concept_Paint_Carmine", Coat = true, TemplateGlb = ConceptGlb, TemplateName = "Paint 1 Carmine", Base = S(0.56f, 0.014f, 0.024f), Metal = 1f, Rough = 1f, CoatRough = 0.06f, Occlusion = 0.55f, DropNormal = true, Maps = flakes };
+        yield return new Spec { Name = "Car_Concept_Paint_Carmine", Coat = true, TemplateGlb = ConceptGlb, TemplateName = "Paint 1 Carmine", Base = S(0.56f, 0.014f, 0.024f), Metal = 1f, Rough = 1.7f, CoatRough = 0.06f, Occlusion = 0.55f, DropNormal = true, Maps = flakes };
         yield return new Spec { Name = "Car_Concept_Paint_GlossBlack", Coat = true, TemplateGlb = ConceptGlb, TemplateName = "Paint 2 Carmine", Base = S(0.03f, 0.03f, 0.036f), Metal = 0.5f, Rough = 1f, CoatRough = 0.06f, Occlusion = 0.55f, DropNormal = true, Maps = flakes };
         // Windscreen: tint and black frit border from the generated texture (planar UVs from CarsRealismMeshes).
         yield return new Spec { Name = "Car_Concept_Glass_Windscreen", Base = S(1f, 1f, 1f, 1f), Metal = 0f, Rough = 0.0f, Surface = Surface.Glass, Cull = 2, CastShadows = false, DropOcclusion = true,

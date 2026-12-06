@@ -2311,6 +2311,7 @@ public static class CarExplorerExplodeShots
                 if (light == null) line.Append("missing");
                 else
                     line.Append(F(light.intensity)).Append(light.isActiveAndEnabled ? "" : " (off)")
+                        .Append(light.shadows != LightShadows.None ? " shadow " + F(light.shadowStrength) : "")
                         .Append(" at ").Append(V(node.position));
                 line.Append(';');
             }

@@ -2599,12 +2599,13 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         return found;
     }
 
-    // The explorer's runtime scene objects (the X-ray light, slot ghosts, the isolation blocker, the section plane),
-    // found in one pass.
+    // The explorer's runtime scene objects (the X-ray light, slot ghosts, the isolation blocker, the section plane,
+    // the exhibit look's volume and lights), found in one pass.
     private static readonly string[] StaleRuntimeObjectNames =
     {
         "Car Explorer X-Ray Light", SlotGhostName, IsolationBlockerName, SectionPlaneName, ExhibitVolumeName,
-        ExhibitUplightName + "1", ExhibitUplightName + "2", ExhibitUplightName + "3", ExhibitUplightName + "4"
+        ExhibitUplightName + "1", ExhibitUplightName + "2", ExhibitUplightName + "3", ExhibitUplightName + "4",
+        ExhibitFrontName
     };
 
     private static void DestroyStaleRuntimeObjects()

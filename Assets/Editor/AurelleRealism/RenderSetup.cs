@@ -94,17 +94,37 @@ public static class AurelleRenderSetup
     const float CarDownlightIntensity = 60f, CarDownlightOuter = 72f, CarDownlightInner = 34f;
     const float WasherIntensity = 110f, WasherKelvin = 4300f, WasherOuter = 90f, WasherInner = 50f, WasherRange = 10f, WasherSetback = 2.2f;
     // Studio three-point rig: the softbox canopy carries the top light (bake, probes, paint reflections). The key is a
-    // high front-left modelling light (about 66 degrees off the desktop spawn view, so the right flank falls off into a
+    // high front-left modelling light (about 94 degrees off the desktop spawn view, so the right flank falls off into a
     // gradient) with a full-strength 2048-tier soft shadow; two cool rims from behind, left (mixed) and right (real
     // time), draw the roof and shoulder lines; a weak warm side fill from the right keeps the shaded flank readable.
+    // The key hangs 4.0 m left of the car's centre and 2.0 m ahead of it. From 2.6 m left and 3.8 m ahead its image in
+    // the clear coat fell on the flat fascia under the nose for a low front-right eye: the coat's roughness sits at
+    // URP's floor and GGX's long tail clips a few centimetres round the mirror point, so the A8 view showed a clipped
+    // white ellipse of about 2500 px (not bloom: it stays with bloom off; the base coat's roughness does not change it).
+    // 1.4 m further left and 1.8 m further back, that mirror point leaves the fascia for the nose's curved corner. Key-
+    // caused clipped pixels on the paint over the nine fixed views (edit-mode renders against the key switched off):
+    // 6220 -> 1990 (A8 2480 -> 60, A5 1190 -> 160, hover 470 -> 60, A7 530 -> 370), while the key's share of the lit
+    // side stays within about 10 %. I = 126 keeps its irradiance at the aim point (it is 0.1 m nearer than before).
     // Irradiance at the car: key about 3.1, each rim about 2, fill 0.8. The fill's range is short (7 m): the right
     // flank is about 5.2 m away, its mirror spots on the polished tiles in the A5 / A6 approach views 6.8 and 8.4 m, so
-    // the range window keeps the flank lit and the floor reflection off (the intensity makes up the window's loss). The four names are a contract (the explorer's
-    // exhibit lighting boosts them, the ambient motion sweeps the two rims, the Quest budget trims them).
+    // the range window keeps the flank lit and the floor reflection off (the intensity makes up the window's loss).
+    // The rims work the same way. They cast no shadow, so their light runs on through the car onto the black marble
+    // deck, where its mirror image showed as large blown spots beside the front wheels (deck smoothness 0.9): the
+    // visitors' mirror points of a rim on the deck and the tiles round the car's front half lie 7.4 to 8.9 m from it
+    // (the 28 degree sweep included), the roof, the shoulders and the rear deck 4.5 to 6 m. So the rims hang 1 m
+    // closer to the car than before (3.4 / 3.0 m behind its centre, which widens that gap), their range ends at 7 m and
+    // their cone is a little narrower (44 / 20 degrees); 135 instead of 90 keeps the roof and shoulder lines as bright
+    // as before. Modelled over 324 standing eye points round the podium (1.2 to 1.9 m high) and the fixed views: the
+    // brightest rim irradiance at a visible mirror point on the deck or the tiles drops from 0.9 to 0.015 (the front of
+    // the car, the hood and the V6 in front of it no longer get rim light, as a rim from behind would not).
+    // The names are a contract (the explorer's exhibit lighting boosts the key and the rims, the ambient motion sweeps
+    // the two rims, the Quest budget trims the right rim and the fill).
     const string KeyName = "Showroom Key Spot", RimName = "Showroom Rim Spot", RimRightName = "Showroom Rim Spot Right", FillName = "Showroom Side Fill";
-    const float KeyIntensity = 130f, KeyKelvin = 5000f, KeyOuter = 58f, KeyInner = 26f, KeyRange = 12f; // range keeps the premium cars out of its shadow map
+    const float KeyIntensity = 126f, KeyKelvin = 5000f, KeyOuter = 58f, KeyInner = 26f, KeyRange = 12f; // range keeps the premium cars out of its shadow map
+    const float KeyLeft = 4.0f, KeyAhead = 2.0f;   // metres left of and ahead of the hero car's centre
     const float KeyShadowStrength = 1f, KeyShadowBias = 0.5f, KeyShadowNormalBias = 0.4f;   // light-own biases: thin brackets keep their shadow
-    const float RimIntensity = 90f, RimKelvin = 6500f, RimOuter = 50f, RimInner = 22f, RimRange = 12f;
+    const float RimIntensity = 135f, RimKelvin = 6500f, RimOuter = 44f, RimInner = 20f, RimRange = 7f;
+    const float RimLeftBehind = 3.4f, RimRightBehind = 3.0f, RimLeftSide = 2.2f, RimRightSide = 2.4f;
     const float FillIntensity = 58f, FillKelvin = 4500f, FillOuter = 70f, FillInner = 40f, FillRange = 7f;
     // Softbox canopy: two long strips along the car and two short cross strips, flush under the ceiling, centred on
     // the hero car and kept inside the inner LED ring's suspension rods. Baked emissive (lights the bake), captured
@@ -547,9 +567,9 @@ public static class AurelleRenderSetup
         Light key = ChildLight(lighting, KeyName);
         if (key != null)
         {
-            // High front-left: about 66 degrees off the desktop spawn view axis (the old front-right key sat 16 degrees
-            // off it and lit the car flat from the front).
-            Vector3 p = new Vector3(heroCenter.x - 2.6f, lightY, heroCenter.z + 3.8f);
+            // High front-left: about 94 degrees off the desktop spawn view axis (the old front-right key sat 16 degrees
+            // off it and lit the car flat from the front; see KeyLeft / KeyAhead for why it is not further forward).
+            Vector3 p = new Vector3(heroCenter.x - KeyLeft, lightY, heroCenter.z + KeyAhead);
             ConfigureSpot(key, p, heroCenter + Vector3.up * 0.15f, LightmapBakeType.Mixed, KeyIntensity, KeyKelvin, KeyOuter, KeyInner, KeyRange, LightShadows.Soft, KeyShadowStrength, 0.1f);
             SetShadowTier(key, 2);   // high tier: 2048 px in the 4096 additional-light atlas
             var ad = AdditionalData(key);
@@ -565,14 +585,14 @@ public static class AurelleRenderSetup
         if (rim != null)
         {
             // No real-time shadow: a rim light's shadow is hardly visible and costs a second pass over the hero car.
-            ConfigureSpot(rim, new Vector3(heroCenter.x - 2.2f, lightY, heroCenter.z - 4.4f), rimAim, LightmapBakeType.Mixed, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
+            ConfigureSpot(rim, new Vector3(heroCenter.x - RimLeftSide, lightY, heroCenter.z - RimLeftBehind), rimAim, LightmapBakeType.Mixed, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
         }
         else Warn("'" + RimName + "' not found under " + LightingRootName);
         Light rimRight = ChildLightOrCreate(lighting, RimRightName);
-        ConfigureSpot(rimRight, new Vector3(heroCenter.x + 2.4f, lightY, heroCenter.z - 4.0f), rimAim, LightmapBakeType.Realtime, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
+        ConfigureSpot(rimRight, new Vector3(heroCenter.x + RimRightSide, lightY, heroCenter.z - RimRightBehind), rimAim, LightmapBakeType.Realtime, RimIntensity, RimKelvin, RimOuter, RimInner, RimRange, LightShadows.None, 0.8f, 0.1f);
         Light sideFill = ChildLightOrCreate(lighting, FillName);
         ConfigureSpot(sideFill, new Vector3(heroCenter.x + 4.0f, lightY, heroCenter.z - 0.6f), heroCenter + new Vector3(0f, 0.3f, 0.4f), LightmapBakeType.Realtime, FillIntensity, FillKelvin, FillOuter, FillInner, FillRange, LightShadows.None, 0.8f, 0.1f);
-        Note("hero rig: key front-left mixed I=" + F(KeyIntensity) + " " + F(KeyKelvin) + "K " + F(KeyOuter) + "/" + F(KeyInner) + " (real-time soft shadow, PC only, high tier, strength " + F(KeyShadowStrength) + ", bias " + F(KeyShadowBias) + "/" + F(KeyShadowNormalBias) + "), rim left mixed I=" + F(RimIntensity) + ", rim right real time I=" + F(RimIntensity) + " " + F(RimKelvin) + "K, side fill right real time I=" + F(FillIntensity) + " " + F(FillKelvin) + "K");
+        Note("hero rig: key front-left (" + F(KeyLeft) + " m left, " + F(KeyAhead) + " m ahead) mixed I=" + F(KeyIntensity) + " " + F(KeyKelvin) + "K " + F(KeyOuter) + "/" + F(KeyInner) + " (real-time soft shadow, PC only, high tier, strength " + F(KeyShadowStrength) + ", bias " + F(KeyShadowBias) + "/" + F(KeyShadowNormalBias) + "), rim left mixed I=" + F(RimIntensity) + ", rim right real time I=" + F(RimIntensity) + " " + F(RimKelvin) + "K " + F(RimOuter) + "/" + F(RimInner) + " range " + F(RimRange) + ", side fill right real time I=" + F(FillIntensity) + " " + F(FillKelvin) + "K");
         if (haveHero) BuildHeroCanopy(lighting, hall, hero);
 
         // Street lamps stay real time and out of the bake.

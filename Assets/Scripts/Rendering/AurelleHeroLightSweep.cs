@@ -8,7 +8,8 @@ using UnityEngine;
 /// yaw = 28 deg x sin(2 pi t / 26 s): the paint's highlights glide along the doors, the roof and the clam while the car
 /// stands still. Each light keeps its authored aim relative to the car (position and
 /// rotation turn together). The key light is never moved (it casts the desktop shadow). The lighting is Baked Indirect,
-/// so only the rims' real-time direct light moves; the rims cast no shadows.
+/// so only the rims' real-time direct light moves; the rims cast no shadows. Their short range (7 m, set by the render
+/// setup) keeps their mirror image off the polished deck and tiles round the car's front half over the whole swing.
 /// While <see cref="AurelleAmbientMotion.Paused"/> is set, and when disabled, the rims stand exactly on their authored
 /// local transforms and the clock starts again from 0 (yaw 0: the motion resumes without a jump). A rendering helper
 /// created by <see cref="AurelleAmbientMotion"/>; allocation-free per frame.
