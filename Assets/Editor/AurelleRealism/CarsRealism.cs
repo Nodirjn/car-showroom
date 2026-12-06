@@ -912,8 +912,9 @@ public static partial class CarsRealism
     /// (the E30 alone: eighteen 2048 maps, about 22 MB each in a player, roughly 400 MB). Every such texture a car
     /// material uses is copied once to Assets/Materials/Realism/Cars/Textures/&lt;car&gt; at no more than 1024 (colour as
     /// JPG, colour with alpha, data and normal maps as PNG) and imported with platform compression (Standalone
-    /// 1024 BC7, Android ASTC 6x6 at 1024 or 512). Existing files are reused, so the copies and their GUIDs are
-    /// made only once; the CarConcept textures are KTX2 (already block compressed) and stay on the import.
+    /// 1024 BC7, Android ASTC 6x6 at 1024 or 512); normal maps as plain linear textures, the encoding the glTFast
+    /// graphs read. Existing files are reused, so the copies and their GUIDs are made only once; the CarConcept
+    /// textures are KTX2 (already block compressed, normals as UASTC RGB) and stay on the import.
     /// </summary>
     private sealed class TextureBaker
     {
@@ -979,8 +980,10 @@ public static partial class CarsRealism
             if (ti == null) return;
             bool alpha = kind == Kind.Color && path.EndsWith(".png", StringComparison.Ordinal);
             bool dirty = false;
-            var type = kind == Kind.Normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            if (ti.textureType != type) { ti.textureType = type; dirty = true; }
+            // Normal copies too are plain linear textures (XYZ in RGB, like the glTFast import they copy): the glTFast
+            // graphs read a normal texture's red and green, which a Unity normal-map import fills with the DXT5nm-style
+            // layout on the desktop (see ConfigureGenerated in CarsRealismTextures.cs).
+            if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
             if (ti.sRGBTexture != (kind == Kind.Color)) { ti.sRGBTexture = kind == Kind.Color; dirty = true; }
             var alphaSource = alpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
             if (ti.alphaSource != alphaSource) { ti.alphaSource = alphaSource; dirty = true; }

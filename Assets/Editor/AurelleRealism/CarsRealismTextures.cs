@@ -5,6 +5,8 @@
 // Assets/Materials/Realism/Cars/Textures/Concept as PNG (Git LFS) only when its bytes change, so a second run
 // rewrites nothing and the GUIDs stay. Images are authored in glTF UV orientation (row 0 = v 0, the top of the
 // image); the PNG rows are flipped on write, so the glTFast graphs' own V flip (_ST y = -1) samples them upright.
+// Every normal map is imported as a plain linear texture (XYZ in RGB), the encoding the glTFast graphs read (see
+// ConfigureGenerated).
 //   Flakes_Normal / Flakes_MR      tileable metallic-paint flakes (0.5 mm on a 3 cm tile): slightly tilted facet
 //                                  normals and a glTF metallic-roughness mask (G roughness, B metallic) - the flakes
 //                                  smoother and more metallic than the pigment between them, so they glint in the
@@ -13,8 +15,7 @@
 //                                  CarsRealism's paint specs)
 //   Tyre_Sidewall_R / _L_Normal,   sidewall in the tyre's planar disc UVs: bead and rim-protector ridges and raised
 //   Tyre_Sidewall_R / _L_MR        lettering "AURELLE SPORT", "255/35 R20 97Y", "TUBELESS RADIAL" that is a little
-//                                  smoother than the flank (the left tyres' UVs are mirrored, so they get mirrored maps);
-//                                  the normals are imported as plain linear textures (see Gen.Xyz)
+//                                  smoother than the flank (the left tyres' UVs are mirrored, so they get mirrored maps)
 //   BrakeDisc_Base / _Normal / _MR polar disc UVs (u angle, v radius): machined hat, brushed friction ring with
 //                                  concentric turning marks, three spiral rows of chamfered cross-drilled holes
 //   Leather_Normal, LeatherPerf_Base  pebbled leather grain; the hole grid of the perforated inserts (base mask)
@@ -59,12 +60,8 @@ public static partial class CarsRealism
 
         // Tyre sidewalls (2048 px disc).
         float[] side = SidewallHeight(2048, out float[] raised);
-        // Imported as plain linear textures (Gen.Xyz), the encoding the glTF graphs read.
-        Gen sidewallR = Gen.NormalFromHeight(side, 2048, 2048, 14f, false, Kind.Normal, 1024, 8);
-        Gen sidewallL = Gen.NormalFromHeight(MirrorU(side, 2048, 2048), 2048, 2048, 14f, false, Kind.Normal, 1024, 8);
-        sidewallR.Xyz = sidewallL.Xyz = true;
-        Add("Tyre_Sidewall_R_Normal", sidewallR);
-        Add("Tyre_Sidewall_L_Normal", sidewallL);
+        Add("Tyre_Sidewall_R_Normal", Gen.NormalFromHeight(side, 2048, 2048, 14f, false, Kind.Normal, 1024, 8));
+        Add("Tyre_Sidewall_L_Normal", Gen.NormalFromHeight(MirrorU(side, 2048, 2048), 2048, 2048, 14f, false, Kind.Normal, 1024, 8));
         Add("Tyre_Sidewall_R_MR", SidewallMr(raised, 2048, false));
         Add("Tyre_Sidewall_L_MR", SidewallMr(raised, 2048, true));
 
@@ -109,6 +106,7 @@ public static partial class CarsRealism
 
     // ------------------------------------------------------------------------------------------------ texture io
 
+    // Normal: tangent-space XYZ in RGB, linear; imported like Data (see ConfigureGenerated).
     private enum Kind { Color, Data, Normal }
 
     /// <summary>One generated image in glTF orientation (row 0 = top) and its import settings.</summary>
@@ -120,12 +118,6 @@ public static partial class CarsRealism
         public int AndroidMax = 1024;
         public int Aniso = 4;
         public bool Alpha;
-        // A normal map imported as a plain linear texture (XYZ in RGB) instead of a Unity normal map. glTFast's graphs
-        // decode every normal texture as XYZ from red and green (Normal.cginc: packed.xy * 2 - 1); a Unity normal-map
-        // import packs X into alpha on the desktop (DXT5nm-style encoding, red reads 1), so the graph's normal leaned
-        // fully toward the tangent: the tyre sidewall faced the car's front, stayed black under the key from the left
-        // and hid its moulded lettering. Android imports normal maps as XYZ, so Quest looked right either way.
-        public bool Xyz;
 
         public static Gen NormalFromHeight(float[] h, int w, int hgt, float strength, bool wrap, Kind kind, int androidMax, int aniso)
         {
@@ -185,8 +177,14 @@ public static partial class CarsRealism
         var ti = AssetImporter.GetAtPath(path) as TextureImporter;
         if (ti == null) return;
         bool dirty = false;
-        var type = g.Kind == Kind.Normal && !g.Xyz ? TextureImporterType.NormalMap : TextureImporterType.Default;
-        if (ti.textureType != type) { ti.textureType = type; dirty = true; }
+        // Normal maps too are plain linear textures (XYZ in RGB), not Unity normal maps: glTFast's graphs decode every
+        // normal texture from red and green (Normal.cginc: packed.xy * 2 - 1, z rebuilt), while a Unity normal-map
+        // import on the desktop stores the DXT5nm-style layout (1, y, 1, x) in BC7, so red reads 1 and the graph's
+        // normal leans toward the tangent (at normal scale 1 it lies in the surface): the tyre sidewalls faced the car's
+        // front, the brake discs glowed on the car's left and went black on its right, the carbon seat shells glowed
+        // bronze and the leather went dark in patches. Android's default normal-map encoding is XYZ (ASTC RGB), the layout a plain import gives too, so
+        // Quest decodes the same normals as before. CarsRealism's TextureBaker imports its normal copies the same way.
+        if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
         bool srgb = g.Kind == Kind.Color;
         if (ti.sRGBTexture != srgb) { ti.sRGBTexture = srgb; dirty = true; }
         var alphaSource = g.Alpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
