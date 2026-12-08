@@ -762,12 +762,16 @@ public sealed partial class CarExplorerController
         float pullClearance = xr ? PullViewerClearanceXr : PullViewerClearance;
         float nearest = pullClearance + halfWidth + 0.05f;
         float reach = Mathf.Max(xr ? PullEyeDistanceXr : PullEyeDistance, nearest + 0.15f, own.extents.magnitude * 3.2f);
-        // In the exploded view the level stays near its assembly; a taken-out assembly's comes to the visitor.
+        // In the exploded view the level stays near its assembly; a taken-out assembly's comes toward the visitor, but
+        // only a little (PullNearTravel): it stays beside its assembly, by the car, however far the visitor stands.
+        bool outside = view != CarExplorerView.Exploded && assembly == takenOut;
         if (view == CarExplorerView.Exploded)
             reach = Mathf.Max(reach, distanceNow - PullTravelMax);
+        else if (outside)
+            reach = Mathf.Max(reach, distanceNow - PullNearTravel);
         float baseHeight = Mathf.Clamp(own.center.y, lowest, highest);
-        // A taken-out assembly's level stays out of the car and in sight past it, like the assembly.
-        bool outside = view != CarExplorerView.Exploded && assembly == takenOut;
+        // A taken-out assembly's level stays out of the car and in sight past it, like the assembly, and within
+        // PullNearMax of where it stands (horizontally): a turn round a distant eye would carry it far aside.
         // `own` is turned with the assembly (GetPlannedBounds); the level's offset turns with it too
         // (GetTrackLocalPosition), so the world move found here is turned back into it.
         Quaternion unturn = Quaternion.AngleAxis(-GetPlannedYaw(assembly), Vector3.up);
@@ -798,6 +802,11 @@ public sealed partial class CarExplorerController
                         valid = false;
                         score -= 200f;
                     }
+                    if (outside && HorizontalDistance(center, own.center) > PullNearMax)
+                    {
+                        valid = false;
+                        score -= 100f;
+                    }
                     if (valid)
                     {
                         node.PullOffset = unturn * (center - own.center);
@@ -811,7 +820,36 @@ public sealed partial class CarExplorerController
                 }
             }
         }
+        // No place keeps every rule: a taken-out assembly's level never ends inside other parts; it takes the nearest
+        // clear place a little toward the eye or above where it stands (FindClearPull), else the best one found.
+        if (outside && FindClearPull(own, eye, -bearing, floor, ceiling, pullClearance, out Vector3 clear))
+            best = clear;
         node.PullOffset = unturn * best;
+    }
+
+    // The nearest move (PullClearStep steps, up to PullNearMax) toward the eye (horizontally), up, or both, that takes
+    // the level out of every other drawn part and keep-out, outside the footprint, off the floor, under the ceiling and
+    // clear of the eye (GatherPartBoxes ran for the level).
+    private bool FindClearPull(Bounds own, Vector3 eye, Vector3 toEye, float floor, float ceiling, float clearance,
+        out Vector3 move)
+    {
+        move = Vector3.zero;
+        Vector3 diagonal = (toEye + Vector3.up).normalized;
+        for (float step = PullClearStep; step <= PullNearMax + 0.001f; step += PullClearStep)
+        {
+            for (int d = 0; d < 3; d++)
+            {
+                Vector3 direction = d == 0 ? toEye : d == 1 ? Vector3.up : diagonal;
+                Bounds moved = own;
+                moved.center += direction * step;
+                if (moved.max.y > ceiling + 0.01f || moved.min.y < floor - 0.01f || !IsOutsideFootprint(moved) ||
+                    GetViewerClearance(moved, eye) < clearance || HitsParts(moved) || IntersectsKeepOut(moved))
+                    continue;
+                move = direction * step;
+                return true;
+            }
+        }
+        return false;
     }
 
     private Vector3 GetSpreadDirection(Node node, Node kid, Vector3 center, float extent)
@@ -1020,6 +1058,16 @@ public sealed partial class CarExplorerController
         float comfortable = xr ? FocusEyeDistanceMinXr : FocusEyeDistanceMin;
         float clearance = xr ? FocusNearClearanceXr : FocusNearClearance;
         float furthest = Mathf.Max(comfortable, Mathf.Min(FocusEyeDistanceMax + FocusDistanceStretch, maxDistance));
+        // Taken out (not placed in front of the visitor on their word): it stays by the car, within NearCarReach of
+        // its footprint, however far the visitor stands; the line then runs on to the car's far side.
+        bool nearCar = !placingInFront;
+        if (nearCar)
+        {
+            float reachCar = HorizontalDistance(eye, carRestCenter) + Mathf.Max(footprintHalfF, footprintHalfR) +
+                             Mathf.Max(Mathf.Abs(footprintCenterF), Mathf.Abs(footprintCenterR)) + NearCarReach +
+                             Mathf.Max(spread.extents.x, spread.extents.z);
+            furthest = Mathf.Max(furthest, Mathf.Min(maxDistance, reachCar));
+        }
         float preferred = Mathf.Min(furthest,
             GetComfortDistance(spread, line, GetChestHeight(eye, slope, 2f, lowest, highest), comfortable, free));
         float nearest = Mathf.Max(0.3f, clearance + 0.05f);
@@ -1046,8 +1094,8 @@ public sealed partial class CarExplorerController
                     Vector3 ground = eye + direction * distance;
                     Bounds target = spread;
                     target.center = new Vector3(ground.x, spread.center.y, ground.z);
-                    // Outside the footprint does not depend on the height.
-                    if (!IsOutsideFootprint(target))
+                    // Outside the footprint (and by the car) does not depend on the height.
+                    if (!IsOutsideFootprint(target) || (nearCar && GetFootprintGap(target) > NearCarReach))
                         continue;
                     float chest = GetChestHeight(eye, slope, distance, lowest, highest);
                     for (int h = 0; h < FocusLifts.Length; h++)
@@ -1106,6 +1154,9 @@ public sealed partial class CarExplorerController
         foundTier = best.Tier;
         if (best.Tier < 5)
             return best.Center;
+        // Nothing by the car keeps the hard rules: just out of the footprint on the visitor's side.
+        if (nearCar)
+            return GetNearCarFallback(spread, eye, lowest, highest);
         // Nothing outside the car at all (cannot happen round a car on the floor): straight ahead.
         Vector3 ahead = eye + look * preferred;
         ahead.y = GetChestHeight(eye, slope, preferred, lowest, highest);
@@ -1472,6 +1523,33 @@ public sealed partial class CarExplorerController
         GetFootprintSpan(box, out float bf, out float hf, out float br, out float hr);
         return Mathf.Abs(bf - footprintCenterF) >= hf + footprintHalfF + extra ||
                Mathf.Abs(br - footprintCenterR) >= hr + footprintHalfR + extra;
+    }
+
+    // Seen from above, how far the box stands off the car's footprint (grown by FootprintMargin); 0 over it.
+    private float GetFootprintGap(Bounds box)
+    {
+        GetFootprintSpan(box, out float bf, out float hf, out float br, out float hr);
+        float gapF = Mathf.Max(0f, Mathf.Abs(bf - footprintCenterF) - hf - footprintHalfF);
+        float gapR = Mathf.Max(0f, Mathf.Abs(br - footprintCenterR) - hr - footprintHalfR);
+        return Mathf.Sqrt(gapF * gapF + gapR * gapR);
+    }
+
+    // The box moved straight from the car's centre toward the eye (horizontally) just out of the footprint, at its own
+    // height within [lowest, highest] (FindVisitorPlace's last resort for a place by the car).
+    private Vector3 GetNearCarFallback(Bounds box, Vector3 eye, float lowest, float highest)
+    {
+        Vector3 away = Vector3.ProjectOnPlane(eye - carRestCenter, Vector3.up);
+        away = away.sqrMagnitude > 0.0001f ? away.normalized : carRight;
+        Vector3 start = box.center;
+        for (float step = 0f; step <= 8f; step += 0.05f)
+        {
+            box.center = start + away * step;
+            if (IsOutsideFootprint(box, 0.02f))
+                break;
+        }
+        Vector3 place = box.center;
+        place.y = Mathf.Clamp(start.y, lowest, Mathf.Max(lowest, highest));
+        return place;
     }
 
     // The car's box (not grown) does not stand between the eye and the point.
@@ -2134,7 +2212,8 @@ public sealed partial class CarExplorerController
 
     // Every frame: the walking view is recorded while the desktop camera follows the body. When the inspect camera
     // ends, its flight back to the body is awaited (the camera holds still on the body for two frames, or
-    // InspectReturnTimeout); then what is out is placed again for the walking eye where it no longer fits.
+    // InspectReturnTimeout) before the walking view is recorded again. Nothing is placed again then: parts never move
+    // by themselves (Place in front of me brings what is out to the visitor on their word).
     private void TrackWalkingView()
     {
         bool inspecting = CarExplorerInspect.Active && !IsXrView();
@@ -2159,7 +2238,6 @@ public sealed partial class CarExplorerController
                 return;
             inspectReturnPending = false;
             RecordWalkingView();
-            ReplaceForWalkingEye();
             return;
         }
         RecordWalkingView();
@@ -2175,31 +2253,6 @@ public sealed partial class CarExplorerController
         walkTanX = walkTanY * Mathf.Max(0.1f, viewCamera.aspect);
         walkNear = viewCamera.nearClipPlane;
         walkViewKnown = true;
-    }
-
-    // Back from the inspect camera at the walking eye: the taken-out assembly (in one piece or one level apart) comes
-    // to the visitor again where it no longer fits that view (RefitTakenOut), and the open levels come out again from
-    // there, or when the deepest one is out of the free view; nothing moves while everything still fits.
-    private void ReplaceForWalkingEye()
-    {
-        if (!initialized || takenOut == null || view == CarExplorerView.Exploded)
-            return;
-        bool moved = RefitTakenOut();
-        bool pull = moved;
-        if (!pull && openPath.Count > 0 && openPath[openPath.Count - 1] != takenOut)
-        {
-            PreparePlacementView();
-            pull = GetViewShare(GetPlannedBounds(openPath[openPath.Count - 1], true)) < ViewShareRequired;
-        }
-        if (!pull)
-            return;
-        foreach (Node node in openPath)
-            ComputePull(node);
-        foreach (Node node in openPath)
-            KeepSpreadInRoom(node);
-        KeepOutOfFootprint();
-        StartStateMove(false);
-        NotifyChanged();
     }
 
     // The podium under the car (Circular Display), seen from above: its centre and radius, when it is under the car.

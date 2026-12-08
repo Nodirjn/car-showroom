@@ -9,6 +9,7 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Attachment;
 using UnityEngine.XR.Interaction.Toolkit.Filtering;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
@@ -23,10 +24,13 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// <item>Exploded (O) - every assembly out of the car as one unit, in 3D around it.</item>
 /// </list>
 /// In the normal and X-ray views a section plane can cut the car open toward the visitor (CarExplorerSection).
-/// Drill-down: a click on a part takes its assembly out of the car in one piece; the next click on it makes the
-/// assembly come apart one level, and every further click opens the level that holds the clicked part, down to the
-/// single part. Every transform and material is restored exactly. Implements <see cref="ICarExplorerModel"/> for the
-/// HUD, which owns every on-screen panel.
+/// A click on a part only selects (the outline and the product light, CarExplorerSelectionShowcase); nothing moves.
+/// The first click selects the part's assembly as a whole (inside a level that is apart, the unit of that level), every
+/// further click on the selection the next level down along the clicked part's chain, down to the single part; a click
+/// on a sibling of the selection selects that sibling. Taking an assembly out and apart are the panel's commands (Open,
+/// Explode, Place in front of me). A part can be moved by hand: dragged on the desktop (CarExplorerDrag), grabbed in
+/// XR; let go of, it stays there with a ghost in its slot. Every transform and material is restored exactly.
+/// Implements <see cref="ICarExplorerModel"/> for the HUD, which owns every on-screen panel.
 /// </summary>
 public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerModel
 {
@@ -411,6 +415,11 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private Vector2 pointerTravel;
     private Vector2 pointerPressPosition;
     private float pointerMaxTravel;
+    // Walking: the press's time, whether its ray was the car's (no UI took it), and the part it picked and where.
+    private float pointerPressTime;
+    private bool pointerPressPicked;
+    private Part pointerPressPart;
+    private Vector3 pointerPressPoint;
 
     private const float GhostFadeShadowsAt = 0.5f;
     // A taken-out assembly comes to the visitor (ComputeFocusOffset): its centre comfortably this far ahead of the eye
@@ -476,7 +485,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // one it has (RefitTakenOut).
     private const float FocusRefitSlack = 1f;
     private const float FocusRefitFurther = 1f;
-    // Back from the inspect camera: its flight to the body ends within this time (ReplaceForWalkingEye).
+    // Back from the inspect camera: its flight to the body ends within this time (TrackWalkingView).
     private const float InspectReturnTimeout = 2f;
     private const float FocusMaxHeight = 3.3f;
     private const float ExplodeMaxHeight = 3.95f;
@@ -501,6 +510,15 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     private const float FocusBackStep = 0.1f;
     private const float FocusBackMax = 1.5f;
     private const float PullTravelMax = 2.5f;
+    // A taken-out assembly stays by the car: its box within NearCarReach (horizontally) of the grown footprint, unless
+    // the visitor asked for it (Place in front of me: placingInFront). Its open levels come at most PullNearTravel
+    // toward the eye and end within PullNearMax of where they stood; with no such place they take the nearest clear
+    // one in PullClearStep steps (FindClearPull).
+    private const float NearCarReach = 0.8f;
+    private const float PullNearTravel = 0.6f;
+    private const float PullNearMax = 1.4f;
+    private const float PullClearStep = 0.1f;
+    private bool placingInFront;
     private static readonly float[] PullTurns = { 0f, 12f, 24f, 36f, 50f };
     // Nearer first, then further (a visitor looking up sees a level below the eye only further away).
     private static readonly float[] PullDistanceSteps = { 0f, -0.25f, 0.35f, 0.7f };
@@ -674,6 +692,8 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             EndSection();
         else if (isolated != null)
             ApplyIsolation(null);
+        else if (droppedParts.Count > 0)
+            ReturnDroppedParts();
         else if (openPath.Count > 0)
             CloseTo(openPath.Count - 1);
         else if (takenOut != null)
@@ -953,19 +973,27 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             if (keyboard.escapeKey.wasPressedThisFrame)
             {
                 DismissGreeting();
-                // While inspecting, Esc only takes the camera back to walking (DesktopWalkthroughController publishes
-                // the change after this frame's Updates); the selection stays.
-                if (!CarExplorerInspect.Active)
+                // A drag under way: Esc puts the parts back where they came from (they glide home); the selection
+                // stays. While inspecting, Esc only takes the camera back to walking (DesktopWalkthroughController
+                // publishes the change after this frame's Updates); the selection stays.
+                if (desktopDragging)
+                    EndDesktopDrag(true);
+                else if (!CarExplorerInspect.Active)
                     SelectNode(null, null);
             }
         }
 
         Mouse mouse = Mouse.current;
         if (mouse != null && viewCamera != null)
-            HandleDesktopPointer(mouse.leftButton.wasPressedThisFrame, mouse.leftButton.wasReleasedThisFrame,
-                mouse.delta.ReadValue(), mouse.position.ReadValue());
+            HandleDesktopPointer(mouse.leftButton.wasPressedThisFrame,
+                mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed, mouse.delta.ReadValue(),
+                mouse.position.ReadValue(), mouse.scroll.ReadValue().y);
         else
+        {
             pointerArmed = false;
+            if (desktopDragging && !dragByTools)
+                EndDesktopDrag(false);
+        }
 
         UpdateXrPicks();
 
@@ -978,17 +1006,33 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         UpdateSelectionShowcase();
     }
 
-    // A left click on the car. A locked cursor sits under the walkthrough crosshair; Mouse.position can be stale then
+    // The left button on the car. A locked cursor sits under the walkthrough crosshair; Mouse.position can be stale then
     // (macOS). A free pointer over the HUD clicks the HUD, not the car (CarExplorerModels.PointerOverHud is the HUD's
-    // own word for it, EventSystem covers any other UI); so does the crosshair over the floating panel. While the inspect camera orbits on a left drag
-    // (CarExplorerInspect.Active), the click picks on release, and only when the pointer moved less than ClickSlop
-    // pixels since the press.
-    private void HandleDesktopPointer(bool pressed, bool released, Vector2 delta, Vector2 position)
+    // own word for it, EventSystem covers any other UI); so does the crosshair over the floating panel. Walking, the
+    // press picks the part under the pointer: held (DragHoldSeconds) or moved (DragStartPixels, DragStartLookPixels
+    // with the locked cursor, whose movement turns the view) it is dragged (CarExplorerDrag); released before that it
+    // is a click that selects (OnPartClicked). A press on empty space clears the selection on release, unless the
+    // pointer travelled WalkClickSlop. While the inspect camera orbits on a left drag (CarExplorerInspect.Active), the
+    // click picks on release, and only when the pointer moved less than ClickSlop pixels since the press; nothing is
+    // dragged then.
+    private void HandleDesktopPointer(bool pressed, bool released, Vector2 delta, Vector2 position, float scroll)
     {
         bool locked = Cursor.lockState == CursorLockMode.Locked;
+        // A drag the tools drive is theirs alone.
+        if (dragByTools)
+            return;
+        if (desktopDragging)
+        {
+            if (released || adjusting)
+                EndDesktopDrag(false);
+            else
+                UpdateDesktopDrag(GetPointerRay(locked, position), scroll);
+            return;
+        }
         if (pressed)
         {
             pointerArmed = false;
+            pointerPressPart = null;
             // Locked, the click is at the crosshair: over the floating panel it is the panel's (PointerOverHud), not
             // the car's.
             if (adjusting || (locked ? CarExplorerModels.PointerOverHud : IsPointerOverUi()))
@@ -997,17 +1041,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
             bool second = Time.unscaledTime - lastPressTime <= 0.4f && (at - lastPressPosition).sqrMagnitude <= 36f;
             lastPressTime = second ? float.NegativeInfinity : Time.unscaledTime;
             lastPressPosition = at;
+            // The second press of a double click belongs to the walkthrough's inspect camera.
             if (second && !CarExplorerInspect.Active)
                 return;
-            if (!CarExplorerInspect.Active)
-            {
-                ProcessRay(GetPointerRay(locked, position));
-                return;
-            }
             pointerArmed = true;
             pointerTravel = Vector2.zero;
             pointerPressPosition = position;
             pointerMaxTravel = 0f;
+            pointerPressTime = Time.unscaledTime;
+            pointerPressPicked = false;
+            if (!CarExplorerInspect.Active)
+                pointerPressPicked = PickPart(GetPointerRay(locked, position), float.PositiveInfinity,
+                    out pointerPressPart, out pointerPressPoint);
         }
         else if (pointerArmed)
             pointerTravel += delta;
@@ -1017,11 +1062,34 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         if (!locked)
             travel = Mathf.Max(travel, (position - pointerPressPosition).magnitude);
         pointerMaxTravel = Mathf.Max(pointerMaxTravel, travel);
+        bool inspecting = CarExplorerInspect.Active;
+        if (!inspecting && !released && pointerPressPart != null)
+        {
+            bool moved = pointerMaxTravel >= (locked ? DragStartLookPixels : DragStartPixels);
+            bool held = Time.unscaledTime - pointerPressTime >= DragHoldSeconds;
+            if (moved || held)
+            {
+                Part part = pointerPressPart;
+                pointerArmed = false;
+                pointerPressPart = null;
+                if (BeginDesktopDrag(part, pointerPressPoint))
+                    UpdateDesktopDrag(GetPointerRay(locked, position), scroll);
+                return;
+            }
+        }
         if (!released)
             return;
         pointerArmed = false;
-        if (pointerMaxTravel < ClickSlop && (locked || !IsPointerOverUi()))
-            ProcessRay(GetPointerRay(locked, position));
+        if (inspecting)
+        {
+            if (pointerMaxTravel < ClickSlop && (locked || !IsPointerOverUi()))
+                ProcessRay(GetPointerRay(locked, position));
+            return;
+        }
+        Part clicked = pointerPressPart;
+        pointerPressPart = null;
+        if (pointerPressPicked && (clicked != null || pointerMaxTravel < WalkClickSlop))
+            OnPartClicked(clicked);
     }
 
     private static bool IsPointerOverUi()
@@ -1253,17 +1321,48 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         UpdateInnerRendering();
     }
 
-    // A click on a part: takes its assembly out in one piece, or, once it is out, opens the level that holds the
-    // part; a part of another assembly takes that one out instead (the first goes back on the same move).
+    // A click on a part (desktop, XR trigger, a hand's tap) selects; nothing moves (taking out and apart are the
+    // panel's commands). Empty space clears the selection.
     private void OnPartClicked(Part part)
     {
         if (part == null || part.Leaf == null)
         {
-            // Empty space only clears the selection; nothing moves.
             SelectNode(null, null);
             return;
         }
-        OpenTo(part.Leaf, part, false);
+        SelectNode(GetClickSelection(part), part);
+    }
+
+    // What a click on the part selects, along its chain [assembly, ..., leaf]: below every level of the chain that is
+    // apart (its children stand as units of their own), the outermost node; with the selection on the chain, the
+    // next node down (the leaf stays the leaf); with the selection beside the chain in the same assembly, the node of
+    // the chain at the selection's depth (a sibling unit).
+    private Node GetClickSelection(Part part)
+    {
+        Node leaf = part.Leaf;
+        BuildChain(leaf, chainScratch);
+        int count = chainScratch.Count;
+        if (count == 0)
+            return leaf;
+        int least = 0;
+        for (int i = 0; i < count - 1; i++)
+            if (openPath.Contains(chainScratch[i]))
+                least = i + 1;
+        int depth = least;
+        if (selected != null && selected.Assembly != null && selected.Assembly == leaf.Assembly)
+        {
+            int at = chainScratch.IndexOf(selected);
+            if (at >= 0)
+                depth = Mathf.Max(least, at + 1);
+            else
+            {
+                int selectedDepth = 0;
+                for (Node node = selected; node != null && node != selected.Assembly; node = node.Parent)
+                    selectedDepth++;
+                depth = Mathf.Max(least, selectedDepth);
+            }
+        }
+        return chainScratch[Mathf.Min(depth, count - 1)];
     }
 
     // One step toward `target`: from the tree (fromTree) every level above the node opens and the node itself comes
@@ -1977,8 +2076,18 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // nearer along the ray (uiDistance).
     private void ProcessRay(Ray ray, float uiDistance = float.PositiveInfinity)
     {
+        if (PickPart(ray, uiDistance, out Part part, out _))
+            OnPartClicked(part);
+    }
+
+    // The part a ray picks by ProcessRay's rule and the point where it meets it (part null: empty space or other
+    // geometry in front). False when a UI takes the ray (nothing is to happen) or the explorer is not ready.
+    private bool PickPart(Ray ray, float uiDistance, out Part picked, out Vector3 point)
+    {
+        picked = null;
+        point = default;
         if (!initialized || ray.direction.sqrMagnitude < 0.5f)
-            return;
+            return false;
 
         if (pickReady)
             SyncPickColliders();
@@ -1987,13 +2096,14 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
 
         Part chosen = null;
         Part glass = null;
+        Vector3 chosenPoint = default, glassPoint = default;
         for (int i = 0; i < count; i++)
         {
             if (rayEntries[i].Distance > uiDistance)
             {
                 if (glass != null)
                     break;
-                return;
+                return false;
             }
             Collider hitCollider = rayEntries[i].Collider;
             if (hitCollider == null)
@@ -2007,7 +2117,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                 {
                     if (glass != null)
                         break;
-                    return;
+                    return false;
                 }
                 if (hitCollider.isTrigger)
                     continue;
@@ -2025,10 +2135,14 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                 if (IsGhosted(part))
                 {
                     if (glass == null)
+                    {
                         glass = part;
+                        glassPoint = rayEntries[i].Point;
+                    }
                     continue;
                 }
                 chosen = part;
+                chosenPoint = rayEntries[i].Point;
                 break;
             }
 
@@ -2036,7 +2150,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
                 break;
         }
 
-        OnPartClicked(chosen ?? glass);
+        picked = chosen ?? glass;
+        point = chosen != null ? chosenPoint : glassPoint;
+        return true;
     }
 
     private const int UiLayer = 5;
@@ -2440,6 +2556,9 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
         if (part.SelectionCollider != null) grab.colliders.Add(part.SelectionCollider);
         // Kinematic bodies: hold where grabbed, never throw, and keep the car's hierarchy while held.
         grab.useDynamicAttach = true;
+        // A far grab (the ray) holds the part where the ray met it and moves it with the hand, turning with it; it
+        // never flies to the hand.
+        grab.farAttachMode = InteractableFarAttachMode.Far;
         grab.throwOnDetach = false;
         grab.unparentTransformOnGrab = false;
         grab.retainTransformParent = false;
@@ -2508,6 +2627,7 @@ public sealed partial class CarExplorerController : MonoBehaviour, ICarExplorerM
     // the parts gliding home finish on it too; else (the isolation) a cancelled part glides home.
     private void ReleaseGrabbedParts(bool forMove = true)
     {
+        CancelDesktopDrag(forMove);
         CancelGrabs(forMove, false);
         if (!forMove)
             return;

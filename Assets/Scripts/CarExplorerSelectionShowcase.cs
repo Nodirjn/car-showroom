@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.XR;
@@ -29,10 +28,8 @@ using UnityEngine.XR;
 /// <item>Focus (desktop high tier, cameras with post-processing): a runtime global volume 'Car Explorer Selection Focus'
 /// (priority 21) lowers the exposure by FocusExposureDrop and adds a light vignette relative to whatever the hall's and
 /// the exhibit's volumes give; the key makes up for it on the part.</item>
-/// <item>Idle turn: a taken-out assembly that is selected turns slowly (IdleTurnSpeed) through its own turn (UserYaw)
-/// once nothing has touched it for IdleTurnDelay, only where its whole turn circle has room (HasTurnRoom, the Rotate
-/// slider's rule) and while no callouts label it; any grab, slider, press or new selection stops it where it is.
-/// Paused with the ambient motion (AurelleAmbientMotion.Paused, the check and shot tools).</item>
+/// <item>Nothing moves by itself: the showcase only lights and outlines; a taken-out assembly stays as it was put
+/// (it turns only by the visitor's Rotate slider).</item>
 /// </list>
 /// Lights fade in over ProductFadeIn and out over ProductFadeOut; with nothing selected they, the volume and the outline
 /// are off and nothing runs. Allocation-free per frame; it allocates at the first use and when the selection or the
@@ -124,12 +121,6 @@ public sealed partial class CarExplorerController
     private const float FocusPriority = 21f;
     private const int HighTierLevel = 5;
     private const int QuestTierLevel = 1;
-
-    // Idle turn.
-    private const float IdleTurnDelay = 1.5f;
-    private const float IdleTurnSpeed = 10f;
-    private const float IdleTurnRoomInterval = 0.5f;
-    private const float IdleTurnNotifyInterval = 1f;
 
     private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
     private static readonly int OutlinePixelsId = Shader.PropertyToID("_OutlinePixels");
@@ -226,21 +217,14 @@ public sealed partial class CarExplorerController
     // Ghost glass highlight in the panel's blue (set once per glass material pair).
     private Material ghostHighlightBlueFor;
 
-    // Idle turn.
-    private bool idleTurning;
-    private float idleTurnClock;
-    private float idleTurnRoomNext;
-    private float idleTurnNotifyNext;
-    private readonly List<MotionTrack> idleTurnTracks = new List<MotionTrack>();
-
     // ---------------------------------------------------------------- every frame (CarExplorerController.Update)
 
     private void UpdateSelectionShowcase()
     {
         bool selectionChanged = selected != productNode;
-        // Nothing selected, hovered, fading or turning: nothing runs.
+        // Nothing selected, hovered or fading: nothing runs.
         if (selected == null && hovered == null && !selectionChanged && hoverOutlineNode == null && productLevel <= 0f &&
-            selectionFocusLevel <= 0f && !idleTurning)
+            selectionFocusLevel <= 0f)
             return;
         if (!productResolved)
             ResolveSelectionShowcase();
@@ -254,7 +238,6 @@ public sealed partial class CarExplorerController
             hoverDrawCount = BuildOutlineDraws(hovered, ref hoverDraws);
         }
         BuildPendingOutlineMeshes();
-        UpdateIdleTurn(deltaTime, selectionChanged);
         UpdateProductBounds(selectionChanged);
         UpdateProductLights(deltaTime);
         UpdateSelectionFocus(deltaTime);
@@ -422,9 +405,6 @@ public sealed partial class CarExplorerController
             selectionFocusVolume.weight = 0f;
             selectionFocusVolume.enabled = false;
         }
-        idleTurning = false;
-        idleTurnClock = 0f;
-        idleTurnTracks.Clear();
         productNode = null;
         hoverOutlineNode = null;
         selectionDrawCount = 0;
@@ -754,7 +734,7 @@ public sealed partial class CarExplorerController
         if (selected == null)
             return;
         float now = Time.unscaledTime;
-        bool moving = transitionT < 1f || scrubbing || adjusting || returningParts.Count > 0 || idleTurning;
+        bool moving = transitionT < 1f || scrubbing || adjusting || returningParts.Count > 0 || desktopDragging;
         if (!selectionChanged && !moving && now < productBoundsNext)
             return;
         productBoundsNext = now + ProductBoundsInterval;
@@ -1000,121 +980,5 @@ public sealed partial class CarExplorerController
         selectionFocusVolume.sharedProfile = selectionFocusProfile;
         selectionFocusVolume.enabled = false;
         selectionFocusObject.SetActive(true);
-    }
-
-    // ---------------------------------------------------------------- idle turn
-
-    // The selected taken-out assembly turns slowly once nothing has touched it for IdleTurnDelay, through its own turn
-    // (UserYaw, as the Rotate slider sets it) written straight to its parts, so nothing counts as moving and a grab can
-    // start at any moment; only where its whole turn circle has room (HasTurnRoom: the turn needs no move) and no
-    // callout labels it. Any grab, slider, press, move or new selection stops it where it is; PutBack, Reset pose and
-    // the views' moves take UserYaw home as after a Rotate.
-    private void UpdateIdleTurn(float deltaTime, bool selectionChanged)
-    {
-        bool allowed = !selectionChanged && !AurelleAmbientMotion.Paused && selected != null &&
-                       selected == takenOut && CanRotateTakenOut && !adjusting && !scrubbing && transitionT >= 1f &&
-                       returningParts.Count == 0 && droppedParts.Count == 0 && !sectionOn &&
-                       CarExplorerModels.HudHands == CarExplorerHands.None && !IsPointerHeld() &&
-                       !AreCalloutsShown() && !IsTakenOutHeld();
-        if (!allowed)
-        {
-            if (idleTurning)
-                StopIdleTurn();
-            idleTurnClock = 0f;
-            return;
-        }
-        float now = Time.unscaledTime;
-        if (!idleTurning)
-        {
-            idleTurnClock += deltaTime;
-            if (idleTurnClock < IdleTurnDelay)
-                return;
-            if (!HasTurnRoom())
-            {
-                // No room where it stands: it waits (the visitor may step back).
-                idleTurnClock = 0f;
-                return;
-            }
-            StartIdleTurn();
-            idleTurnRoomNext = now + IdleTurnRoomInterval;
-            idleTurnNotifyNext = now;
-        }
-        else if (now >= idleTurnRoomNext)
-        {
-            idleTurnRoomNext = now + IdleTurnRoomInterval;
-            if (!HasTurnRoom())
-            {
-                StopIdleTurn();
-                idleTurnClock = 0f;
-                return;
-            }
-        }
-        float yaw = takenOut.UserYaw + IdleTurnSpeed * deltaTime;
-        if (yaw > 180f)
-            yaw -= 360f;
-        ApplyIdleTurn(yaw);
-        // The panel's Rotate slider and Reset pose follow now and then (each Changed refreshes the panel).
-        if (now >= idleTurnNotifyNext)
-        {
-            idleTurnNotifyNext = now + IdleTurnNotifyInterval;
-            NotifyChanged();
-        }
-    }
-
-    private void StartIdleTurn()
-    {
-        idleTurning = true;
-        UpdateWorldOffsets();
-        idleTurnTracks.Clear();
-        // The assembly's top tracks: every other track of it hangs under one of them.
-        foreach (MotionTrack track in motionTracks)
-            if (track.Assembly == takenOut && track.ParentTrack == null && track.Node != null)
-                idleTurnTracks.Add(track);
-    }
-
-    private void StopIdleTurn()
-    {
-        idleTurning = false;
-        idleTurnTracks.Clear();
-        NotifyChanged();
-    }
-
-    // The turn as the scrub writes it once it has caught up: the planned turn, about the assembly's own pivot.
-    private void ApplyIdleTurn(float yaw)
-    {
-        takenOut.UserYaw = yaw;
-        float planned = GetPlannedYaw(takenOut);
-        takenOut.Yaw = planned;
-        if (planned != 0f)
-            takenOut.YawPivot = takenOut.FocusPivot;
-        foreach (MotionTrack track in idleTurnTracks)
-        {
-            if (track.Node == null)
-                continue;
-            track.Node.localPosition = GetTrackLocalPosition(track);
-            track.Node.localRotation = GetTrackLocalRotation(track);
-        }
-    }
-
-    private static bool IsPointerHeld()
-    {
-        Mouse mouse = Mouse.current;
-        return mouse != null && (mouse.leftButton.isPressed || mouse.rightButton.isPressed ||
-                                 mouse.middleButton.isPressed);
-    }
-
-    // Callouts label where the parts stood when they were laid out: no turn under them.
-    private static bool AreCalloutsShown()
-    {
-        CarExplorerHud hud = CarExplorerHud.Instance;
-        return hud != null && hud.CalloutCount > 0;
-    }
-
-    private bool IsTakenOutHeld()
-    {
-        foreach (Part part in takenOut.AllParts)
-            if (part.GrabInteractable != null && part.GrabInteractable.isSelected)
-                return true;
-        return false;
     }
 }

@@ -723,6 +723,8 @@ public static class CarExplorerPanelChecks
                 new Step("D2", 60f, D2),
                 new Step("D4", 60f, D4),
                 new Step("D6", 120f, D6),
+                new Step("DR1", 120f, DR1),
+                new Step("NC1", 90f, NC1),
                 new Step("B1", 120f, B1),
                 new Step("B2", 120f, B2),
                 new Step("B3", 60f, B3),
@@ -4108,6 +4110,210 @@ public static class CarExplorerPanelChecks
             Result(placed && noDrop && home, "D4", "a release 0.03 m from the slot: the part was put there " +
                                                    Yes(placed) + ", no drop " + Yes(noDrop) + ", back in its slot " +
                                                    "bitwise after 0.5 s " + Yes(home));
+        }
+
+        // A click on the car's side (from a stand on the left door's side) selects (an assembly first, one level down on
+        // the second click) and moves nothing; a desktop drag of the selection (CarExplorerDrag, through the tools calls
+        // with the visitor's real view) leaves it where it was let go of with ghosts in its slots and nothing moves by
+        // itself afterwards; Return parts takes it home bitwise; a drag put back with Esc and a drag followed by Back()
+        // end at rest exactly too.
+        private IEnumerator DR1()
+        {
+            yield return ResetToRest();
+            MethodInfo processRay = FindProcessRay();
+            Transform part = doorPartTransform;
+            if (typed == null || part == null || processRay == null || walk == null ||
+                !TryFindStand(Outward(part), out Vector3 feet, out float yaw, out _))
+            {
+                Result(false, "DR1", "precondition: the controller, a mapped Left Door part, ProcessRay, the " +
+                                     "walkthrough and a free stand on the door's side");
+                yield break;
+            }
+            walk.PlaceBody(feet, yaw);
+            yield return Wait(0.2f, 3);
+            TryRendererBounds(part, false, out Bounds doorBox);
+            Vector3 eye = m.ViewCamera.transform.position;
+            var ray = new Ray(eye, (doorBox.center - eye).normalized);
+            Snapshot before = Capture();
+
+            // Clicks: select only.
+            processRay.Invoke(m, processRay.GetParameters().Length == 2
+                ? new object[] { ray, float.PositiveInfinity } : new object[] { ray });
+            CarStructureNode first = m.Selected;
+            yield return Wait(0.6f, 10);
+            int movedByClick = PoseDifferences(before, null);
+            bool firstOk = first != null && first.Kind == CarNodeKind.Assembly && m.TakenOut == null &&
+                           !m.IsMoving && movedByClick == 0;
+            processRay.Invoke(m, processRay.GetParameters().Length == 2
+                ? new object[] { ray, float.PositiveInfinity } : new object[] { ray });
+            CarStructureNode second = m.Selected;
+            yield return Wait(0.3f, 5);
+            bool deeper = second != null && (second == first || second.Parent == first) && m.TakenOut == null &&
+                          PoseDifferences(before, null) == 0;
+            Result(firstOk && deeper, "DR1", "a click on the car's side selected the assembly " + NameOf(first) +
+                                             " and moved " + movedByClick + " transforms (taken out " +
+                                             NameOf(m.TakenOut) + "); a second click selected " + NameOf(second) +
+                                             " (one level down " + Yes(second != null && second.Parent == first) +
+                                             "), nothing moved");
+
+            // Drag the selection 0.6 m to the side of the view and 15 % nearer, let go.
+            CarStructureNode unit = m.Selected;
+            Bounds unitBox = default;
+            bool hadBox = unit != null && m.TryGetNodeBounds(unit, out unitBox);
+            bool began = typed.BeginDragForTools(ray);
+            int dragged = typed.DraggedPartCount;
+            Vector3 side = SideOfView();
+            var moveRay = new Ray(eye, (doorBox.center + side * 0.6f - eye).normalized);
+            for (int i = 0; i < 5; i++)
+            {
+                typed.DragForTools(moveRay, 0f);
+                yield return null;
+            }
+            typed.DragForTools(moveRay, -1f);
+            yield return null;
+            bool stillDragging = typed.IsDraggingParts;
+            bool stillSelected = m.Selected == unit;
+            typed.EndDragForTools(false);
+            yield return null;
+            float travel = hadBox && m.TryGetNodeBounds(unit, out Bounds movedBox)
+                ? (movedBox.center - unitBox.center).magnitude : 0f;
+            bool dropped = m.DroppedCount >= 1 && unit != null && m.IsDropped(unit);
+            int ghosts = CountActiveGhosts();
+            Snapshot released = Capture();
+            yield return Wait(1.5f, 10);
+            bool stays = PoseDifferences(released, null) == 0 && !m.IsMoving;
+            Result(began && dragged >= 1 && stillDragging && stillSelected && dropped && ghosts >= 1 && stays &&
+                   travel > 0.2f, "DR1",
+                "drag of " + NameOf(unit) + " (" + dragged + " parts moved): started " + Yes(began) + ", held to the " +
+                "release " + Yes(stillDragging) + ", selection kept " + Yes(stillSelected) + ", it went " + F(travel) +
+                " m, dropped " + Yes(dropped) + " (DroppedCount " + m.DroppedCount + "), " + ghosts + " slot ghosts " +
+                "shown, nothing moved in the 1.5 s after " + Yes(stays));
+
+            Cmd("ReturnDroppedParts()", m.ReturnDroppedParts);
+            yield return Wait(0.5f, 5);
+            var detail = new StringBuilder();
+            int off = PoseDifferences(before, detail);
+            int ghostsAfter = CountActiveGhosts();
+            Result(dropped && off == 0 && ghostsAfter == 0 && m.DroppedCount == 0, "DR1",
+                "Return parts after the drag: every transform back bitwise (" + off + " differences" + detail +
+                "), active ghosts " + ghostsAfter + ", DroppedCount " + m.DroppedCount);
+
+            // Esc during a drag puts it back; Back() returns a drop first.
+            bool escBegan = typed.BeginDragForTools(ray);
+            for (int i = 0; i < 3; i++)
+            {
+                typed.DragForTools(moveRay, 0f);
+                yield return null;
+            }
+            typed.EndDragForTools(true);
+            bool escNoDrop = m.DroppedCount == 0;
+            yield return Wait(0.5f, 5);
+            int escOff = PoseDifferences(before, null);
+            bool backBegan = typed.BeginDragForTools(ray);
+            for (int i = 0; i < 3; i++)
+            {
+                typed.DragForTools(moveRay, 0f);
+                yield return null;
+            }
+            typed.EndDragForTools(false);
+            yield return null;
+            bool backDropped = m.DroppedCount >= 1;
+            bool canBack = m.CanGoBack;
+            Cmd("Back()", m.Back);
+            yield return Wait(0.5f, 5);
+            int backOff = PoseDifferences(before, null);
+            Result(escBegan && escNoDrop && escOff == 0 && backBegan && backDropped && canBack && backOff == 0 &&
+                   m.DroppedCount == 0, "DR1",
+                "a drag put back by Esc: no drop " + Yes(escNoDrop) + ", " + escOff + " differences after 0.5 s; a " +
+                "drag let go of and Back() (CanGoBack " + Yes(canBack) + ", dropped " + Yes(backDropped) + "): " +
+                backOff + " differences, DroppedCount " + m.DroppedCount);
+        }
+
+        private int CountActiveGhosts()
+        {
+            int count = 0;
+            foreach (Transform item in carRoot.GetComponentsInChildren<Transform>(false))
+                if (item.name == SlotGhostName) count++;
+            return count;
+        }
+
+        // Taken out (Open) with the visitor far from the car, the V6 stays by the car: its box within 0.8 m of the grown
+        // footprint (NearCarReach), and one level apart its whole box within 0.8 + 1.4 m (PullNearMax); never inside it.
+        private IEnumerator NC1()
+        {
+            yield return ResetToRest();
+            if (walk == null || v6 == null)
+            {
+                Result(false, "NC1", "precondition: the walkthrough and the V6");
+                yield break;
+            }
+            float radius = Mathf.Max(carBounds.extents.x, carBounds.extents.z);
+            bool placed = false;
+            Vector3 feet = default;
+            for (int k = 0; k < 8 && !placed; k++)
+            {
+                Vector3 dir = Quaternion.AngleAxis(45f * k, Vector3.up) * -carRight;
+                Vector3 at = carBounds.center + dir * (radius + 4.5f);
+                var top = new Vector3(at.x, carBounds.min.y + 1.2f, at.z);
+                if (!Physics.Raycast(top, Vector3.down, out RaycastHit hit, 3f, Physics.DefaultRaycastLayers,
+                        QueryTriggerInteraction.Ignore) || hit.collider.transform.IsChildOf(carRoot))
+                    continue;
+                if (Physics.CheckCapsule(hit.point + Vector3.up * 0.4f, hit.point + Vector3.up * 1.6f, 0.3f,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    continue;
+                feet = hit.point;
+                walk.PlaceBody(feet, Mathf.Atan2(-dir.x, -dir.z) * Mathf.Rad2Deg);
+                placed = true;
+            }
+            if (!placed)
+            {
+                Skip("NC1", "no free spot 4.5 m out from the car");
+                yield break;
+            }
+            yield return Wait(0.2f, 3);
+            float eyeToCar = Horizontal(m.ViewCamera.transform.position, carBounds.center);
+            Cmd("Open(V6)", () => m.Open(v6));
+            yield return Settle(20f);
+            Bounds one = default, two = default;
+            bool outOne = m.TakenOut == v6 && m.TryGetNodeBounds(v6, out one);
+            float gapOne = outOne ? FootprintGap(one) : float.PositiveInfinity;
+            bool outsideOne = outOne && OutsideFootprint(one, 0.01f);
+            Cmd("Open(V6)", () => m.Open(v6));
+            yield return Settle(20f);
+            bool outTwo = m.TakenOut == v6 && m.OpenPath.Count >= 1 && m.TryGetNodeBounds(v6, out two);
+            float reachOne = outOne ? FootprintReach(one) : float.PositiveInfinity;
+            float reachTwo = outTwo ? FootprintReach(two) : float.PositiveInfinity;
+            Result(outOne && outsideOne && gapOne <= 0.8f + 0.02f && outTwo && reachTwo <= 3.5f, "NC1",
+                "eye " + F(eyeToCar) + " m from the car's centre, Open(V6): out " + Yes(outOne) + ", outside the " +
+                "grown footprint " + Yes(outsideOne) + ", its near side " + F(gapOne) + " m from it (at most 0.8), " +
+                "its far side " + F(reachOne) + " m; one level apart: the far side " + F(reachTwo) +
+                " m from the footprint (at most 3.5)");
+        }
+
+        // Seen from above, how far the box's furthest corner stands off the grown footprint.
+        private float FootprintReach(Bounds box)
+        {
+            float reach = 0f;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = Corner(box, i);
+                reach = Mathf.Max(reach, FootprintGap(new Bounds(corner, Vector3.zero)));
+            }
+            return reach;
+        }
+
+        // Seen from above, how far the box stands off the grown footprint (0 over it).
+        private float FootprintGap(Bounds box)
+        {
+            Vector3 local = box.center - carBounds.center;
+            Vector3 e = box.extents;
+            float bf = Vector3.Dot(local, carForward);
+            float hf = Mathf.Abs(e.x * carForward.x) + Mathf.Abs(e.z * carForward.z);
+            float br = Vector3.Dot(local, carRight);
+            float hr = Mathf.Abs(e.x * carRight.x) + Mathf.Abs(e.z * carRight.z);
+            float gapF = Mathf.Max(0f, Mathf.Abs(bf - bodyCentreF) - hf - bodyHalfF - FootprintMargin);
+            float gapR = Mathf.Max(0f, Mathf.Abs(br - bodyCentreR) - hr - bodyHalfR - FootprintMargin);
+            return Mathf.Sqrt(gapF * gapF + gapR * gapR);
         }
 
         private IEnumerator D6()

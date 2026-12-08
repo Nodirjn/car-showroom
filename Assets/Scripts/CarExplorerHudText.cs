@@ -114,10 +114,10 @@ public static class CarExplorerHudText
     public static readonly HudString About = new HudString("About", "Tavsif");
 
     public static readonly HudString OverviewHintDesktop = new HudString(
-        "Click a part of the car to select it, or open Structure above. Adjust has the tools: explode, X-ray, " +
-        "isolate, take out.",
-        "Tanlash uchun avtomobil qismini bosing yoki yuqoridagi Tuzilmani oching. Amallar bo‘limida asboblar bor: " +
-        "ajratish, rentgen, alohida ko‘rsatish, chiqarish.");
+        "Click a part of the car to select it, hold and drag it to move it, or open Structure above. Adjust has " +
+        "the tools: explode, X-ray, isolate, take out.",
+        "Tanlash uchun avtomobil qismini bosing, ko‘chirish uchun bosib turib suring yoki yuqoridagi Tuzilmani " +
+        "oching. Amallar bo‘limida asboblar bor: ajratish, rentgen, alohida ko‘rsatish, chiqarish.");
     public static readonly HudString OverviewHintXr = new HudString(
         "Point at a part of the car and pinch, or pull the trigger, to select it. Structure lists every part. " +
         "Adjust has the tools: explode, X-ray, isolate, take out.",
@@ -227,6 +227,10 @@ public static class CarExplorerHudText
     public static readonly HudString FollowMe = new HudString("Follow me", "Men bilan yurish");
     public static readonly HudString HelpLabel = new HudString("Help", "Yordam");
     public static readonly HudString HidePanels = new HudString("Hide panels", "Panellarni yashirish");
+    // The dark patterns demo's row on the Options page.
+    public static readonly HudString TransparencyCaption = new HudString("TRANSPARENCY", "SHAFFOFLIK");
+    public static readonly HudString HonestMode = new HudString("Honest mode", "Halol rejim");
+    public static readonly HudString WhatWasUsed = new HudString("What was used", "Nima ishlatildi");
     public static readonly HudString PanelFollowsNote = new HudString(
         "The panel stands beside the car on your side. Move it with the bar under it; it then stays where you put it.",
         "Panel avtomobil yonida, siz turgan tomonda turadi. Uni ostidagi tutqich bilan ko‘chiring; keyin u siz " +
@@ -262,8 +266,8 @@ public static class CarExplorerHudText
     public static readonly HudKey[] HintNear =
     {
         new HudKey("WASD", "move", "yurish"), new HudKey("Mouse", "Sichqoncha", "look", "qarash"),
-        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("T", "X-ray", "rentgen"),
-        new HudKey("O", "explode", "ajratish"), new HudKey("R", "back", "orqaga"),
+        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("Drag", "Sudrash", "move a part", "qismni ko‘chirish"),
+        new HudKey("T", "X-ray", "rentgen"), new HudKey("O", "explode", "ajratish"), new HudKey("R", "back", "orqaga"),
         new HudKey("Tab", "cursor", "kursor"), new HudKey("I", "hide panels", "panellarni yashirish"),
         new HudKey("H", "help", "yordam")
     };
@@ -272,7 +276,8 @@ public static class CarExplorerHudText
     public static readonly HudKey[] HintNearSelected =
     {
         new HudKey("WASD", "move", "yurish"), new HudKey("Click", "Bosish", "select", "tanlash"),
-        new HudKey("F", "inspect", "yaqindan ko‘rish"), new HudKey("X", "isolate", "alohida"),
+        new HudKey("Drag", "Sudrash", "move a part", "qismni ko‘chirish"), new HudKey("F", "inspect", "yaqindan ko‘rish"),
+        new HudKey("X", "isolate", "alohida"),
         new HudKey("B", "bring", "keltirish"), new HudKey("R", "back", "orqaga"),
         new HudKey("Tab", "cursor", "kursor"), new HudKey("H", "help", "yordam")
     };
@@ -281,14 +286,16 @@ public static class CarExplorerHudText
     public static readonly HudKey[] HintHidden =
     {
         new HudKey("WASD", "move", "yurish"), new HudKey("Mouse", "Sichqoncha", "look", "qarash"),
-        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("Tab", "cursor", "kursor"),
-        new HudKey("I", "show panels", "panellarni ko‘rsatish"), new HudKey("H", "help", "yordam")
+        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("Drag", "Sudrash", "move a part", "qismni ko‘chirish"),
+        new HudKey("Tab", "cursor", "kursor"), new HudKey("I", "show panels", "panellarni ko‘rsatish"),
+        new HudKey("H", "help", "yordam")
     };
 
     // The same in a small window (CarExplorerHudScaler.Compact): only what the panels do not show already.
     public static readonly HudKey[] HintNearCompact =
     {
-        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("Tab", "cursor", "kursor"),
+        new HudKey("Click", "Bosish", "select", "tanlash"), new HudKey("Drag", "Sudrash", "move a part", "qismni ko‘chirish"),
+        new HudKey("Tab", "cursor", "kursor"),
         new HudKey("I", "hide panels", "panellarni yashirish"), new HudKey("H", "help", "yordam")
     };
 
@@ -345,8 +352,15 @@ public static class CarExplorerHudText
         new HudKey("WASD", "Walk (arrow keys too)", "Yurish (strelkalar ham)"),
         new HudKey("Mouse", "Sichqoncha", "Look around while the cursor is locked",
             "Kursor qulflanganda atrofga qarash"),
-        new HudKey("Click", "Bosish", "Select a part: screen centre, or the pointer when the cursor is free",
-            "Qismni tanlash: ekran markazi yoki erkin kursor"),
+        new HudKey("Click", "Bosish",
+            "Select a part: screen centre, or the pointer when the cursor is free; click again for the part inside it",
+            "Qismni tanlash: ekran markazi yoki erkin kursor; yana bossangiz, uning ichidagi qism tanlanadi"),
+        new HudKey("Drag", "Sudrash",
+            "Hold a part and move the mouse: it moves with the pointer (the crosshair while you look around); the " +
+            "wheel takes it further or nearer; let go and it stays there, at its blue outline it goes back",
+            "Qismni bosib turib sichqonchani suring: u kursor bilan birga yuradi (atrofga qaraganingizda nishon " +
+            "bilan); g‘ildirak uni uzoqlashtiradi yoki yaqinlashtiradi; qo‘yib yuborsangiz, o‘sha joyda qoladi, " +
+            "ko‘k izida qo‘yib yuborsangiz, joyiga qaytadi"),
         new HudKey("Row", "Qator", "Structure: click a row to select it, again for its card; its icon takes it apart",
             "Tuzilma: qatorni bosing, u tanlanadi; yana bossangiz, tavsifi ochiladi; belgisi uni ajratadi"),
         new HudKey("F", "Inspect the selection: drag to orbit, right-drag to pan, wheel to zoom; F or Esc walks on",
@@ -354,7 +368,8 @@ public static class CarExplorerHudText
             "yaqinlashtiring; F yoki Esc — yurishga qaytish"),
         new HudKey("T", "X-ray on / off", "Rentgenni yoqish / o‘chirish"),
         new HudKey("O", "Explode the whole car", "Butun avtomobilni ajratish"),
-        new HudKey("R", "One step back", "Bir qadam orqaga"),
+        new HudKey("R", "One step back (moved parts go back first)",
+            "Bir qadam orqaga (ko‘chirilgan qismlar avval joyiga qaytadi)"),
         new HudKey("X", "Isolate the selection / show the whole car",
             "Tanlanganni alohida ko‘rsatish / butun avtomobil"),
         new HudKey("B", "Place the selection in front of me", "Tanlanganni oldimga keltirish"),
@@ -363,7 +378,8 @@ public static class CarExplorerHudText
         new HudKey("Home", "Complete car (reset all)", "To‘liq avtomobil (asl holat)"),
         new HudKey("1 2 3 4", "Tabs: Adjust, Explore, Engineer, Options",
             "Bo‘limlar: Amallar, O‘rganish, Muhandis, Sozlamalar"),
-        new HudKey("Esc", "Clear the selection, free the cursor", "Tanlovni bekor qilish, kursorni bo‘shatish"),
+        new HudKey("Esc", "Clear the selection, free the cursor; while dragging, put the part back",
+            "Tanlovni bekor qilish, kursorni bo‘shatish; sudrayotganda qismni joyiga qaytarish"),
         new HudKey("Tab", "Free / lock the cursor to use the panels",
             "Panellar uchun kursorni bo‘shatish / qulflash"),
         new HudKey("E", "Entrance doors: they open as you approach; E opens or closes them by hand",
@@ -378,11 +394,13 @@ public static class CarExplorerHudText
     public static readonly HudKey[] HelpXrKeys =
     {
         new HudKey("Trigger", "Tetik",
-            "Select a part along the ray: it comes out, or its next level opens; press panel buttons",
-            "Nur bo‘ylab qismni tanlash: u chiqadi yoki keyingi bosqichi ochiladi; panel tugmalarini bosish"),
+            "Select a part along the ray; again for the part inside it; press panel buttons",
+            "Nur bo‘ylab qismni tanlash; yana bossangiz, uning ichidagi qism tanlanadi; panel tugmalarini bosish"),
         new HudKey("Grip", "Yon tugma",
-            "Grab a part; let go and it stays there, let go at its blue outline and it goes back",
-            "Qismni ushlash; qo‘yib yuborsangiz, o‘sha joyda qoladi, ko‘k izida qo‘yib yuborsangiz, joyiga qaytadi"),
+            "Grab a part up close or along the ray: it moves and turns with your hand; let go and it stays there, " +
+            "let go at its blue outline and it goes back",
+            "Qismni yaqindan yoki nur bilan ushlang: u qo‘lingiz bilan birga yuradi va buriladi; qo‘yib yuborsangiz, " +
+            "o‘sha joyda qoladi, ko‘k izida qo‘yib yuborsangiz, joyiga qaytadi"),
         new HudKey("A", "Next view: normal, X-ray, exploded", "Keyingi ko‘rinish: oddiy, rentgen, ajratilgan"),
         new HudKey("B", "One step back", "Bir qadam orqaga"),
         new HudKey("Menu", "Menyu", "Complete car (left controller)", "To‘liq avtomobil (chap kontroller)"),
@@ -398,8 +416,8 @@ public static class CarExplorerHudText
     public static readonly HudKey[] HelpHandsKeys =
     {
         new HudKey("Pinch", "Chimdish",
-            "Point at a part and pinch briefly: it is selected and comes out, or its next level opens",
-            "Qismga qaratib qisqa chimdang: u tanlanadi va chiqadi yoki keyingi bosqichi ochiladi"),
+            "Point at a part and pinch briefly: it is selected; again for the part inside it",
+            "Qismga qaratib qisqa chimdang: u tanlanadi; yana chimdasangiz, uning ichidagi qism tanlanadi"),
         new HudKey("Pinch and pull", "Chimdib tortish",
             "Hold the pinch and move the hand: the part comes with it; let go and it stays there",
             "Chimdib turib qo‘lni siljiting: qism u bilan birga keladi; qo‘yib yuborsangiz, o‘sha joyda qoladi"),
@@ -430,7 +448,7 @@ public static class CarExplorerHudText
         new HudKey("WASD", "Walk (arrow keys too)", "Yurish (strelkalar ham)"),
         new HudKey("Mouse", "Sichqoncha", "Look around", "Atrofga qarash"),
         new HudKey("Tab", "Free / lock the cursor", "Kursorni bo‘shatish / qulflash"),
-        new HudKey("Click", "Bosish", "Select a part", "Qismni tanlash"),
+        new HudKey("Click", "Bosish", "Select; hold and drag to move", "Tanlash; bosib sursangiz, ko‘chadi"),
         new HudKey("F", "Inspect the selection", "Yaqindan ko‘rish"),
         new HudKey("Esc", "Clear the selection", "Tanlovni bekor qilish"),
         new HudKey("R", "One step back", "Bir qadam orqaga"),
