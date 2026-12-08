@@ -137,6 +137,7 @@ public static class AurelleBuild
     // The per-build settings every Quest APK needs. Everything else is stored in the project settings.
     private static void ApplyQuestBuildSettings()
     {
+        AurelleAppIcon.Apply();
         if (PlayerSettings.GetScriptingBackend(NamedBuildTarget.Android) != ScriptingImplementation.IL2CPP)
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         if (PlayerSettings.Android.targetArchitectures != AndroidArchitecture.ARM64)
