@@ -7,7 +7,9 @@ using UnityEngine;
 /// panel (XR sizes, desktop tools) Bring panel to me, Help and Hide panels with a note on the keys and the bar; in the
 /// desktop dock Help and Hide panels with a note on the keys. Help open, panels hidden and the placement's mode are
 /// polled each frame (bools only), so the tiles show them however they changed (a key, the eye button, a move of the
-/// panel).
+/// panel). Under them the Transparency row of the dark patterns demo: Honest mode (turns the configurator's rewarding
+/// haptics, the gaze offer and the street's social proof off) and What was used (the debrief panel, which also comes
+/// up each time the visitor switches to the Options tab).
 /// </summary>
 internal sealed class CarExplorerPanelOptions
 {
@@ -22,6 +24,9 @@ internal sealed class CarExplorerPanelOptions
     private readonly CarExplorerHudButton helpTile;
     private readonly CarExplorerHudButton hideTile;
     private readonly TextMeshProUGUI note;
+    private readonly TextMeshProUGUI transparencyCaption;
+    private readonly CarExplorerHudButton honestTile;
+    private readonly CarExplorerHudButton debriefTile;
     private CarExplorerHudMetrics metrics;
     private Vector2 size;
     private HudSnapshot last;
@@ -38,6 +43,8 @@ internal sealed class CarExplorerPanelOptions
         this.host = host;
         root = pageRoot;
         CarExplorerPageKit.NestedCanvas(root);
+        // The dark patterns debrief comes up each time the visitor switches to the Options tab.
+        root.gameObject.AddComponent<DarkPatternsOptionsWatcher>();
 
         languageCaption = CarExplorerPageKit.Caption("Language", root);
         englishSegment = CarExplorerHudButton.Create("English", root, CarExplorerHudButton.Variant.Segment,
@@ -63,6 +70,14 @@ internal sealed class CarExplorerPanelOptions
             CarExplorerHudText.HidePanels.English);
         hideTile.Clicked = () => host.SetPanelsHidden(!host.PanelsHidden);
 
+        transparencyCaption = CarExplorerPageKit.Caption("Transparency", root);
+        honestTile = CarExplorerHudButton.CreateTile("Honest Mode", root, CarExplorerHudStyle.Icon("eye"),
+            CarExplorerHudText.HonestMode.English);
+        honestTile.Clicked = () => DarkPatternsSession.SetHonestMode(!DarkPatternsSession.HonestMode);
+        debriefTile = CarExplorerHudButton.CreateTile("What Was Used", root, CarExplorerHudStyle.Icon("info"),
+            CarExplorerHudText.WhatWasUsed.English);
+        debriefTile.Clicked = () => DarkPatternsDebrief.Instance?.Show("options button");
+
         note = CarExplorerHudStyle.Text("Note", root, 14f, CarExplorerHudStyle.TextTertiaryGlass, FontStyles.Normal,
             TextAlignmentOptions.TopLeft);
         note.textWrappingMode = TextWrappingModes.Normal;
@@ -83,6 +98,9 @@ internal sealed class CarExplorerPanelOptions
         bool xr = value.Xr;
         languageCaption.fontSize = value.CaptionSize;
         panelCaption.fontSize = value.CaptionSize;
+        transparencyCaption.fontSize = value.CaptionSize;
+        honestTile.ApplyMetrics(value);
+        debriefTile.ApplyMetrics(value);
         englishSegment.ApplyMetrics(value);
         uzbekSegment.ApplyMetrics(value);
         bringTile.ApplyMetrics(value);
@@ -97,7 +115,9 @@ internal sealed class CarExplorerPanelOptions
         CarExplorerPageKit.SetActive(bringTile, xr);
         CarExplorerPageKit.SetActive(followTile, xr && xrTools);
         CarExplorerPageKit.SetActive(hideTile, !xrTools);
-        PreferredHeight = xr ? 448f : 168f + NoteHeight;
+        CarExplorerPageKit.SetActive(transparencyCaption, xr);
+        CarExplorerPageKit.SetActive(debriefTile, DarkPatternsDebrief.RevealEnabled);
+        PreferredHeight = xr ? 600f : DeskNoteTop + NoteHeight;
         textsValid = false;
         followKnown = false;
         // The page is as wide as the content column; the panel lays it out again with its height.
@@ -106,6 +126,10 @@ internal sealed class CarExplorerPanelOptions
     }
 
     private float NoteHeight => metrics.Xr ? 48f : Mathf.Ceil(note.fontSize * 2.8f);
+
+    // The dock: Help, Hide panels and Honest mode in the first row, What was used in the second, then the note.
+    private float DeskSecondRow => 76f + metrics.TileHeight + metrics.TileGapY;
+    private float DeskNoteTop => DeskSecondRow + metrics.TileHeight + 12f;
 
     public void Layout(Vector2 value)
     {
@@ -122,7 +146,10 @@ internal sealed class CarExplorerPanelOptions
             PlaceTile(bringTile, 0, 144f);
             PlaceTile(xrTools ? followTile : helpTile, 1, 144f);
             PlaceTile(xrTools ? helpTile : hideTile, 2, 144f);
-            CarExplorerPageKit.Place(note, 0f, 256f, width, NoteHeight);
+            CarExplorerPageKit.Place(transparencyCaption, 0f, 264f, width, 24f);
+            PlaceTile(honestTile, 0, 296f);
+            PlaceTile(debriefTile, 1, 296f);
+            CarExplorerPageKit.Place(note, 0f, 408f, width, NoteHeight);
         }
         else
         {
@@ -132,7 +159,9 @@ internal sealed class CarExplorerPanelOptions
                 metrics.PillHeight);
             PlaceTile(helpTile, 0, 76f);
             PlaceTile(hideTile, 1, 76f);
-            CarExplorerPageKit.Place(note, 0f, 168f, width, NoteHeight);
+            PlaceTile(honestTile, 2, 76f);
+            PlaceTile(debriefTile, 0, DeskSecondRow);
+            CarExplorerPageKit.Place(note, 0f, DeskNoteTop, width, NoteHeight);
         }
     }
 
@@ -186,12 +215,16 @@ internal sealed class CarExplorerPanelOptions
         followTile.SetLabel(CarExplorerHudText.FollowMe.Get(uzbek), tile);
         helpTile.SetLabel(CarExplorerHudText.HelpLabel.Get(uzbek), tile);
         hideTile.SetLabel(CarExplorerHudText.HidePanels.Get(uzbek), tile);
+        CarExplorerPageKit.SetText(transparencyCaption, CarExplorerHudText.TransparencyCaption.Get(uzbek));
+        honestTile.SetLabel(CarExplorerHudText.HonestMode.Get(uzbek), tile);
+        debriefTile.SetLabel(CarExplorerHudText.WhatWasUsed.Get(uzbek), tile);
         followKnown = false;
     }
 
     // Bools only: help open, panels hidden and the placement's mode, then the note that follows the mode.
     private void PollStates()
     {
+        honestTile.Selected = DarkPatternsSession.HonestMode;
         helpTile.Selected = host.HelpOpen;
         hideTile.Selected = host.PanelsHidden;
         if (!xrTools)
