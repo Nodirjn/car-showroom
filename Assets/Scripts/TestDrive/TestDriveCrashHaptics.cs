@@ -4,7 +4,9 @@ using UnityEngine.XR;
 /// <summary>
 /// Crash haptics in the headset (build step 720, on the test car): an impact buzzes both controllers, the hand on
 /// the side that was hit harder; hard impacts add an aftershock; a scrape rumbles; breaking glass gives three short
-/// ticks. Only the controllers move: no camera shake and no field-of-view change in XR.
+/// ticks. An impact's pulse lasts from the first contact to the moment the car stopped closing on what it hit (the
+/// crash intake's window) and its strength follows the peak deceleration. Only the controllers move: no camera shake
+/// and no field-of-view change in XR.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class TestDriveCrashHaptics : MonoBehaviour
@@ -20,6 +22,7 @@ public sealed class TestDriveCrashHaptics : MonoBehaviour
     private readonly Pulse[] pending = new Pulse[MaxPending];
     private int pendingCount;
     private float nextScrape;
+    private TestDriveCrash intake;
 
     public static void Attach(TestDriveCarBuildInfo info)
     {
@@ -30,6 +33,7 @@ public sealed class TestDriveCrashHaptics : MonoBehaviour
 
     private void OnEnable()
     {
+        if (intake == null) intake = GetComponent<TestDriveCrash>();
         TestDriveCrashBus.Impact += OnImpact;
         pendingCount = 0;
     }
@@ -54,8 +58,18 @@ public sealed class TestDriveCrashHaptics : MonoBehaviour
             return;
         }
         if (e.DeltaV < 1f) return;
-        float a = Mathf.Clamp01(0.3f + e.DeltaV / 14f);
-        float duration = Mathf.Clamp(0.05f + 0.018f * e.DeltaV, 0.05f, 0.35f);
+        float a, duration;
+        if (intake != null && intake.LastPeakDeceleration > 0f && Mathf.Approximately(intake.LastDeltaV, e.DeltaV))
+        {
+            // The crash pulse itself: first contact to stop, as strong as the peak deceleration (30 g and more: full).
+            a = Mathf.Clamp01(0.25f + intake.LastPeakDeceleration / (9.81f * 40f));
+            duration = Mathf.Clamp(intake.LastPulseSeconds, 0.04f, 0.35f);
+        }
+        else
+        {
+            a = Mathf.Clamp01(0.3f + e.DeltaV / 14f);
+            duration = Mathf.Clamp(0.05f + 0.018f * e.DeltaV, 0.05f, 0.35f);
+        }
         Send(fromLeft, a, duration, 0.6f);
         if (e.DeltaV > 6f) Schedule(Time.time + 0.12f, fromLeft, 0.5f * a, duration, 0.6f);
     }

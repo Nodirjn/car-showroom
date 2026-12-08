@@ -19,17 +19,10 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 /// allocates per impact. <see cref="RepairAll"/> puts the rest pose back.
 /// </summary>
 [DisallowMultipleComponent]
-public sealed class TestDriveDeform : MonoBehaviour
+public sealed partial class TestDriveDeform : MonoBehaviour
 {
     // ------------------------------------------------------------------ tuning
-    private const float FrontLimit = 0.55f, RearLimit = 0.45f, SideLimit = 0.16f, UpperLimit = 0.10f, CabinLimit = 0.06f;
     private const float DentThreshold = 2.5f, DentInterval = 0.1f, ScrapeInterval = 0.15f;
-    // Depth per m/s of dv: 0.035 s against rigid things (13.9 m/s, a 50 km/h barrier hit, crushes about 0.49 m); a car
-    // is soft too and takes part of the crush itself, so a car-to-car hit dents each body less for the same dv.
-    private const float RigidDepthPerDv = 0.035f, CarDepthPerDv = 0.03f;
-    // Real time a scheduled impact may take on the workers before LateUpdate waits for it (seconds). Time, not frames:
-    // at a high frame rate a big car's 20 ms job spans many frames, and waiting for it would stall the main thread.
-    private const float MaxJobSeconds = 0.12f;
     private const float ScrapeDepth = 0.004f, ScrapeCap = 0.02f, ScrapeRadius = 0.25f;
     private const float EyeBubble = 0.5f, WheelClearance = 0.25f;
     private const float SurfaceReach = 0.35f, BoundsMargin = 0.15f, GridCell = 0.2f;
@@ -42,8 +35,6 @@ public sealed class TestDriveDeform : MonoBehaviour
     private const MeshUpdateFlags UploadFlags = MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds |
                                                 MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds;
 
-    private static readonly ProfilerMarker ScheduleMarker = new ProfilerMarker("TestDrive.Deform.Schedule");
-    private static readonly ProfilerMarker CompleteMarker = new ProfilerMarker("TestDrive.Deform.Complete");
     private static readonly ProfilerMarker UploadMarker = new ProfilerMarker("TestDrive.Deform.Upload");
 
     private static readonly List<TestDriveDeform> trafficCars = new List<TestDriveDeform>();
@@ -99,6 +90,15 @@ public sealed class TestDriveDeform : MonoBehaviour
         public Mesh source, clone;
         public int firstVertex, vertexCount, floatStart, stride, priority;
         public Matrix4x4 restPose;
+        // Lattice path (TestDriveDeformSkin.cs).
+        public MeshRenderer renderer;
+        public int firstTriangle, triangleCount, tearKind = -1, tornNow;
+        public float lambda;
+        public bool visibleOnly, embedded, stale, gpu;
+        public Vector3 tornCentre;
+        public TearState tear;
+        public bool shown;                  // renderer enabled, active (and visible when visibleOnly), refreshed every few frames
+        public int shownFrame = -100;
     }
 
     private readonly List<Part> parts = new List<Part>();
@@ -115,6 +115,7 @@ public sealed class TestDriveDeform : MonoBehaviour
         public int anchorStart, anchorCount;
         public bool compact, owned;
         public Vector3 size;                    // car-space box at rest
+        public Vector3 restCentre;              // car-space box centre at rest
         public Vector3 offset, from, applied;   // car space: the follow offset, the repair animation's start; local: what was applied
     }
 
@@ -134,9 +135,9 @@ public sealed class TestDriveDeform : MonoBehaviour
     private Vector3 trafficBoxCentre, trafficBoxSize;
     private float lastUse;
 
-    private NativeArray<float3> restLocal, restNormal, restCar, displacement, scaleFrom, groupRestNormal;
+    private NativeArray<float3> restLocal, restNormal, restCar, displacement, groupRestNormal;
     private NativeArray<float4> restTangent;
-    private NativeArray<float> maxDepth, vertexBuffer, stats;
+    private NativeArray<float> vertexBuffer, stats;
     private NativeArray<int> vertexMesh, vertexOffset, vertexGroup, meshStride, meshFirstVertex;
     private NativeArray<int> groupVertexStart, groupVertices, groupTriangleStart, groupTriangles, cellStart, cellVertices, groupsUpdated;
     private NativeArray<int3> triangles;
@@ -145,17 +146,6 @@ public sealed class TestDriveDeform : MonoBehaviour
     private NativeArray<int2> meshRange;
     private NativeList<int> moved, touchedList, dirtyGroups, movedGroups;
 
-    private JobHandle handle;
-    private bool inFlight, inFlightScrape;
-    private int inFlightFrames;
-    private float inFlightSince;
-    private TestDriveDeformJobs.Impact inFlightHit;
-    private Report inFlightReport;
-    private long inFlightMainTicks;
-    private readonly TestDriveDeformJobs.Impact[] pending = new TestDriveDeformJobs.Impact[4];
-    private readonly Report[] pendingReports = new Report[4];
-    private readonly long[] pendingTicks = new long[4];
-    private int pendingCount;
     private float lastDent = -10f, lastScrape = -10f;
     private bool animating;
     private float animationTime;
@@ -287,22 +277,13 @@ public sealed class TestDriveDeform : MonoBehaviour
         if (model != null) Collect(model, root, candidates);
         Transform door = root.Find("Driver Door Hinge");
         if (door != null) Collect(door, root, candidates);
+        AddEmbeddedCandidates(root, candidates);
 
         Bounds body = info.Body;
         regions = new TestDriveDeformJobs.Regions
         {
             FrontZ = info.FrontZ, RearZ = info.RearZ, WheelRadius = info.WheelRadius, BeltY = info.BeltY,
-            CabinMin = new float3(1f), CabinMax = new float3(-1f),
-            Front = FrontLimit, Rear = RearLimit, Side = SideLimit, Upper = UpperLimit, Cabin = CabinLimit
         };
-        if (info.CabinBox != null)
-        {
-            Bounds cabin = TestDriveWheelRig.CarBox(root.worldToLocalMatrix * info.CabinBox.transform.localToWorldMatrix,
-                new Bounds(info.CabinBox.center, info.CabinBox.size));
-            Vector3 lo = cabin.min + new Vector3(0.15f, 0f, 0f), hi = cabin.max - new Vector3(0.15f, 0f, 0f);
-            regions.CabinMin = lo;
-            regions.CabinMax = hi;
-        }
         if (vehicle != null && vehicle.EyeAnchor != null)
         {
             clamps = true;
@@ -315,6 +296,7 @@ public sealed class TestDriveDeform : MonoBehaviour
         Matrix4x4 toCar = root.worldToLocalMatrix;
         for (int i = candidates.Count - 1; i >= 0; i--)
         {
+            if (IsEmbedded(root, candidates[i].GetComponent<MeshFilter>(), out _)) continue;
             Mesh mesh = candidates[i].GetComponent<MeshFilter>().sharedMesh;
             Bounds b = TestDriveWheelRig.CarBox(toCar * candidates[i].transform.localToWorldMatrix, mesh.bounds);
             float reach = Mathf.Min(Mathf.Min(b.min.x - body.min.x, body.max.x - b.max.x),
@@ -323,11 +305,13 @@ public sealed class TestDriveDeform : MonoBehaviour
         }
         int budget = IsQuest ? QuestVertexBudget : DesktopVertexBudget;
         Build(root, candidates, budget, body);
+        if (ready && DeformMode == Mode.Lattice) SetupSkin(root, body, false);
         if (ready && vehicle != null) vehicle.Repairing += OnRepairing;
         if (ready)
             Debug.Log("[Test Drive] Deformation of " + (vehicle != null && vehicle.Profile != null ? vehicle.Profile.DisplayName : root.name) + ": " +
                       parts.Count + " meshes, " + vertexCount + " vertices, " + groupCount + " weld groups, " + (NativeBytes / 1024) +
-                      " KiB, set up in " + SetupMs.ToString("0.0") + " ms");
+                      " KiB, set up in " + SetupMs.ToString("0.0") + " ms" + (skinActive ? ", lattice skin" : ", no lattice: it keeps its shape"));
+        if (ready) ArmSelfTest(body);
     }
 
     private bool SetupTraffic(Transform car)
@@ -348,9 +332,7 @@ public sealed class TestDriveDeform : MonoBehaviour
         regions = new TestDriveDeformJobs.Regions
         {
             FrontZ = body.max.z - length * 0.19f, RearZ = body.min.z + length * 0.2f, WheelRadius = 0.33f,
-            BeltY = body.min.y + body.size.y * 0.6f,
-            CabinMin = new float3(1f), CabinMax = new float3(-1f),
-            Front = FrontLimit, Rear = RearLimit, Side = SideLimit, Upper = UpperLimit, Cabin = CabinLimit
+            BeltY = body.min.y + body.size.y * 0.6f
         };
         middleZ = body.center.z;
         Transform box = car.Find(TrafficBoxName);
@@ -364,6 +346,7 @@ public sealed class TestDriveDeform : MonoBehaviour
             }
         }
         Build(car, candidates, IsQuest ? QuestTrafficVertexBudget : DesktopTrafficVertexBudget, body);
+        if (ready && DeformMode == Mode.Lattice) SetupSkin(car, body, false);
         return ready;
     }
 
@@ -389,6 +372,8 @@ public sealed class TestDriveDeform : MonoBehaviour
             string n = t.name;
             // TestDriveNight's glare, road pool, beams and rear sheen, and P8's crack decals (as TestDriveTraffic.Decoration).
             if (n == "Night Glow" || n.StartsWith("Crack Decal", System.StringComparison.Ordinal)) return true;
+            // The ground contact shade under traffic cars (a flat decal quad without normals), not bodywork.
+            if (n.EndsWith("Contact Shade", System.StringComparison.Ordinal)) return true;
             if (n.EndsWith(" Wheel Steer") || n.EndsWith(" Wheel Spin") || n == "Steering Wheel Pivot" || n == TrafficBoxName) return true;
             if (TestDriveWheelRig.Has(n, "driver") && !TestDriveWheelRig.Has(n, "door")) return true;
             if (TestDriveWheelRig.Has(n, "passenger") || TestDriveWheelRig.Has(n, "person") || TestDriveWheelRig.Has(n, "people")) return true;
@@ -437,7 +422,8 @@ public sealed class TestDriveDeform : MonoBehaviour
         long start = Stopwatch.GetTimestamp();
         // Priority order, then larger meshes first, within the vertex budget.
         var order = new List<KeyValuePair<int, MeshRenderer>>();
-        foreach (MeshRenderer r in candidates) order.Add(new KeyValuePair<int, MeshRenderer>(Priority(r), r));
+        foreach (MeshRenderer r in candidates)
+            order.Add(new KeyValuePair<int, MeshRenderer>(IsEmbedded(root, r.GetComponent<MeshFilter>(), out _) ? 0 : Priority(r), r));
         order.Sort((a, b) =>
         {
             int c = a.Key.CompareTo(b.Key);
@@ -452,10 +438,12 @@ public sealed class TestDriveDeform : MonoBehaviour
             MeshFilter filter = item.Value.GetComponent<MeshFilter>();
             if (!seen.Add(filter)) continue;
             Mesh mesh = filter.sharedMesh;
-            if (!Usable(mesh))
+            string why = Unusable(mesh);
+            if (why != null)
             {
                 skippedFormat++;
                 rigid.Add(filter);
+                Debug.Log("[Test Drive] Deformation of " + root.name + ": mesh " + (mesh != null ? mesh.name : "null") + " (" + filter.name + ") left rigid: " + why);
                 continue;
             }
             if (total + mesh.vertexCount > budget)
@@ -492,7 +480,9 @@ public sealed class TestDriveDeform : MonoBehaviour
             part.floatStart = floats;
             vertexCount += part.vertexCount;
             floats += part.vertexCount * part.stride;
+            part.firstTriangle = triangleCount;
             for (int s = 0; s < mesh.subMeshCount; s++) triangleCount += (int)mesh.GetIndexCount(s) / 3;
+            part.triangleCount = triangleCount - part.firstTriangle;
         }
 
         Allocate(meshCount, floats);
@@ -556,10 +546,10 @@ public sealed class TestDriveDeform : MonoBehaviour
             var weld = new NativeParallelHashMap<int4, int>(vertexCount, Allocator.TempJob);
             new TestDriveDeformJobs.SetupJob
             {
-                VertexCount = vertexCount, TriangleCount = triangleCount, Grid = grid, Regions = regions,
+                VertexCount = vertexCount, TriangleCount = triangleCount, Grid = grid,
                 RestLocal = restLocal, RestNormal = restNormal, RestTangent = restTangent, VertexMesh = vertexMesh,
                 MeshToCar = meshToCar, MeshStride = meshStride, VertexOffset = vertexOffset, Triangles = triangles,
-                RestCar = restCar, MaxDepth = maxDepth, VertexGroup = vertexGroup, GroupCount = groupCountOut,
+                RestCar = restCar, VertexGroup = vertexGroup, GroupCount = groupCountOut,
                 GroupRestNormal = groupRestNormal, GroupVertexStart = groupVertexStart, GroupVertices = groupVertices,
                 GroupTriangleStart = groupTriangleStart, GroupTriangles = groupTriangles, CellStart = cellStart,
                 CellVertices = cellVertices, VertexBuffer = vertexBuffer, Weld = weld
@@ -569,7 +559,11 @@ public sealed class TestDriveDeform : MonoBehaviour
             groupCountOut.Dispose();
             meshToCar.Dispose();
 
-            for (int m = 0; m < meshCount; m++) CreateClone(parts[m], data[m]);
+            for (int m = 0; m < meshCount; m++)
+            {
+                CreateClone(parts[m], data[m]);
+                ConfigurePart(root, parts[m]);
+            }
         }
         finally
         {
@@ -581,18 +575,12 @@ public sealed class TestDriveDeform : MonoBehaviour
         SetupMs = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
     }
 
-    /// <summary>Runs the impact jobs once on nothing, so their compilation (editor) happens here, inside the fade,
-    /// rather than on the first hit.</summary>
+    /// <summary>Runs the normal job once on nothing, so its compilation (editor) happens here, inside the fade,
+    /// rather than on the first hit (the lattice jobs warm in WarmSkin).</summary>
     private void Warm()
     {
-        new TestDriveDeformJobs.ImpactJob
-        {
-            Hit = new TestDriveDeformJobs.Impact { Point = grid.Origin - new float3(10f), Dir = new float3(0f, 0f, -1f), Radius = 0.01f, Kind = TestDriveDeformJobs.KindDent },
-            Grid = grid, MiddleZ = middleZ, CellStart = cellStart, CellVertices = cellVertices, RestCar = restCar, MaxDepth = maxDepth,
-            VertexMesh = vertexMesh, MeshSkip = meshSkip, Displacement = displacement, Touched = touched, TouchedList = touchedList,
-            Moved = moved, Stats = stats
-        }.Run();
         MakeNormalJob().Run();
+        MakeNormalGroupJob().Schedule(dirtyGroups, 16).Complete();
     }
 
     /// <summary>The rigid parts and their anchors: for each, the deformable vertices nearest (within 0.2 m) to the centre
@@ -653,7 +641,7 @@ public sealed class TestDriveDeform : MonoBehaviour
             {
                 node = t, parent = t.parent, restLocalPosition = t.localPosition, restLocalRotation = t.localRotation,
                 anchorStart = start, anchorCount = list.Count - start, compact = Mathf.Max(size.x, Mathf.Max(size.y, size.z)) <= CompactPart, owned = true,
-                size = size
+                size = size, restCentre = boxes[i].center
             });
         }
         samples.Dispose();
@@ -741,14 +729,17 @@ public sealed class TestDriveDeform : MonoBehaviour
         }
     }
 
-    private static bool Usable(Mesh mesh)
+    /// <summary>Why a mesh cannot be deformed (null when it can): logged per mesh.</summary>
+    private static string Unusable(Mesh mesh)
     {
-        if (mesh == null || mesh.vertexCount < 3 || !mesh.HasVertexAttribute(VertexAttribute.Normal)) return false;
-        if (!mesh.isReadable && !Application.isEditor) return false;
-        if (mesh.HasVertexAttribute(VertexAttribute.BlendIndices) || mesh.blendShapeCount > 0) return false;
+        if (mesh == null || mesh.vertexCount < 3) return "fewer than 3 vertices";
+        if (!mesh.HasVertexAttribute(VertexAttribute.Normal)) return "no normals";
+        if (!mesh.isReadable && !Application.isEditor) return "not readable (isReadable false)";
+        if (mesh.HasVertexAttribute(VertexAttribute.BlendIndices)) return "skinned (blend indices)";
+        if (mesh.blendShapeCount > 0) return "blend shapes";
         for (int s = 0; s < mesh.subMeshCount; s++)
-            if (mesh.GetTopology(s) != MeshTopology.Triangles) return false;
-        return true;
+            if (mesh.GetTopology(s) != MeshTopology.Triangles) return "sub-mesh " + s + " topology " + mesh.GetTopology(s);
+        return null;
     }
 
     private void Allocate(int meshCount, int floats)
@@ -759,7 +750,6 @@ public sealed class TestDriveDeform : MonoBehaviour
         restTangent = new NativeArray<float4>(v, Allocator.Persistent);
         restCar = new NativeArray<float3>(v, Allocator.Persistent);
         displacement = new NativeArray<float3>(v, Allocator.Persistent);
-        maxDepth = new NativeArray<float>(v, Allocator.Persistent);
         vertexBuffer = new NativeArray<float>(floats, Allocator.Persistent);
         vertexMesh = new NativeArray<int>(v, Allocator.Persistent);
         vertexOffset = new NativeArray<int>(v, Allocator.Persistent);
@@ -784,8 +774,7 @@ public sealed class TestDriveDeform : MonoBehaviour
         touchedList = new NativeList<int>(4096, Allocator.Persistent);
         dirtyGroups = new NativeList<int>(4096, Allocator.Persistent);
         movedGroups = new NativeList<int>(4096, Allocator.Persistent);
-        if (!IsQuest) scaleFrom = new NativeArray<float3>(v, Allocator.Persistent);
-        NativeBytes = v * (12L * 6 + 4L * 9 + 2 + (IsQuest ? 0 : 12)) + floats * 4L + t * (12L + 12L) + meshCount * 64L + 4 * 4096 * 4L;
+        NativeBytes = v * (12L * 6 + 4L * 8 + 2) + floats * 4L + t * (12L + 12L) + meshCount * 64L + 4 * 4096 * 4L;
     }
 
     /// <summary>The car's own copy of one mesh: stream 0 is position, normal (and tangent) as 32-bit floats, written
@@ -894,196 +883,12 @@ public sealed class TestDriveDeform : MonoBehaviour
     private void OnDisable()
     {
         TestDriveCrashBus.Impact -= OnImpact;
-        if (inFlight) FinishInFlight();
-        pendingCount = 0;
     }
 
     private void OnImpact(TestDriveCrashEvent e)
     {
         if (!ready || e.Car != transform) return;
-        long entered = Stopwatch.GetTimestamp();
-        float now = Time.time;
-        Vector3 point = transform.InverseTransformPoint(e.Point);
-        Vector3 dir = transform.InverseTransformDirection(e.Direction);
-        if (dir.sqrMagnitude < 1e-6f) return;
-        dir.Normalize();
-        var hit = new TestDriveDeformJobs.Impact
-        {
-            Point = point, Dir = dir, Clamps = clamps ? 1 : 0, Eye = eyePoint, EyeRadius = clamps ? EyeBubble : 0f,
-            Wheel = wheelPoint, WheelRadius = clamps ? WheelClearance : 0f
-        };
-        if (e.Scrape)
-        {
-            if (now - lastScrape < ScrapeInterval) return;
-            lastScrape = now;
-            hit.Kind = TestDriveDeformJobs.KindScrape;
-            hit.Depth = ScrapeDepth;
-            hit.Radius = ScrapeRadius;
-            hit.ScrapeCap = ScrapeCap;
-        }
-        else
-        {
-            if (e.DeltaV < DentThreshold || now - lastDent < DentInterval) return;
-            lastDent = now;
-            float limit = TestDriveDeformJobs.RegionLimit(point, regions);
-            hit.Depth = Mathf.Min((e.Class == TestDriveCrashClass.Car ? CarDepthPerDv : RigidDepthPerDv) * e.DeltaV, limit);
-            if (e.Class == TestDriveCrashClass.Wall)
-            {
-                hit.Kind = TestDriveDeformJobs.KindPlane;
-                float span = TestDriveCrash.HalfSpanFor(e.Car, e.Point);
-                hit.HalfSpan = span + 0.3f;
-            }
-            else
-            {
-                hit.Kind = TestDriveDeformJobs.KindDent;
-                if (e.Class == TestDriveCrashClass.Pole)
-                {
-                    hit.Radius = 0.18f + PoleRadius(e.Other);
-                    hit.Cylinder = 1;
-                    hit.Axis = PoleAxis(e.Other);
-                }
-                else hit.Radius = Mathf.Clamp(0.22f + 0.04f * e.DeltaV, 0.25f, 0.75f);
-            }
-            if (vehicle != null) DamageWheels(point, dir, hit.Depth, e.DeltaV);
-        }
-        if (isTraffic) lastUse = now;
-        var report = new Report
-        {
-            DeltaV = e.DeltaV, Class = e.Class, Scrape = e.Scrape, Kind = hit.Kind, Depth = hit.Depth, Radius = hit.Radius,
-            HalfSpan = hit.HalfSpan, Frame = Time.frameCount
-        };
-        if (pendingCount == pending.Length)
-        {
-            // Full: the newest replaces the last queued one.
-            pendingCount--;
-        }
-        pending[pendingCount] = hit;
-        pendingReports[pendingCount] = report;
-        pendingTicks[pendingCount] = Stopwatch.GetTimestamp() - entered;
-        pendingCount++;
-        if (!inFlight && !animating) ScheduleNext();
-    }
-
-    /// <summary>A pole's axis in car space: a capsule's own axis, otherwise straight up.</summary>
-    private Vector3 PoleAxis(Collider c)
-    {
-        Vector3 axis = Vector3.up;
-        if (c is CapsuleCollider capsule)
-        {
-            Transform t = capsule.transform;
-            axis = capsule.direction == 0 ? t.right : capsule.direction == 2 ? t.forward : t.up;
-        }
-        axis = transform.InverseTransformDirection(axis);
-        return axis.sqrMagnitude > 1e-6f ? axis.normalized : Vector3.up;
-    }
-
-    private static float PoleRadius(Collider c)
-    {
-        if (c == null) return 0.15f;
-        Vector3 s = c.transform.lossyScale;
-        float horizontal = Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z));
-        if (c is CapsuleCollider capsule) return capsule.radius * horizontal;
-        if (c is SphereCollider sphere) return sphere.radius * Mathf.Max(horizontal, Mathf.Abs(s.y));
-        Vector3 size = c.bounds.size;
-        return Mathf.Clamp(Mathf.Min(size.x, size.z) * 0.5f, 0.03f, 0.45f);
-    }
-
-    /// <summary>A hit near a wheel bends it: weight 1 when the obstacle's crushed reach (once the crumple zone has given
-    /// way) is in line with the wheel, either in the overhang ahead of a front wheel or behind a rear wheel (up to
-    /// radius + 0.6 m), or within the tyre's radius toward the cabin, falling to 0 at 0.6 m beyond that in the ground
-    /// plane; dv beyond 3 m/s of the weighted hit is the excess. The wheel always turns toward its own side, so the car
-    /// pulls toward the damaged corner (dir.x is about 0 on a frontal corner hit, and the hit's yaw flips its sign).</summary>
-    private void DamageWheels(Vector3 point, Vector3 dir, float depth, float dv)
-    {
-        Vector3 reach = point + dir * depth;
-        for (int i = 0; i < vehicle.Wheels.Count; i++)
-        {
-            TestDriveVehicle.WheelState ws = vehicle.Wheels[i];
-            WheelCollider wc = ws.collider;
-            if (wc == null) continue;
-            Vector3 hub = wc.transform.localPosition;               // a direct child of the root (TestDriveCarBuilder)
-            float s = (reach.z - hub.z) * (ws.front ? 1f : -1f);    // > 0: in the overhang toward the car's nearer end
-            float dz = s > 0f ? Mathf.Max(0f, s - (wc.radius + 0.6f)) : Mathf.Max(0f, -s - wc.radius);
-            float dx = Mathf.Abs(reach.x - hub.x);
-            float w = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dz * dz) / 0.6f);
-            float excess = dv * w - 3f;
-            if (excess > 0f) vehicle.DamageWheel(i, excess, ws.left ? 1f : -1f);
-        }
-    }
-
-    private void FixedUpdate()
-    {
-        if (ready && !inFlight && !animating && pendingCount > 0)
-        {
-            long probe = TestDriveCrash.ProbeBegin();
-            ScheduleNext();
-            TestDriveCrash.ProbeEnd(probe);
-        }
-    }
-
-    private void ScheduleNext()
-    {
-        long start = Stopwatch.GetTimestamp();
-        TestDriveDeformJobs.Impact hit = pending[0];
-        Report report = pendingReports[0];
-        long taken = pendingTicks[0];
-        pendingCount--;
-        for (int i = 0; i < pendingCount; i++)
-        {
-            pending[i] = pending[i + 1];
-            pendingReports[i] = pendingReports[i + 1];
-            pendingTicks[i] = pendingTicks[i + 1];
-        }
-        using (ScheduleMarker.Auto())
-        {
-            // A part no longer where it was set up (the driver's door swung open, a bumper hanging or gone) keeps its
-            // shape until it is back.
-            Matrix4x4 toCar = transform.worldToLocalMatrix;
-            for (int m = 0; m < parts.Count; m++)
-            {
-                Part part = parts[m];
-                bool skip = part.filter == null || !part.filter.transform.IsChildOf(transform);
-                if (!skip)
-                {
-                    Matrix4x4 pose = toCar * part.filter.transform.localToWorldMatrix;
-                    skip = (pose.GetColumn(3) - part.restPose.GetColumn(3)).sqrMagnitude > 1e-4f ||
-                           (pose.GetColumn(2) - part.restPose.GetColumn(2)).sqrMagnitude > 1e-4f ||
-                           (pose.GetColumn(1) - part.restPose.GetColumn(1)).sqrMagnitude > 1e-4f;
-                }
-                Transform door = DoorRoot();
-                if (!skip && vehicle != null && door != null && part.filter.transform.IsChildOf(door) && vehicle.DoorAmount > 0.02f) skip = true;
-                meshSkip[m] = (byte)(skip ? 1 : 0);
-            }
-            var impact = new TestDriveDeformJobs.ImpactJob
-            {
-                Hit = hit, Grid = grid, MiddleZ = middleZ, CellStart = cellStart, CellVertices = cellVertices, RestCar = restCar,
-                MaxDepth = maxDepth, VertexMesh = vertexMesh, MeshSkip = meshSkip, Displacement = displacement, Touched = touched,
-                TouchedList = touchedList, Moved = moved, Stats = stats
-            };
-            TestDriveDeformJobs.NormalJob normals = MakeNormalJob();
-            if (RunJobsInline)
-            {
-                long jobStart = Stopwatch.GetTimestamp();
-                impact.Run();
-                normals.Run();
-                report.JobMs = Ms(Stopwatch.GetTimestamp() - jobStart);
-                handle = default;
-                start += Stopwatch.GetTimestamp() - jobStart;   // the main-thread figure leaves the job out
-            }
-            else
-            {
-                handle = normals.Schedule(impact.Schedule());
-                JobHandle.ScheduleBatchedJobs();
-                report.JobMs = -1f;
-            }
-        }
-        inFlight = true;
-        inFlightFrames = 0;
-        inFlightSince = Time.realtimeSinceStartup;
-        inFlightHit = hit;
-        inFlightScrape = hit.Kind == TestDriveDeformJobs.KindScrape;
-        inFlightReport = report;
-        inFlightMainTicks = Stopwatch.GetTimestamp() - start + taken;
+        if (skinActive) OnImpactLattice(e);
     }
 
     private Transform doorRoot;
@@ -1102,11 +907,23 @@ public sealed class TestDriveDeform : MonoBehaviour
         return doorRoot;
     }
 
+    /// <summary>The parallel half of the normal rebuild: the groups MakeNormalJob listed (schedule after it).</summary>
+    private TestDriveDeformJobs.NormalGroupJob MakeNormalGroupJob()
+    {
+        return new TestDriveDeformJobs.NormalGroupJob
+        {
+            DirtyGroups = dirtyGroups, RestNormal = restNormal, RestTangent = restTangent, VertexMesh = vertexMesh, VertexOffset = vertexOffset,
+            MeshStride = meshStride, Triangles = triangles, GroupTriangleStart = groupTriangleStart, GroupTriangles = groupTriangles,
+            GroupVertexStart = groupVertexStart, GroupVertices = groupVertices, GroupRestNormal = groupRestNormal, VertexBuffer = vertexBuffer,
+            GroupDirty = groupDirty
+        };
+    }
+
     private TestDriveDeformJobs.NormalJob MakeNormalJob()
     {
         return new TestDriveDeformJobs.NormalJob
         {
-            MeshCount = parts.Count, Moved = moved, Displacement = displacement, RestLocal = restLocal, RestNormal = restNormal,
+            MeshCount = parts.Count, WritePositions = true, Moved = moved, Displacement = displacement, RestLocal = restLocal, RestNormal = restNormal,
             RestTangent = restTangent, VertexMesh = vertexMesh, VertexOffset = vertexOffset, VertexGroup = vertexGroup,
             MeshStride = meshStride, MeshFirstVertex = meshFirstVertex, CarToMesh = carToMesh, Triangles = triangles,
             GroupTriangleStart = groupTriangleStart, GroupTriangles = groupTriangles, GroupVertexStart = groupVertexStart,
@@ -1118,62 +935,16 @@ public sealed class TestDriveDeform : MonoBehaviour
     private void LateUpdate()
     {
         if (!ready) return;
-        if (inFlight)
+        if (selfTestAt > 0f && Time.realtimeSinceStartup >= selfTestAt)
         {
-            // The jobs run on the workers; the main thread only picks up their result once they are done (a big car's
-            // impact can take a frame or two), and waits only if they are still running after 0.12 s.
-            if (!handle.IsCompleted) inFlightFrames++;
-            if (handle.IsCompleted || Time.realtimeSinceStartup - inFlightSince >= MaxJobSeconds)
-            {
-                long probe = TestDriveCrash.ProbeBegin();
-                FinishInFlight();
-                TestDriveCrash.ProbeEnd(probe);
-            }
+            selfTestAt = 0f;
+            RunSelfTest(selfTestBody);
         }
-        else if (animating) StepRepairAnimation();
-    }
-
-    private void FinishInFlight()
-    {
-        long start = Stopwatch.GetTimestamp();
-        using (CompleteMarker.Auto()) handle.Complete();
-        inFlight = false;
-        UploadRanges();
-        Report report = inFlightReport;
-        report.Moved = (int)stats[0];
-        report.Groups = groupsUpdated[0];
-        report.DeepestStep = stats[1];
-        report.LargestDisplacement = stats[6];
-        report.ScheduleMs = Ms(inFlightMainTicks);
-        report.Frames = inFlightFrames;
-        report.CompleteMs = Ms(Stopwatch.GetTimestamp() - start);
-        report.MainMs = report.ScheduleMs + report.CompleteMs;
-        if (animating) return;
-        CrushFront = Mathf.Max(CrushFront, stats[2]);
-        CrushRear = Mathf.Max(CrushRear, stats[3]);
-        CrushLeft = Mathf.Max(CrushLeft, stats[4]);
-        CrushRight = Mathf.Max(CrushRight, stats[5]);
-        Last = report;
-        AppliedImpacts++;
-        if (report.Moved == 0) return;
-        if (followers.Count > 0) UpdateFollowers();
-        if (vehicle != null) vehicle.SetCrush(CrushFront, CrushRear, CrushLeft, CrushRight);
-        else ShrinkTrafficBox();
-    }
-
-    private void UploadRanges()
-    {
-        using (UploadMarker.Auto())
+        if (skinActive)
         {
-            for (int m = 0; m < parts.Count; m++)
-            {
-                int2 r = meshRange[m];
-                if (r.y < r.x) continue;
-                Part part = parts[m];
-                if (part.clone == null) continue;
-                int stride = part.stride;
-                part.clone.SetVertexBufferData(vertexBuffer, part.floatStart + r.x * stride, r.x * stride, (r.y - r.x + 1) * stride, 0, UploadFlags);
-            }
+            long probe = TestDriveCrash.ProbeBegin();
+            LateUpdateSkin();
+            TestDriveCrash.ProbeEnd(probe);
         }
     }
 
@@ -1218,22 +989,18 @@ public sealed class TestDriveDeform : MonoBehaviour
     public void RepairAll(bool animate)
     {
         if (!ready) return;
-        if (inFlight) FinishInFlight();
-        pendingCount = 0;
-        CrushFront = CrushRear = CrushLeft = CrushRight = 0f;
+        latticeImpactPending = false;
         if (trafficBox != null)
         {
             trafficBox.center = trafficBoxCentre;
             trafficBox.size = trafficBoxSize;
         }
-        if (animate && scaleFrom.IsCreated && touchedList.Length > 0)
+        if (skinActive)
         {
-            NativeArray<float3>.Copy(displacement, scaleFrom);
-            for (int i = 0; i < followers.Count; i++) followers[i].from = followers[i].offset;
-            animating = true;
-            animationTime = 0f;
+            RepairLattice(animate);
             return;
         }
+        CrushFront = CrushRear = CrushLeft = CrushRight = 0f;
         animating = false;
         Restore();
     }
@@ -1250,37 +1017,15 @@ public sealed class TestDriveDeform : MonoBehaviour
         ResetFollowers();
     }
 
-    private void StepRepairAnimation()
-    {
-        animationTime += Time.deltaTime;
-        float t = Mathf.Clamp01(animationTime / RepairAnimation);
-        if (t >= 1f)
-        {
-            animating = false;
-            Restore();
-            return;
-        }
-        float factor = 1f - t * t * (3f - 2f * t);
-        new TestDriveDeformJobs.ScaleJob { Factor = factor, TouchedList = touchedList, From = scaleFrom, Displacement = displacement, Moved = moved }.Run();
-        MakeNormalJob().Run();
-        UploadRanges();
-        for (int i = 0; i < followers.Count; i++)
-        {
-            Follower f = followers[i];
-            f.offset = f.from * factor;
-            ApplyFollower(f);
-        }
-    }
-
     // ------------------------------------------------------------------ release
 
     /// <summary>Gives a traffic car its shared meshes back and frees everything (budget eviction).</summary>
     private void Release()
     {
-        if (inFlight)
+        if (skinActive)
         {
-            handle.Complete();
-            inFlight = false;
+            CompleteSkin(false);
+            ResetLatticeFollowers();
         }
         ready = false;
         RestoreSources();
@@ -1303,10 +1048,10 @@ public sealed class TestDriveDeform : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (inFlight)
+        if (skinActive && isTraffic)
         {
-            handle.Complete();
-            inFlight = false;
+            CompleteSkin(false);
+            ResetLatticeFollowers();
         }
         if (vehicle != null) vehicle.Repairing -= OnRepairing;
         trafficCars.Remove(this);
@@ -1326,14 +1071,13 @@ public sealed class TestDriveDeform : MonoBehaviour
 
     private void Dispose()
     {
+        DisposeSkin();
         if (restLocal.IsCreated) restLocal.Dispose();
         if (restNormal.IsCreated) restNormal.Dispose();
         if (restTangent.IsCreated) restTangent.Dispose();
         if (restCar.IsCreated) restCar.Dispose();
         if (displacement.IsCreated) displacement.Dispose();
-        if (scaleFrom.IsCreated) scaleFrom.Dispose();
         if (groupRestNormal.IsCreated) groupRestNormal.Dispose();
-        if (maxDepth.IsCreated) maxDepth.Dispose();
         if (vertexBuffer.IsCreated) vertexBuffer.Dispose();
         if (stats.IsCreated) stats.Dispose();
         if (vertexMesh.IsCreated) vertexMesh.Dispose();
@@ -1368,7 +1112,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     {
         closest = float.PositiveInfinity;
         if (!ready || !clamps) return 0;
-        if (inFlight) FinishInFlight();
+        Sync();
         int count = 0;
         for (int v = 0; v < vertexCount; v++)
         {
@@ -1385,7 +1129,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     public float NoseRetreat(float halfWidth)
     {
         if (!ready) return 0f;
-        if (inFlight) FinishInFlight();
+        Sync();
         float rest = float.NegativeInfinity, now = float.NegativeInfinity;
         for (int v = 0; v < vertexCount; v++)
         {
@@ -1402,7 +1146,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     public float FrontmostZ(float halfWidth)
     {
         if (!ready) return float.NaN;
-        if (inFlight) FinishInFlight();
+        Sync();
         float front = float.NegativeInfinity;
         for (int v = 0; v < vertexCount; v++)
         {
@@ -1418,6 +1162,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     {
         float deepest = float.PositiveInfinity;
         if (!ready) return deepest;
+        Sync();
         for (int v = 0; v < vertexCount; v++)
         {
             if (math.lengthsq(displacement[v]) < 1e-8f) continue;
@@ -1436,7 +1181,7 @@ public sealed class TestDriveDeform : MonoBehaviour
         alongDepth = 0f;
         float largest = 0f;
         if (!ready) return 0f;
-        if (inFlight) FinishInFlight();
+        Sync();
         float3 a = math.normalizesafe((float3)along);
         for (int v = 0; v < vertexCount; v++)
         {
@@ -1450,7 +1195,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     public float SeamGap()
     {
         if (!ready) return 0f;
-        if (inFlight) FinishInFlight();
+        Sync();
         var first = new Dictionary<long, int>(vertexCount);
         float gap = 0f;
         for (int v = 0; v < vertexCount; v++)
@@ -1476,7 +1221,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     {
         detail = string.Empty;
         if (!ready) return true;
-        if (inFlight) FinishInFlight();
+        Sync();
         var a = new List<Vector3>();
         var b = new List<Vector3>();
         var ta = new List<Vector4>();
@@ -1489,22 +1234,46 @@ public sealed class TestDriveDeform : MonoBehaviour
             part.clone.GetVertices(a);
             part.source.GetVertices(b);
             bool same = a.Count == b.Count;
-            for (int i = 0; same && i < a.Count; i++) same = a[i] == b[i] && a[i].x.Equals(b[i].x) && a[i].y.Equals(b[i].y) && a[i].z.Equals(b[i].z);
-            part.clone.GetNormals(a);
-            part.source.GetNormals(b);
-            for (int i = 0; same && i < a.Count; i++) same = a[i].x.Equals(b[i].x) && a[i].y.Equals(b[i].y) && a[i].z.Equals(b[i].z);
-            if (part.stride == 10)
+            string what = same ? "" : " vertex count";
+            float worst = 0f;
+            for (int i = 0; same && i < a.Count; i++)
+            {
+                same = a[i] == b[i] && a[i].x.Equals(b[i].x) && a[i].y.Equals(b[i].y) && a[i].z.Equals(b[i].z);
+                if (!same) { what = " position"; worst = (a[i] - b[i]).magnitude; }
+            }
+            if (same)
+            {
+                part.clone.GetNormals(a);
+                part.source.GetNormals(b);
+                for (int i = 0; same && i < a.Count; i++)
+                {
+                    same = a[i].x.Equals(b[i].x) && a[i].y.Equals(b[i].y) && a[i].z.Equals(b[i].z);
+                    if (!same) { what = " normal"; worst = (a[i] - b[i]).magnitude; }
+                }
+            }
+            if (same && part.stride == 10)
             {
                 part.clone.GetTangents(ta);
                 part.source.GetTangents(tb);
-                for (int i = 0; same && i < ta.Count; i++) same = ta[i].Equals(tb[i]);
+                for (int i = 0; same && i < ta.Count; i++)
+                {
+                    same = ta[i].Equals(tb[i]);
+                    if (!same) { what = " tangent"; worst = (ta[i] - tb[i]).magnitude; }
+                }
             }
             if (same) continue;
             bad++;
-            if (detail.Length < 200) detail += (detail.Length > 0 ? ", " : "") + part.source.name;
+            if (detail.Length < 300)
+                detail += (detail.Length > 0 ? ", " : "") + part.source.name + what + " " + worst.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture) +
+                          (part.gpu ? " gpu" : "") + (part.stale ? " stale" : "");
         }
         for (int v = 0; v < vertexCount && bad == 0; v++)
             if (math.lengthsq(displacement[v]) > 0f) { bad++; detail = "displacement left at vertex " + v; }
+        if (bad == 0 && !IndicesMatchRest(out string indexDetail))
+        {
+            bad++;
+            detail = indexDetail;
+        }
         for (int i = 0; i < followers.Count && bad == 0; i++)
         {
             Follower f = followers[i];
@@ -1512,7 +1281,9 @@ public sealed class TestDriveDeform : MonoBehaviour
             if (f.node.localPosition != f.restLocalPosition || f.node.localRotation != f.restLocalRotation)
             {
                 bad++;
-                detail = "rigid part " + f.node.name + " not back at rest";
+                detail = "rigid part " + f.node.name + " not back at rest (off by " +
+                         (f.node.localPosition - f.restLocalPosition).magnitude.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture) + " m, " +
+                         Quaternion.Angle(f.node.localRotation, f.restLocalRotation).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " deg)";
             }
         }
         return bad == 0;
@@ -1522,6 +1293,7 @@ public sealed class TestDriveDeform : MonoBehaviour
     public string Describe()
     {
         var sb = new System.Text.StringBuilder();
+        if (skinActive) DescribeSkin(sb);
         for (int m = 0; m < parts.Count; m++)
         {
             Part p = parts[m];

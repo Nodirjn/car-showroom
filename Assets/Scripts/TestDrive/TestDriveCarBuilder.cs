@@ -13,6 +13,8 @@ using Object = UnityEngine.Object;
 public static class TestDriveCarBuilder
 {
     private const float DoorDepth = 0.17f;
+    /// <summary>Half the driver's seat's width round the eye's x, m (the M4's buckets reach 0.27 m out from it).</summary>
+    private const float SeatHalfWidth = 0.27f;
     private const float SuspensionTarget = 0.5f;
 
     private struct BuildStep
@@ -69,6 +71,7 @@ public static class TestDriveCarBuilder
         template.transform.SetParent(root, true);
         template.name = "Model";
         StripShowroomComponents(template);
+        HideInternals(template.transform, profile);
         template.SetActive(true);
 
         Normalise(root, template.transform, profile);
@@ -171,6 +174,45 @@ public static class TestDriveCarBuilder
         }
     }
 
+    /// <summary>Names of the model children that hold the cut-away internals (the Concept's chassis members and its V6):
+    /// never drawn in the test drive, never measured as body, never taken for a part.</summary>
+    public static readonly string[] InternalRoots = { "Internals", "V6_Engine_Prototype(Clone)" };
+
+    /// <summary>True when <paramref name="node"/> lies under one of the model's <see cref="InternalRoots"/>.</summary>
+    public static bool IsInternal(Transform node, Transform root)
+    {
+        for (Transform t = node; t != null && t != root; t = t.parent)
+        {
+            Transform parent = t.parent;
+            if (parent == null || parent == root || parent.name == "Model")
+                for (int i = 0; i < InternalRoots.Length; i++)
+                    if (t.name == InternalRoots[i]) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The copy's internals (the Concept's 'Internals' and 'V6_Engine_Prototype(Clone)') are switched off here, whatever
+    /// the Car Explorer did before: renderers disabled and casting no shadow. A Quest player would otherwise draw about
+    /// 1,200 extra renderers and 910k triangles.
+    /// </summary>
+    private static void HideInternals(Transform model, TestDriveCarProfile profile)
+    {
+        int hidden = 0;
+        for (int i = 0; i < InternalRoots.Length; i++)
+        {
+            Transform inner = model.Find(InternalRoots[i]);
+            if (inner == null) continue;
+            foreach (Renderer r in inner.GetComponentsInChildren<Renderer>(true))
+            {
+                r.enabled = false;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                hidden++;
+            }
+        }
+        if (hidden > 0) Debug.Log("[Test Drive] " + profile.DisplayName + ": " + hidden + " inner renderers hidden");
+    }
+
     /// <summary>Centres the model on the root, wheels on y = 0, and rescales it when its length is implausible for
     /// the profile (a model imported in centimetres, for example).</summary>
     private static void Normalise(Transform root, Transform model, TestDriveCarProfile profile)
@@ -218,6 +260,7 @@ public static class TestDriveCarBuilder
             if (!renderer.enabled) continue;
             MeshFilter filter = renderer.GetComponent<MeshFilter>();
             if (filter == null || filter.sharedMesh == null) continue;
+            if (IsInternal(renderer.transform, root)) continue;
             if (TestDriveWheelRig.IsWheelPart(renderer.transform, root) || UnderWheelPivot(renderer.transform, root)) continue;
             list.Add(renderer);
         }
@@ -491,11 +534,23 @@ public static class TestDriveCarBuilder
         }
 
         // A body modelled with the door as its own pieces (the M4): take those pieces whole, with the model's own edges.
-        if (BuildIslandDoor(root, vehicle, bodyRenderers, frontZ, rearZ, radius, height, beltY)) return;
+        if (BuildIslandDoor(root, vehicle, bodyRenderers, side, frontZ, rearZ, radius, height, beltY)) return;
 
         // One-piece body: cut the door's skin, glass and trim out of the body meshes.
         doorFront = frontZ - radius - 0.2f;
         doorRear = Mathf.Max(doorFront - profile.DoorLength, rearZ + radius + 0.3f);
+        // the crash lattice keeps its B-pillar station where it was tuned (TestDriveLattice reads the marker, set below)
+        float tunedRear = doorRear;
+        // The door's own window says where the door ends: its rear frame post stands just behind the door glass (the E30's
+        // profile length left the rear 30 cm of the door, with its handle and the frame post, standing in the opening).
+        bool hasPane = DoorPane(root, bodyRenderers, frontZ, rearZ, radius, beltY, out Bounds pane);
+        if (hasPane)
+            doorRear = Mathf.Clamp(pane.min.z - 0.04f, Mathf.Max(doorFront - 1.5f, rearZ + radius + 0.1f), doorFront - 0.7f);
+        float glassFront = hasPane ? pane.max.z + 0.07f : float.PositiveInfinity;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        Debug.Log("[Test Drive] Door cut of " + profile.DisplayName + ": front " + doorFront.ToString("F3") + ", rear " + doorRear.ToString("F3") +
+                  (hasPane ? " (door glass " + pane.min.ToString("F2") + "-" + pane.max.ToString("F2") + ")" : " (profile length, no door glass found)"));
+#endif
         float sill = Mathf.Max(radius * 0.85f, 0.2f), top = height - 0.07f;
         outer = side.At(beltY);
         if (outer < 0.4f || doorFront - doorRear < 0.6f)
@@ -508,7 +563,12 @@ public static class TestDriveCarBuilder
         TestDriveMeshCut.TrianglePredicate band = (a, b, c, n) =>
         {
             Vector3 m = (a + b + c) / 3f;
-            return m.x < -0.05f && Mathf.Abs(n.x) >= 0.3f && -m.x > side.At(m.y) - DoorDepth;
+            // above the belt nothing ahead of the door glass's frame: the windscreen's corner and the A-pillar stay
+            if (m.x >= -0.05f || -m.x <= side.At(m.y) - DoorDepth || (m.y >= beltY + 0.02f && m.z > glassFront)) return false;
+            if (Mathf.Abs(n.x) >= 0.3f) return true;
+            // faces turned up or down (the door card's top, the belt moulding, a pocket's floor): inside the door's body only,
+            // clear of the sill and of the dashboard's end (left in the opening they were a bar across it)
+            return m.y > sill + 0.1f && m.y < beltY + 0.1f && m.z < doorFront - 0.08f && m.z > doorRear + 0.05f;
         };
         // Cut along straight lines: the door's front and rear edges, the sill and just under the roof.
         Vector4[] planes =
@@ -561,10 +621,82 @@ public static class TestDriveCarBuilder
             copy.reflectionProbeUsage = renderer.reflectionProbeUsage;
             renderer.GetComponent<MeshFilter>().sharedMesh = remainders[i];
         }
+        StructureRear(root, tunedRear);
         FinishDoor(root, vehicle, hinge, doorFront, doorRear, outer, beltY);
     }
 
-    private static bool BuildIslandDoor(Transform root, TestDriveVehicle vehicle, List<MeshRenderer> bodyRenderers,
+    /// <summary>Also picks the triangles (all three corners) inside <paramref name="body"/> of the islands neither taken whole
+    /// nor rejected (the seat's, the sill's); returns how many.</summary>
+    private static int PickInside(Mesh mesh, Matrix4x4 toCar, TestDriveMeshCut.IslandMap map, HashSet<int> whole, HashSet<int> rejected, Bounds body)
+    {
+        if (!mesh.isReadable) return 0;
+        Vector3[] v = null;
+        int picked = 0;
+        for (int s = 0; s < map.island.Length; s++)
+        {
+            int[] tris = map.selection.triangles[s];
+            bool[] pick = map.selection.picked[s];
+            int[] ids = map.island[s];
+            for (int t = 0, i = 0; t + 2 < tris.Length; t += 3, i++)
+            {
+                if (pick[i] || whole.Contains(ids[i]) || rejected.Contains(ids[i]) || !map.bounds[ids[i]].Intersects(body)) continue;
+                if (v == null) v = mesh.vertices;
+                if (!body.Contains(toCar.MultiplyPoint3x4(v[tris[t]])) || !body.Contains(toCar.MultiplyPoint3x4(v[tris[t + 1]])) ||
+                    !body.Contains(toCar.MultiplyPoint3x4(v[tris[t + 2]]))) continue;
+                pick[i] = true;
+                picked++;
+            }
+        }
+        map.selection.count += picked;
+        return picked;
+    }
+
+    /// <summary>The driver's door glass of a one-piece body: of the glass panes (connected pieces of the glass materials'
+    /// triangles) standing on the left side above the belt between the wheels, the front-most one at least 25 cm long.</summary>
+    private static bool DoorPane(Transform root, List<MeshRenderer> bodyRenderers, float frontZ, float rearZ, float radius, float beltY, out Bounds pane)
+    {
+        pane = default;
+        bool found = false;
+        Matrix4x4 rootFromWorld = root.worldToLocalMatrix;
+        for (int r = 0; r < bodyRenderers.Count; r++)
+        {
+            MeshRenderer renderer = bodyRenderers[r];
+            MeshFilter filter = renderer.GetComponent<MeshFilter>();
+            Material[] mats = renderer.sharedMaterials;
+            if (filter == null || filter.sharedMesh == null || !filter.sharedMesh.isReadable) continue;
+            Mesh mesh = filter.sharedMesh;
+            bool anyGlass = false;
+            for (int s = 0; s < mats.Length && s < mesh.subMeshCount; s++) if (mats[s] != null && IsGlass(mats[s])) anyGlass = true;
+            if (!anyGlass) continue;
+            Matrix4x4 toCar = rootFromWorld * renderer.transform.localToWorldMatrix;
+            TestDriveMeshCut.IslandMap map = TestDriveMeshCut.Islands(mesh, toCar);
+            Vector3[] v = mesh.vertices;
+            var glass = new Dictionary<int, Bounds>();
+            for (int s = 0; s < map.island.Length && s < mats.Length; s++)
+            {
+                if (mats[s] == null || !IsGlass(mats[s])) continue;
+                int[] tris = map.selection.triangles[s];
+                for (int t = 0, i = 0; t + 2 < tris.Length; t += 3, i++)
+                {
+                    int id = map.island[s][i];
+                    Vector3 a = toCar.MultiplyPoint3x4(v[tris[t]]), b = toCar.MultiplyPoint3x4(v[tris[t + 1]]), c = toCar.MultiplyPoint3x4(v[tris[t + 2]]);
+                    Bounds box = glass.TryGetValue(id, out Bounds known) ? known : new Bounds(a, Vector3.zero);
+                    box.Encapsulate(a); box.Encapsulate(b); box.Encapsulate(c);
+                    glass[id] = box;
+                }
+            }
+            foreach (Bounds b in glass.Values)
+            {
+                Vector3 c = b.center, size = b.size;
+                if (c.x > -0.3f || size.x > 0.3f * size.z || size.z < 0.25f || size.y < 0.15f || c.y < beltY - 0.05f) continue;
+                if (c.z > frontZ - radius + 0.2f || c.z < rearZ + radius - 0.3f) continue;
+                if (!found || b.max.z > pane.max.z) { pane = b; found = true; }
+            }
+        }
+        return found;
+    }
+
+    private static bool BuildIslandDoor(Transform root, TestDriveVehicle vehicle, List<MeshRenderer> bodyRenderers, SideProfile side,
         float frontZ, float rearZ, float radius, float height, float beltY)
     {
         Matrix4x4 rootFromWorld = root.worldToLocalMatrix;
@@ -599,10 +731,41 @@ public static class TestDriveCarBuilder
             }
         }
         if (panelTriangles == 0) return false;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        Debug.Log("[Test Drive] Door panel " + panel.min.ToString("F3") + "-" + panel.max.ToString("F3") + " (" + panelTriangles + " triangles), eye " +
+                  (vehicle.EyeAnchor != null ? vehicle.EyeAnchor.localPosition.ToString("F3") : "?") + ", belt " +
+                  beltY.ToString("F2") + ", side reach at the belt " + side.At(beltY).ToString("F3") + " and 0.4 m " + side.At(0.4f).ToString("F3") +
+                  ", driver x " + (vehicle.EyeAnchor != null ? vehicle.EyeAnchor.localPosition.x.ToString("F3") : "?") + ", seat cushion " +
+                  vehicle.SeatCushion.ToString("F3"));
+#endif
 
-        // Every piece that lies wholly within the panel's box (reaching inwards for the door card) moves with the door.
-        Vector3 lo = panel.min - new Vector3(0.12f, 0.12f, 0.12f);
-        Vector3 hi = new Vector3(panel.max.x + 0.32f, Mathf.Max(panel.max.y, height - 0.04f), panel.max.z + 0.12f);
+        // Every piece that lies wholly within the panel's box (reaching inwards for the door card and its pull handle, up to
+        // the window frame; no further fore and aft than the panel, so the pillars' trims stay) moves with the door, except
+        // the driver's seat (a piece centred in the cushion or the backrest: its side trims, levers and bolsters) and the
+        // low strips at or under the door's bottom edge (the sill plates and the floor trim along it): those swung out with
+        // the M4's door and hung from it in the opening.
+        Vector3 lo = new Vector3(panel.min.x - 0.12f, panel.min.y - 0.05f, panel.min.z - 0.05f);
+        Vector3 hi = new Vector3(panel.max.x + 0.32f, Mathf.Max(panel.max.y, height - 0.04f), panel.max.z + 0.08f);
+        Vector3 eye = vehicle.EyeAnchor != null ? vehicle.EyeAnchor.localPosition : new Vector3(-0.36f, height - 0.27f, 0f);
+        float cushion = float.IsNaN(vehicle.SeatCushion) ? Mathf.Max(0.3f, eye.y - 0.7f) : vehicle.SeatCushion;
+        // the seat: 0.54 m wide round the eye's x; the cushion up to 15 cm over its top from 0.65 m behind the eye to 0.45 m
+        // ahead of it, the backrest up to 0.9 m over the cushion behind the eye
+        float seatOuter = eye.x - SeatHalfWidth, seatInner = eye.x + SeatHalfWidth;
+        System.Func<Bounds, bool> inSeat = b =>
+        {
+            Vector3 c = b.center;
+            if (c.x < seatOuter || c.x > seatInner || c.z < eye.z - 0.65f) return false;
+            if (c.z <= eye.z + 0.45f && c.y <= cushion + 0.15f) return true;
+            return c.z <= eye.z + 0.05f && c.y <= cushion + 0.9f;
+        };
+        System.Func<Bounds, bool> lowStrip = b =>
+            b.max.y < panel.min.y + 0.14f && (b.size.y < 0.06f || b.center.x > seatOuter);
+        // the door's body up to the window's bottom: from the mirror outside its skin to 6 cm inside the panel, 9 cm over its
+        // bottom (over the sill plates) to 20 cm over the belt, 3 cm in from its front and rear edges; nothing of the body can be in there with the
+        // door shut (the M4's belt-line trim and mirror base, one piece with the window surround, stood there as a bar)
+        var doorBody = new Bounds();
+        doorBody.SetMinMax(new Vector3(panel.min.x - 0.15f, panel.min.y + 0.09f, panel.min.z + 0.03f),
+                           new Vector3(Mathf.Min(panel.max.x + 0.06f, seatOuter - 0.02f), Mathf.Max(panel.min.y + 0.2f, beltY + 0.2f), panel.max.z - 0.03f));
         Vector3 hingePosition = new Vector3(panel.min.x + 0.04f, beltY, panel.max.z - 0.02f);
         var hingeObject = new GameObject("Driver Door Hinge");
         Transform hinge = hingeObject.transform;
@@ -613,15 +776,27 @@ public static class TestDriveCarBuilder
         {
             TestDriveMeshCut.IslandMap map = maps[m];
             var door = new HashSet<int>();
+            var rejected = new HashSet<int>();
             for (int i = 0; i < map.bounds.Count; i++)
             {
                 Bounds b = map.bounds[i];
-                if (b.min.x >= lo.x && b.min.y >= lo.y && b.min.z >= lo.z && b.max.x <= hi.x && b.max.y <= hi.y && b.max.z <= hi.z)
+                if (inSeat(b) || lowStrip(b)) rejected.Add(i);
+                else if (b.min.x >= lo.x && b.min.y >= lo.y && b.min.z >= lo.z && b.max.x <= hi.x && b.max.y <= hi.y && b.max.z <= hi.z)
                     door.Add(i);
             }
-            if (door.Count == 0 || map.Pick(door) == 0) continue;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Environment.GetEnvironmentVariable("AAC_DOOR_TRACE") == "1") LogDoorIslands(owners[m], map, door, lo, hi);
+#endif
+            map.Pick(door);
             MeshRenderer renderer = owners[m];
             Mesh source = renderer.GetComponent<MeshFilter>().sharedMesh;
+            // A piece that runs through the door's body and on past it (the M4's trim line from the dash along the door card
+            // to the rear panel) would stay standing in the opening as a bar: its triangles inside the door's body go too.
+            int through = PickInside(source, matrices[m], map, door, rejected, doorBody);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (through > 0) Debug.Log("[Test Drive] Door of " + renderer.name + ": " + through + " triangles of longer pieces inside the door's body go with it");
+#endif
+            if (map.selection.count == 0) continue;
             Mesh doorMesh = TestDriveMeshCut.Extract(source, matrices[m], map.selection, hingePosition, source.name + " Driver Door");
             Mesh rest = TestDriveMeshCut.Remainder(source, map.selection, source.name + " Without Door");
             total += map.selection.count;
@@ -641,8 +816,52 @@ public static class TestDriveCarBuilder
             Object.Destroy(hingeObject);
             return false;
         }
+        // the crash lattice's B-pillar station where it was tuned: the old door box reached 10 cm behind the panel
+        StructureRear(root, panel.min.z - 0.1f);
         FinishDoor(root, vehicle, hinge, panel.max.z, panel.min.z, -panel.min.x, beltY);
         return true;
+    }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// <summary>One line per body mesh (AAC_DOOR_TRACE=1): the islands that go with the door and those that reach into its
+    /// box without lying wholly inside it (they stay on the body), with their size, place and material.</summary>
+    private static void LogDoorIslands(MeshRenderer renderer, TestDriveMeshCut.IslandMap map, HashSet<int> door, Vector3 lo, Vector3 hi)
+    {
+        var sub = new int[map.bounds.Count];
+        for (int i = 0; i < sub.Length; i++) sub[i] = -1;
+        for (int s = 0; s < map.island.Length; s++)
+            foreach (int id in map.island[s])
+                if (sub[id] < 0) sub[id] = s;
+        Material[] mats = renderer.sharedMaterials;
+        var sb = new System.Text.StringBuilder();
+        var box = new Bounds();
+        box.SetMinMax(lo, hi);
+        for (int i = 0; i < map.bounds.Count; i++)
+        {
+            Bounds b = map.bounds[i];
+            bool taken = door.Contains(i);
+            if (!taken && (!box.Intersects(b) || map.triangles[i] < 12 || !box.Contains(b.center))) continue;
+            string mat = sub[i] >= 0 && sub[i] < mats.Length && mats[sub[i]] != null ? mats[sub[i]].name : "?";
+            sb.Append(taken ? " +" : " -").Append('#').Append(i).Append(' ').Append(map.triangles[i]).Append("t ")
+              .Append(b.min.ToString("F2")).Append('-').Append(b.max.ToString("F2")).Append(' ').Append(mat).Append(';');
+        }
+        if (sb.Length > 0) Debug.Log("[Test Drive] Door islands of " + renderer.name + " (box " + lo.ToString("F2") + "-" + hi.ToString("F2") + "):" + sb);
+    }
+#endif
+
+    /// <summary>Name of the marker under the car root whose local z is the B-pillar station the crash lattice was tuned
+    /// with (the door's rear edge as the door builder found it before the doors took their real length and pieces).</summary>
+    public const string StructureRearName = "Driver Door Structure Rear";
+
+    private static void StructureRear(Transform root, float z)
+    {
+        Transform mark = root.Find(StructureRearName);
+        if (mark == null)
+        {
+            mark = new GameObject(StructureRearName).transform;
+            mark.SetParent(root, false);
+        }
+        mark.localPosition = new Vector3(0f, 0f, z);
     }
 
     private static void FinishDoor(Transform root, TestDriveVehicle vehicle, Transform hinge, float doorFront, float doorRear,
@@ -856,21 +1075,24 @@ public static class TestDriveCarBuilder
             bounceCombine = PhysicsMaterialCombine.Minimum
         };
 
-        var lower = new GameObject("Body Collider").AddComponent<BoxCollider>();
-        lower.transform.SetParent(root, false);
+        // Six crush colliders sharing one material: the nose and the tail split at the centre line (so an offset hit
+        // crushes one side only), the core between the axle lines (floor at 0.62 x wheel radius, top at the belt) and the
+        // cabin (the safety cell). TestDriveVehicle moves their faces in with the crash lattice.
         float lowY = radius * 0.62f;
-        lower.center = new Vector3(0f, (lowY + beltY) * 0.5f, body.center.z);
-        lower.size = new Vector3(halfWidth * 2f * 0.97f, beltY - lowY, length * 0.97f);
-        lower.sharedMaterial = material;
+        float halfX = halfWidth * 0.97f;
+        float zFront = body.center.z + length * 0.97f * 0.5f, zRear = body.center.z - length * 0.97f * 0.5f;
+        float axleFront = Mathf.Min(frontZ, zFront - 0.1f), axleRear = Mathf.Max(rearZ, zRear + 0.1f);
+        BoxCollider noseLeft = CrushBox(root, "Body Collider Nose Left", material, new Vector3(-halfX, lowY, axleFront), new Vector3(0f, beltY, zFront));
+        BoxCollider noseRight = CrushBox(root, "Body Collider Nose Right", material, new Vector3(0f, lowY, axleFront), new Vector3(halfX, beltY, zFront));
+        BoxCollider core = CrushBox(root, "Body Collider", material, new Vector3(-halfX, lowY, axleRear), new Vector3(halfX, beltY, axleFront));
+        BoxCollider tailLeft = CrushBox(root, "Body Collider Tail Left", material, new Vector3(-halfX, lowY, zRear), new Vector3(0f, beltY, axleRear));
+        BoxCollider tailRight = CrushBox(root, "Body Collider Tail Right", material, new Vector3(0f, lowY, zRear), new Vector3(halfX, beltY, axleRear));
 
-        var upper = new GameObject("Cabin Collider").AddComponent<BoxCollider>();
-        upper.transform.SetParent(root, false);
         float cabinFront = frontZ - radius - 0.15f, cabinRear = rearZ + radius * 0.2f;
-        upper.center = new Vector3(0f, (beltY + height * 0.97f) * 0.5f, (cabinFront + cabinRear) * 0.5f);
-        upper.size = new Vector3(halfWidth * 2f * 0.8f, height * 0.97f - beltY, Mathf.Max(0.8f, cabinFront - cabinRear));
-        upper.sharedMaterial = material;
-        vehicle.BodyBox = lower;
-        vehicle.CabinBox = upper;
+        float cabinLength = Mathf.Max(0.8f, cabinFront - cabinRear), cabinZ = (cabinFront + cabinRear) * 0.5f;
+        BoxCollider cabin = CrushBox(root, "Cabin Collider", material,
+            new Vector3(-halfWidth * 0.8f, beltY, cabinZ - cabinLength * 0.5f), new Vector3(halfWidth * 0.8f, height * 0.97f, cabinZ + cabinLength * 0.5f));
+        vehicle.SetCrushBoxes(noseLeft, noseRight, core, tailLeft, tailRight, cabin);
         vehicle.BeltY = beltY;
 
         Rigidbody rb = root.gameObject.AddComponent<Rigidbody>();
@@ -886,6 +1108,11 @@ public static class TestDriveCarBuilder
         rb.inertiaTensor = new Vector3(profile.Mass / 12f * (h * h + l * l), profile.Mass / 12f * (w * w + l * l) * 1.05f,
             profile.Mass / 12f * (w * w + h * h));
         rb.inertiaTensorRotation = Quaternion.identity;
+        // The project default (10 m/s) shoves any overlap apart at up to 36 km/h: a crushed nose against a wall, a car
+        // resting on a shed part. 1.5 m/s resolves overlaps without launching the car.
+        rb.maxDepenetrationVelocity = 1.5f;
+        // Six colliders must not move the centre of mass or the inertia set above.
+        Debug.Assert(!rb.automaticCenterOfMass && !rb.automaticInertiaTensor, "[Test Drive] the car body must keep its own centre of mass and inertia");
         vehicle.Body = rb;
 
         // Wheel colliders at the hubs, raised so the springs settle the body at its modelled ride height.
@@ -937,6 +1164,20 @@ public static class TestDriveCarBuilder
                 driven = !front
             });
         }
+    }
+
+    /// <summary>A crush collider spanning <paramref name="min"/> to <paramref name="max"/> in car space, with modifiable
+    /// contacts (the crash pulse caps its contact impulses).</summary>
+    private static BoxCollider CrushBox(Transform root, string name, PhysicsMaterial material, Vector3 min, Vector3 max)
+    {
+        var box = new GameObject(name).AddComponent<BoxCollider>();
+        box.transform.SetParent(root, false);
+        Vector3 size = Vector3.Max(max - min, new Vector3(0.05f, 0.05f, 0.05f));
+        box.center = (min + max) * 0.5f;
+        box.size = size;
+        box.sharedMaterial = material;
+        box.hasModifiableContacts = true;
+        return box;
     }
 
     private static WheelFrictionCurve Curve(float extremumSlip, float extremumValue, float asymptoteSlip, float asymptoteValue, float stiffness)

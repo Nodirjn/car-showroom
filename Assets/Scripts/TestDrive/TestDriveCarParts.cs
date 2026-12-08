@@ -19,26 +19,36 @@ using UnityEngine;
 /// the body side at the belt line just behind the front door edge is a door mirror. Each part becomes a node
 /// 'Part - KIND' under the model (a door mirror under its door), so it still deforms with the body.
 ///
-/// Severity of a hit for a part: sev = dv * clamp01(1 - d / 0.9), d the distance from the impact point to the part's
-/// box. Bumper: loose above 6 (a 6 kg body on a hinge at the end farther from the hit: axis the car's up tilted 25
+/// Another build step may hand over a node as a part before step 300 (<see cref="RegisterSource"/>; the Concept's cut nose
+/// fascia). The Concept's internals ('Internals', 'V6_Engine_Prototype(Clone)') are never searched: 47 of their nodes
+/// hold 'boot' (CV-joint and rack boots). The M4's island bumper keeps only the islands at the body's end face (within
+/// 0.12 m) that mostly face out of the body box (60 % of their area), never engine, radiator or interior materials, and
+/// its hold box grows in width and height only, so the engine bay and the radiator stay on the car.
+/// With the crash lattice (the test car) the structure decides: a bumper cover with its own sub-lattice hangs on its far
+/// clips once 2 of its 8 clips broke and comes off at 6 (TestDriveStructureBus BumperClip events); the bonnet and the boot
+/// lid take their shape from their sub-lattices (latch 12 kN), so they no longer pop. Otherwise (no lattice, or a cover
+/// without one) the severity rule holds: sev = dv * clamp01(1 - d / 0.9), d the distance from the impact point to the
+/// part's box. Bumper: loose above 6 (a 6 kg body on a hinge at the end farther from the hit: axis the car's up tilted 25
 /// degrees outwards so the free end sags as it swings out, limits -60 to +5 degrees, spring 40, damper 4, breaking at
 /// 1800 N or 450 N m once it has settled for 0.4 s; its collider is a thin shell at the crushed face, the upper two
 /// thirds of the bumper, so the sagging end clears the road; it no longer collides with what knocked it loose, which it
-/// would otherwise start inside of); detached at once above 12 (11 was planned: a 40 km/h wall hit, dv 11.2, then
-/// leaves it hanging and 50 km/h tears it off), or by any further hit above 3 while loose, or when its joint breaks. Mirror: folds 70 degrees at 1.5 to 3 m/s, snaps off above 3 m/s
-/// (1.2 kg, spinning at 8 rad/s); a small trigger round each mirror measures the speed of whatever it brushes, since the
-/// mirrors stand outside the body colliders. Bonnet: tilts up 4 to 7 degrees about its rear edge once the front is
-/// crushed by 0.25 m (no hinge physics: it would block the view from the seat). Boot lid: 6 degrees at 0.3 m of rear
-/// crush. The driver's door is never a part (it is the way in and out).
+/// would otherwise start inside of); detached at once above 12, or by any further hit above 3 while loose, or when its
+/// joint breaks. Mirror: folds 70 degrees at 1.5 to 3 m/s, snaps off above 3 m/s (1.2 kg, spinning at 8 rad/s); a small
+/// trigger round each mirror measures the speed of whatever it brushes, since the mirrors stand outside the body
+/// colliders. Bonnet without a lattice: tilts up 4 to 7 degrees about its rear edge once the front is crushed by 0.25 m.
+/// Boot lid: 6 degrees at 0.3 m of rear crush. The driver's door is never a part (it is the way in and out). A wheel
+/// whose suspension arms all broke comes off as a 22 kg part (<see cref="ShedWheel"/>).
 /// Physics hygiene: the wheel colliders go to layer 27 and the debris to layer 26, and the two layers ignore each other,
-/// so the suspension never rides on a hanging bumper; a part that comes off ignores the car's body boxes for 0.25 s;
-/// at most 3 parts lie about on the headset and 8 on desktop (the oldest is put away); no interpolation on the headset.
+/// so the suspension never rides on a hanging bumper; a part that comes off ignores all of the car's crush colliders
+/// until it lies more than 1.5 m from the body box (checked twice a second), so the 1725 kg car never rides on its own
+/// 6 kg bumper; its body eases out of overlaps at 1 m/s at most; at most 3 parts lie about on the headset and 8 on
+/// desktop (the oldest is put away); no interpolation on the headset.
 /// The crash bus listener only records the hit; the physics changes happen in the next FixedUpdate.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class TestDriveCarParts : MonoBehaviour
 {
-    public enum Kind { FrontBumper, RearBumper, MirrorLeft, MirrorRight, Hood, Boot }
+    public enum Kind { FrontBumper, RearBumper, MirrorLeft, MirrorRight, Hood, Boot, Wheel }
     public enum State { Attached, Loose, Detached }
 
     public const int DebrisLayer = 26, WheelLayer = 27;
@@ -48,7 +58,12 @@ public sealed class TestDriveCarParts : MonoBehaviour
     private const float BumperMass = 6f, MirrorMass = 1.2f, MirrorSpin = 8f, HingeTilt = 25f;
     private const float BreakForce = 1800f, BreakTorque = 450f, SettleSeconds = 0.4f;
     private const float HoodCrush = 0.25f, BootCrush = 0.3f, BootAngle = 6f;
-    private const float IgnoreBodySeconds = 0.25f;
+    /// <summary>A part that came off ignores the car's colliders until it lies this far from the body box (checked twice
+    /// a second), so the car never rides on its own bumper.</summary>
+    private const float IgnoreBodyDistance = 1.5f, IgnoreCheckSeconds = 0.5f;
+    private const float WheelMass = 22f;
+    private const int FrontClips = 8, ClipsToLoosen = 2;
+    private const float HardHit = 10f, ClipSettleSeconds = 1f;
     private const int QuestDebris = 3, DesktopDebris = 8;
 
     public sealed class Part
@@ -77,6 +92,9 @@ public sealed class TestDriveCarParts : MonoBehaviour
         public Collider pendingOther, ignoredOther;
         public readonly List<Collider> ignored = new List<Collider>();
         public float pendingCrush;              // the crush the hit makes at this end (m), before the deformation shows it
+        public int clipGroup;                   // 0 unknown, -1 no sub-lattice, else its lattice group
+        public bool hingeRight;                 // loose on its clips: the hinge is at the right end
+        public int looseActivation;             // the lattice activation that left it hanging
     }
 
     private static readonly string[] HoodWords = { "bonnet", "hood" };
@@ -85,7 +103,20 @@ public sealed class TestDriveCarParts : MonoBehaviour
     private static readonly string[] BumperWords = { "bumper", "bump_" };
     private static readonly string[] LampWords = { "headlight", "head_light", "headlamp", "lamp", "light", "lens", "indicator" };
 
+    private static readonly string[] BayWords = { "engine", "radiator", "raidiator", "interior" };
+    private static readonly string[] InteriorWords = { "binnacle", "dash", "instrument", "cluster", "interior", "cabin" };
+
     private static readonly List<TestDriveCarParts> live = new List<TestDriveCarParts>();
+
+    private struct Source
+    {
+        public Transform Car, Node;
+        public Kind Kind;
+        public bool Clamshell;
+    }
+
+    /// <summary>Part nodes registered by other build steps (<see cref="RegisterSource"/>), used as they are.</summary>
+    private static readonly List<Source> sources = new List<Source>();
     private static readonly List<Part> debris = new List<Part>();
     private static PhysicsMaterial debrisMaterial;
     private static bool layersSet;
@@ -106,6 +137,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
     {
         live.Clear();
         debris.Clear();
+        sources.Clear();
         debrisMaterial = null;
         layersSet = false;
     }
@@ -122,6 +154,19 @@ public sealed class TestDriveCarParts : MonoBehaviour
         TestDriveCarParts parts = info.Root.GetComponent<TestDriveCarParts>();
         if (parts == null) parts = info.Root.gameObject.AddComponent<TestDriveCarParts>();
         parts.Setup(info);
+    }
+
+    /// <summary>
+    /// A build step before 300 (the Concept's cut nose fascia, at 290) hands over a node to use as a part: the parts step
+    /// then takes it as that part (its pivot is the node's origin, its box its meshes) instead of searching by name and
+    /// by islands. <paramref name="clamshell"/> marks a bonnet that never pops.
+    /// </summary>
+    public static void RegisterSource(Transform car, Kind kind, Transform node, bool clamshell)
+    {
+        if (car == null || node == null) return;
+        for (int i = sources.Count - 1; i >= 0; i--)
+            if (sources[i].Car == null || (sources[i].Car == car && sources[i].Kind == kind)) sources.RemoveAt(i);
+        sources.Add(new Source { Car = car, Node = node, Kind = kind, Clamshell = clamshell });
     }
 
     public Part Find(Kind kind)
@@ -144,6 +189,21 @@ public sealed class TestDriveCarParts : MonoBehaviour
         float halfWidth = vehicle.HalfWidth;
         string car = vehicle.Profile != null ? vehicle.Profile.DisplayName : root.name;
         var log = new System.Text.StringBuilder();
+
+        // Registered nodes first: those kinds are not searched for.
+        var registered = new HashSet<Kind>();
+        for (int i = 0; i < sources.Count; i++)
+        {
+            Source src = sources[i];
+            if (src.Car != root || src.Node == null || registered.Contains(src.Kind)) continue;
+            Part part = Register(src.Kind, src.Node, toCar, root);
+            if (part == null) continue;
+            part.source = "registered " + src.Node.name;
+            part.clamshell = src.Clamshell;
+            part.popped = src.Clamshell;
+            registered.Add(src.Kind);
+            log.Append(Describe(part));
+        }
 
         // Named parts.
         var tops = new Dictionary<Kind, List<Transform>>();
@@ -169,7 +229,9 @@ public sealed class TestDriveCarParts : MonoBehaviour
                 if (Mathf.Abs(box.center.x) < halfWidth * 0.6f || Mathf.Max(box.size.x, Mathf.Max(box.size.y, box.size.z)) > 0.45f) continue;
                 kind = box.center.x < 0f ? Kind.MirrorLeft : Kind.MirrorRight;
             }
-            else if (kind == Kind.Hood && (box.center.z < 0f || box.center.y < info.BeltY * 0.6f)) continue;
+            // A bonnet spans most of the car's width (the E30's 0.38 m wide 'Binnacle Hood' over the instruments is no bonnet).
+            else if (kind == Kind.Hood && (box.center.z < 0f || box.center.y < info.BeltY * 0.6f || box.size.x < halfWidth ||
+                                           HasAny(n, InteriorWords))) continue;
             else if (kind == Kind.Boot && box.center.z > 0f) continue;
             if (!tops.TryGetValue(kind, out List<Transform> list)) tops[kind] = list = new List<Transform>();
             if (!list.Contains(top)) list.Add(top);
@@ -192,6 +254,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
         for (int b = 0; b < 2; b++)
         {
             Kind kind = b == 0 ? Kind.FrontBumper : Kind.RearBumper;
+            if (registered.Contains(kind)) continue;
             if (tops.TryGetValue(kind, out List<Transform> named) && named.Count > 0)
             {
                 Part part = Wrap(kind, named, model, toCar, root);
@@ -207,6 +270,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
         for (int m = 0; m < 2; m++)
         {
             Kind kind = m == 0 ? Kind.MirrorLeft : Kind.MirrorRight;
+            if (registered.Contains(kind)) continue;
             float side = m == 0 ? -1f : 1f;
             tops.TryGetValue(kind, out List<Transform> seeds);
             Part found = Mirror(kind, side, seeds, info, candidates, root, toCar, halfWidth, doorFront);
@@ -215,7 +279,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
         }
 
         // Bonnet and boot lid: by name only.
-        if (tops.TryGetValue(Kind.Hood, out List<Transform> hoods) && hoods.Count > 0)
+        if (!registered.Contains(Kind.Hood) && tops.TryGetValue(Kind.Hood, out List<Transform> hoods) && hoods.Count > 0)
         {
             Part hood = Hinged(Kind.Hood, hoods, model, root, toCar);
             if (hood != null)
@@ -231,12 +295,20 @@ public sealed class TestDriveCarParts : MonoBehaviour
                 }
             }
         }
-        if (tops.TryGetValue(Kind.Boot, out List<Transform> boots) && boots.Count > 0)
+        if (!registered.Contains(Kind.Boot) && tops.TryGetValue(Kind.Boot, out List<Transform> boots) && boots.Count > 0)
         {
             Part boot = Hinged(Kind.Boot, boots, model, root, toCar);
             if (boot != null) log.Append(Describe(boot));
         }
 
+        // The bumper covers are tearable plastic for the deformation (it tears their triangles in a deep crush).
+        for (int i = 0; i < parts.Count; i++)
+        {
+            Part p = parts[i];
+            if ((p.kind != Kind.FrontBumper && p.kind != Kind.RearBumper) || p.node == null) continue;
+            foreach (MeshRenderer r in p.node.GetComponentsInChildren<MeshRenderer>(true))
+                if (r.enabled) TestDriveDeform.MarkTearable(r, TestDriveTearKind.BumperCover);
+        }
         Debug.Log("[Test Drive] Parts of " + car + ":" + log);
         if (vehicle != null) vehicle.Repairing += OnRepairing;
         crashAudio = TestDriveCrashAudio.Of(root);
@@ -251,6 +323,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
             case Kind.MirrorLeft: return "Mirror Left";
             case Kind.MirrorRight: return "Mirror Right";
             case Kind.Hood: return "Hood";
+            case Kind.Wheel: return "Wheel";
             default: return "Boot";
         }
     }
@@ -282,6 +355,8 @@ public sealed class TestDriveCarParts : MonoBehaviour
             if (n.EndsWith(" Wheel Steer") || n.EndsWith(" Wheel Spin") || n == "Steering Wheel Pivot" || n.StartsWith("Part - ") ||
                 n.StartsWith("Glass - ")) return true;
         }
+        // The Concept's internals: 47 of its nodes hold 'boot' (CV-joint and rack boots).
+        if (TestDriveCarBuilder.IsInternal(t, root)) return true;
         return TestDriveWheelRig.IsWheelPart(t, root);
     }
 
@@ -447,6 +522,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
                 if ((front ? b.center.z <= edge : b.center.z >= edge) || b.size.x <= 1.1f || b.size.y >= 0.45f || b.center.y >= 0.65f) continue;
                 // A bumper stands up (not a flat under-tray) and is the outermost piece at its end of the car.
                 if (b.size.y < 0.08f || (front ? b.max.z < info.Body.max.z - 0.15f : b.min.z > info.Body.min.z + 0.15f)) continue;
+                if (BayMaterial(piece, i)) continue;
                 // Wide, tall and low: the bumper rather than the grille panel above it.
                 float score = b.size.x * b.size.y * Mathf.Sqrt(piece.map.triangles[i]) * Mathf.Clamp(1.1f - b.center.y, 0.2f, 1f);
                 if (score > bestScore) { bestScore = score; bestPiece = piece; bestIsland = i; }
@@ -473,8 +549,89 @@ public sealed class TestDriveCarParts : MonoBehaviour
         }
         Bounds panel = bestPiece.map.bounds[bestIsland];
         Bounds hold = panel;
-        hold.Expand(0.08f);
-        return ExtractPart(kind, panel.center, hold, model, root, toCar, candidates, null, "islands");
+        // Wider and taller only: grown in depth, the box reached into the engine bay (the M4's took 40 islands of
+        // Object_21 and 30 of the radiator Object_9).
+        hold.Expand(new Vector3(0.08f, 0.08f, 0f));
+        Bounds body = info.Body;
+        Piece keepPiece = bestPiece;
+        int keepIsland = bestIsland;
+        System.Func<Piece, int, float[], bool> keep = (piece, i, outward) =>
+        {
+            if (piece == keepPiece && i == keepIsland) return true;
+            if (BayMaterial(piece, i)) return false;
+            Bounds b = piece.map.bounds[i];
+            // at the body's end face, and mostly facing out of the body
+            if (front ? b.max.z < body.max.z - 0.12f : b.min.z > body.min.z + 0.12f) return false;
+            return outward != null && i < outward.Length && outward[i] >= 0.6f;
+        };
+        return ExtractPart(kind, panel.center, hold, model, root, toCar, candidates, null, "islands", null, keep, body);
+    }
+
+    /// <summary>True when an island has triangles of an engine, radiator or interior material.</summary>
+    private static bool BayMaterial(Piece piece, int island)
+    {
+        Material[] materials = piece.renderer.sharedMaterials;
+        int[][] owner = piece.map.island;
+        for (int s = 0; s < owner.Length && s < materials.Length; s++)
+        {
+            if (materials[s] == null || !HasAny(materials[s].name, BayWords)) continue;
+            int[] ids = owner[s];
+            for (int t = 0; t < ids.Length; t++)
+                if (ids[t] == island) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// For each island of a piece, the share of its area that faces out of the body box (the face normal against the
+    /// outward normal of the box face nearest the triangle, dot above 0.3).
+    /// </summary>
+    private static float[] OutwardShare(Piece piece, Bounds body)
+    {
+        int n = piece.map.bounds.Count;
+        var total = new float[n];
+        var outward = new float[n];
+        MeshFilter filter = piece.renderer.GetComponent<MeshFilter>();
+        Mesh mesh = filter != null ? filter.sharedMesh : null;
+        if (mesh == null || !mesh.isReadable) return outward;
+        Vector3[] v = mesh.vertices;
+        Matrix4x4 m = piece.toCar;
+        float flip = m.determinant < 0f ? -1f : 1f;
+        int[][] owner = piece.map.island;
+        int[][] tris = piece.map.selection.triangles;
+        for (int s = 0; s < owner.Length && s < tris.Length; s++)
+        {
+            int[] ids = owner[s], t3 = tris[s];
+            if (ids == null || t3 == null) continue;
+            for (int t = 0, i = 0; t + 2 < t3.Length && i < ids.Length; t += 3, i++)
+            {
+                int id = ids[i];
+                if (id < 0 || id >= n) continue;
+                Vector3 a = m.MultiplyPoint3x4(v[t3[t]]), b = m.MultiplyPoint3x4(v[t3[t + 1]]), c = m.MultiplyPoint3x4(v[t3[t + 2]]);
+                Vector3 cross = Vector3.Cross(b - a, c - a) * flip;
+                float area = cross.magnitude;
+                if (area < 1e-12f) continue;
+                total[id] += area;
+                if (Vector3.Dot(cross / area, NearestFaceNormal(body, (a + b + c) / 3f)) > 0.3f) outward[id] += area;
+            }
+        }
+        for (int i = 0; i < n; i++) outward[i] = total[i] > 0f ? outward[i] / total[i] : 0f;
+        return outward;
+    }
+
+    /// <summary>The outward normal of the box face nearest a point.</summary>
+    private static Vector3 NearestFaceNormal(Bounds box, Vector3 p)
+    {
+        Vector3 mn = box.min, mx = box.max;
+        float best = Mathf.Abs(mx.z - p.z);
+        Vector3 n = Vector3.forward;
+        float d;
+        if ((d = Mathf.Abs(p.z - mn.z)) < best) { best = d; n = Vector3.back; }
+        if ((d = Mathf.Abs(mx.x - p.x)) < best) { best = d; n = Vector3.right; }
+        if ((d = Mathf.Abs(p.x - mn.x)) < best) { best = d; n = Vector3.left; }
+        if ((d = Mathf.Abs(mx.y - p.y)) < best) { best = d; n = Vector3.up; }
+        if ((d = Mathf.Abs(p.y - mn.y)) < best) { n = Vector3.down; }
+        return n;
     }
 
     /// <summary>A door mirror: the named glass (if any) and the body pieces round it that stand out of the body side at
@@ -577,6 +734,21 @@ public sealed class TestDriveCarParts : MonoBehaviour
         return part;
     }
 
+    private static bool IsBayRenderer(Renderer r)
+    {
+        if (HasAny(r.name, BayWords)) return true;
+        Material[] materials = r.sharedMaterials;
+        for (int i = 0; i < materials.Length; i++)
+            if (materials[i] != null && HasAny(materials[i].name, BayWords)) return true;
+        return false;
+    }
+
+    /// <summary>A bumper piece lies within 0.12 m of the body's front (rear) face.</summary>
+    private static bool NearEnd(Bounds b, Bounds body, Kind kind)
+    {
+        return kind == Kind.RearBumper ? b.min.z <= body.min.z + 0.12f : b.max.z >= body.max.z - 0.12f;
+    }
+
     private static bool Inside(Bounds b, Bounds zone)
     {
         return b.min.x >= zone.min.x && b.min.y >= zone.min.y && b.min.z >= zone.min.z &&
@@ -615,8 +787,10 @@ public sealed class TestDriveCarParts : MonoBehaviour
     /// the seeds are moved under the node too.
     /// </summary>
     private Part ExtractPart(Kind kind, Vector3 pivot, Bounds hold, Transform model, Transform root, Matrix4x4 toCar,
-        List<MeshRenderer> candidates, List<Transform> seeds, string how, Transform parent = null)
+        List<MeshRenderer> candidates, List<Transform> seeds, string how, Transform parent = null,
+        System.Func<Piece, int, float[], bool> keep = null, Bounds body = default)
     {
+        int rejected = 0;
         string name = Name(kind);
         var cuts = new List<KeyValuePair<Piece, HashSet<int>>>();
         var wholes = new List<Transform>();
@@ -636,6 +810,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
                 if (r.transform == root) continue;
                 if (Inside(reach, hold) && r.transform.childCount == 0 && reach.size.magnitude < hold.size.magnitude)
                 {
+                    if (keep != null && (IsBayRenderer(r) || !NearEnd(reach, body, kind))) { rejected++; continue; }
                     wholes.Add(r.transform);
                     continue;
                 }
@@ -645,8 +820,13 @@ public sealed class TestDriveCarParts : MonoBehaviour
                 Piece piece = MapOf(islandMaps, r, rootFromWorld);
                 if (piece == null) continue;
                 var set = new HashSet<int>();
+                float[] outward = keep != null ? OutwardShare(piece, body) : null;
                 for (int i = 0; i < piece.map.bounds.Count; i++)
-                    if (Inside(piece.map.bounds[i], hold)) set.Add(i);
+                {
+                    if (!Inside(piece.map.bounds[i], hold) || piece.map.triangles[i] == 0) continue;
+                    if (keep != null && !keep(piece, i, outward)) { rejected++; continue; }
+                    set.Add(i);
+                }
                 if (set.Count == 0) continue;
                 // Never cut a piece that already holds most of the mesh (the body shell itself).
                 int total = 0, taken = 0;
@@ -716,6 +896,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
                 t.SetParent(node, true);
                 sources.Append(sources.Length > how.Length ? ", " : ": ").Append(t.name);
             }
+        if (rejected > 0) Debug.Log("[Test Drive] Parts: " + name.ToLowerInvariant() + ": " + rejected + " islands or meshes left on the body (bay or interior material, inward-facing, or away from the end face)");
         Part part = Register(kind, node, toCar, root);
         if (part == null)
         {
@@ -792,12 +973,16 @@ public sealed class TestDriveCarParts : MonoBehaviour
 
     private void OnEnable()
     {
+        if (structureHandler == null) structureHandler = OnStructure;
+        TestDriveStructureBus.Changed -= structureHandler;
+        TestDriveStructureBus.Changed += structureHandler;
         TestDriveCrashBus.Impact += OnImpact;
         if (!live.Contains(this)) live.Add(this);
     }
 
     private void OnDisable()
     {
+        if (structureHandler != null) TestDriveStructureBus.Changed -= structureHandler;
         TestDriveCrashBus.Impact -= OnImpact;
         live.Remove(this);
     }
@@ -907,15 +1092,26 @@ public sealed class TestDriveCarParts : MonoBehaviour
         {
             Part p = parts[i];
             // A broken joint (Unity removes it) means the part has come off.
-            if (p.state == State.Loose && p.joint == null) Detach(p, Vector3.zero, Vector3.zero, false);
+            if (p.state == State.Loose && p.joint == null)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                Debug.Log("[Test Drive] Parts: " + Name(p.kind).ToLowerInvariant() + " torn off its hinge");
+#endif
+                Detach(p, Vector3.zero, Vector3.zero, false);
+            }
             else if (p.state == State.Loose && p.breakArmedAt > 0f && Time.time >= p.breakArmedAt)
             {
                 p.breakArmedAt = 0f;
                 p.joint.breakForce = BreakForce;
                 p.joint.breakTorque = BreakTorque;
             }
-            if (p.ignoreUntil > 0f && Time.time > p.ignoreUntil) StopIgnoring(p);
+            if (p.ignoreUntil > 0f && Time.time >= p.ignoreUntil)
+            {
+                if (p.state != State.Detached || FarFromBody(p)) StopIgnoring(p);
+                else p.ignoreUntil = Time.time + IgnoreCheckSeconds;
+            }
         }
+        if (clipsChanged) ApplyClips();
         if (!anyPending) return;
         anyPending = false;
         for (int i = 0; i < parts.Count; i++)
@@ -928,6 +1124,17 @@ public sealed class TestDriveCarParts : MonoBehaviour
             {
                 case Kind.FrontBumper:
                 case Kind.RearBumper:
+                    // with a bumper cover in the crash lattice, its clips decide (ApplyClips); a hanging cover is torn off by a
+                    // later hit
+                    if (ClipDriven(p))
+                    {
+                        // what it hit, which it now starts inside of (crushed into it), no longer tears it off
+                        if (p.state == State.Loose && p.pendingOther != null && p.ignoredOther != p.pendingOther) IgnoreOther(p);
+                        TestDriveLattice l = Lattice;
+                        if (p.state == State.Loose && sev > LooseDetach && l != null && l.Activations > p.looseActivation)
+                            Detach(p, p.pendingPoint, p.pendingDirection, true);
+                        break;
+                    }
                     if (p.state == State.Attached)
                     {
                         if (sev > BumperDetach) Detach(p, p.pendingPoint, p.pendingDirection, true);
@@ -950,6 +1157,9 @@ public sealed class TestDriveCarParts : MonoBehaviour
 
     private void Update()
     {
+        // With the crash lattice the bonnet and the boot lid take their shape from their sub-lattices (the latch breaks
+        // there at 12 kN, then the panel buckles at its creases and lifts): no pop.
+        if (Lattice != null) return;
         if (deform == null) deform = GetComponent<TestDriveDeform>();
         if (deform == null) return;
         for (int i = 0; i < parts.Count; i++)
@@ -985,14 +1195,185 @@ public sealed class TestDriveCarParts : MonoBehaviour
 
     private float CrushFront()
     {
+        TestDriveLattice l = Lattice;
+        if (l != null) return Mathf.Max(l.Crush(TestDriveRegion.NoseLeft), l.Crush(TestDriveRegion.NoseRight));
         if (deform == null) deform = GetComponent<TestDriveDeform>();
         return deform != null ? deform.CrushFront : 0f;
     }
 
     private float CrushRear()
     {
+        TestDriveLattice l = Lattice;
+        if (l != null) return Mathf.Max(l.Crush(TestDriveRegion.TailLeft), l.Crush(TestDriveRegion.TailRight));
         if (deform == null) deform = GetComponent<TestDriveDeform>();
         return deform != null ? deform.CrushRear : 0f;
+    }
+
+    // ------------------------------------------------------------------ the crash lattice
+
+    private TestDriveLattice lattice;
+    private bool latticeLooked;
+
+    /// <summary>The car's crash lattice once it is built (step 390), else null.</summary>
+    private TestDriveLattice Lattice
+    {
+        get
+        {
+            if (lattice == null && !latticeLooked)
+            {
+                lattice = TestDriveLattice.Of(transform);
+                latticeLooked = lattice != null && lattice.Ready;
+            }
+            return lattice != null && lattice.Ready ? lattice : null;
+        }
+    }
+
+    private int clipsFront, clipsRear;            // bit masks of the broken clips (front 0-7, rear 8-15)
+    private Vector3 clipSumFront, clipSumRear;    // car-space sum of the broken clips' points
+    private bool clipsChanged;
+    private System.Action<TestDriveStructureEvent> structureHandler;
+
+    /// <summary>True when the bumper cover has its own sub-lattice, whose clips then loosen and detach it.</summary>
+    private bool ClipDriven(Part p)
+    {
+        TestDriveLattice l = Lattice;
+        if (l == null || p.node == null) return false;
+        int group = p.kind == Kind.FrontBumper ? TestDriveLattice.GroupBumperFront : TestDriveLattice.GroupBumperRear;
+        if (p.clipGroup == 0)
+        {
+            p.clipGroup = -1;
+            foreach (MeshRenderer r in p.node.GetComponentsInChildren<MeshRenderer>(true))
+                if (l.GroupOf(r) == group) { p.clipGroup = group; break; }
+        }
+        return p.clipGroup == group;
+    }
+
+    /// <summary>Structure events: the bumper clips that broke. No allocation.</summary>
+    private void OnStructure(TestDriveStructureEvent e)
+    {
+        if (e.Car != transform || !e.Broken || e.Member != TestDriveMember.BumperClip) return;
+        int bit = 1 << (e.Index % FrontClips);
+        if (e.Index < FrontClips)
+        {
+            if ((clipsFront & bit) != 0) return;
+            clipsFront |= bit;
+            clipSumFront += e.CarPoint;
+        }
+        else
+        {
+            if ((clipsRear & bit) != 0) return;
+            clipsRear |= bit;
+            clipSumRear += e.CarPoint;
+        }
+        clipsChanged = true;
+    }
+
+    private static int Count(int bits)
+    {
+        int n = 0;
+        for (; bits != 0; bits &= bits - 1) n++;
+        return n;
+    }
+
+    /// <summary>Two broken clips hang the cover on its far clips (the existing loose state); six tear it off.</summary>
+    private void ApplyClips()
+    {
+        clipsChanged = false;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            Part p = parts[i];
+            if ((p.kind != Kind.FrontBumper && p.kind != Kind.RearBumper) || p.node == null || p.state == State.Detached || !ClipDriven(p)) continue;
+            bool front = p.kind == Kind.FrontBumper;
+            int broken = Count(front ? clipsFront : clipsRear);
+            if (broken < ClipsToLoosen) continue;
+            int bits = front ? clipsFront : clipsRear;
+            // The top row runs from the left end (clip 0) to the right end (clip 6); clip 7 is the bottom centre. The cover
+            // hangs on the clips that held (its far clips) and comes off once every top clip broke.
+            float intact = 0f;
+            int held = 0;
+            for (int c = 0; c < 7; c++)
+                if ((bits & (1 << c)) == 0) { intact += c; held++; }
+            // Torn off when every top clip broke in a hard hit (over 10 m/s, about 36 km/h), or in a later hit than the one
+            // that left it hanging; a 25 km/h wall leaves it on its last clip even when that one goes at the end of the crush.
+            TestDriveLattice l = Lattice;
+            bool hard = l != null && l.LastImpactSpeed > HardHit;
+            bool later = p.state == State.Loose && l != null && l.Activations > p.looseActivation;
+            bool detach = held == 0 && (hard || later);
+            if (p.state == State.Attached)
+            {
+                p.looseActivation = l != null ? l.Activations : 0;
+                p.hingeRight = held > 0 ? intact / held >= 3f : (front ? clipSumFront : clipSumRear).x / broken < p.origin.x + p.localBox.center.x;
+                // Loosen hinges at the end away from the point it is given: give it the other end.
+                Vector3 centre = p.origin + p.localBox.center;
+                Vector3 away = new Vector3(centre.x + (p.hingeRight ? -0.5f : 0.5f) * p.localBox.size.x, centre.y, centre.z);
+                if (!detach)
+                {
+                    Loosen(p, transform.TransformPoint(away), 6f + broken);
+                    IgnoreOverlaps(p);
+                    // pressed against what it hit (which it no longer collides with), it swings out less far, so it does
+                    // not pass through a wall into the kerb behind it and tear off there
+                    if (p.joint != null)
+                    {
+                        p.joint.limits = new JointLimits { min = -25f, max = 5f, bounciness = 0.1f, bounceMinVelocity = 0.5f };
+                        p.joint.spring = new JointSpring { spring = 40f, damper = 4f, targetPosition = -10f };
+                    }
+                    // the crush is still going on round it: the hinge holds until the structure settles
+                    p.breakArmedAt = Time.time + ClipSettleSeconds;
+                }
+            }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (detach) Debug.Log("[Test Drive] Parts: " + Name(p.kind).ToLowerInvariant() + " torn off: every top clip broke (" + broken + " clips, " +
+                                  (hard ? "hard hit" : "a later hit") + ")");
+#endif
+            if (detach)
+            {
+                Vector3 mean = (front ? clipSumFront : clipSumRear) / broken;
+                Detach(p, transform.TransformPoint(mean), front ? -transform.forward : transform.forward, true);
+                IgnoreOverlaps(p);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A wheel that came off (all its suspension arms broken, <see cref="TestDriveVehicle"/>): the visible wheel becomes a
+    /// 22 kg piece of debris on layer 26, inside the debris cap, until the repair puts it back.
+    /// </summary>
+    public void ShedWheel(Transform visual, bool left)
+    {
+        if (visual == null || vehicle == null) return;
+        Part p = null;
+        for (int i = 0; i < parts.Count; i++)
+            if (parts[i].kind == Kind.Wheel && parts[i].node == visual) { p = parts[i]; break; }
+        if (p == null)
+        {
+            p = Register(Kind.Wheel, visual, transform.worldToLocalMatrix, transform);
+            if (p == null) return;
+            p.source = "wheel " + (left ? "left" : "right");
+        }
+        if (p.state == State.Detached) return;
+        Vector3 at = visual.position;
+        Detach(p, at, (left ? 1f : -1f) * transform.right, true);
+        if (p.body != null) p.body.angularVelocity = transform.TransformDirection(Vector3.right) * (vehicle.ForwardSpeed / Mathf.Max(0.2f, vehicle.WheelRadius));
+    }
+
+    /// <summary>The part's collider lies more than 1.5 m from the car's body box.</summary>
+    private bool FarFromBody(Part p)
+    {
+        if (p.solid == null || vehicle == null) return true;
+        Bounds world = p.solid.bounds;
+        Vector3 local = transform.InverseTransformPoint(world.center);
+        Bounds car = new Bounds();
+        bool any = false;
+        IReadOnlyList<BoxCollider> boxes = vehicle.CrushBoxes;
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            BoxCollider b = boxes[i];
+            if (b == null) continue;
+            Bounds bb = new Bounds(b.center, b.size);
+            if (!any) { car = bb; any = true; } else car.Encapsulate(bb);
+        }
+        if (!any) return true;
+        return Mathf.Sqrt(car.SqrDistance(local)) - world.extents.magnitude > IgnoreBodyDistance;
     }
 
     /// <summary>The part no longer collides with what knocked it loose (a wall it would otherwise start inside of, and be
@@ -1000,12 +1381,37 @@ public sealed class TestDriveCarParts : MonoBehaviour
     private static void IgnoreOther(Part p)
     {
         if (p.solid == null || p.pendingOther == null || p.pendingOther.isTrigger) return;
-        Unignore(p);
         // What was hit (the part would start inside it, crushed into it, and be torn off); the rest of the obstacle still
         // stops it, so a bumper hanging at a wall rests against the wall's face.
-        p.ignored.Add(p.pendingOther);
-        for (int i = 0; i < p.ignored.Count; i++) Physics.IgnoreCollision(p.solid, p.ignored[i], true);
+        if (!p.ignored.Contains(p.pendingOther)) p.ignored.Add(p.pendingOther);
+        Physics.IgnoreCollision(p.solid, p.pendingOther, true);
         p.ignoredOther = p.pendingOther;
+    }
+
+    private static readonly Collider[] overlapBuffer = new Collider[16];
+
+    /// <summary>
+    /// A cover loosened by the structure (its clips broke before the crash bus names what was hit) ignores whatever its
+    /// collider already overlaps, other than the road below it: a hinged 6 kg body pressed into a wall or a pole by the
+    /// crushed car would otherwise fight its joint, and the joint can throw the whole car.
+    /// </summary>
+    private void IgnoreOverlaps(Part p)
+    {
+        if (p.solid == null) return;
+        Transform t = p.solid.transform;
+        Vector3 scale = t.lossyScale;
+        Vector3 half = new Vector3(Mathf.Abs(p.solid.size.x * scale.x), Mathf.Abs(p.solid.size.y * scale.y), Mathf.Abs(p.solid.size.z * scale.z)) * 0.5f +
+                       new Vector3(0.05f, 0.05f, 0.05f);
+        Vector3 centre = t.TransformPoint(p.solid.center);
+        float bottom = p.solid.bounds.min.y;
+        int n = Physics.OverlapBoxNonAlloc(centre, half, overlapBuffer, t.rotation, ~((1 << DebrisLayer) | (1 << WheelLayer)), QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            Collider c = overlapBuffer[i];
+            if (c == null || c == p.solid || c.transform.IsChildOf(transform) || c.bounds.max.y < bottom + 0.05f) continue;
+            if (!p.ignored.Contains(c)) p.ignored.Add(c);
+            Physics.IgnoreCollision(p.solid, c, true);
+        }
     }
 
     private static void Unignore(Part p)
@@ -1028,6 +1434,8 @@ public sealed class TestDriveCarParts : MonoBehaviour
         body.interpolation = Quest ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
         body.collisionDetectionMode = Quest ? CollisionDetectionMode.Discrete : CollisionDetectionMode.ContinuousSpeculative;
         body.solverIterations = 12;
+        // a part that starts inside something (the crushed body, a wall) eases out instead of shooting off
+        body.maxDepenetrationVelocity = 1f;
         if (p.solid == null)
         {
             var go = new GameObject("Part Collider") { layer = DebrisLayer };
@@ -1126,7 +1534,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
         if (p.state == State.Detached || p.node == null) return;
         if (p.joint != null) { Destroy(p.joint); p.joint = null; }
         bool mirror = p.kind == Kind.MirrorLeft || p.kind == Kind.MirrorRight;
-        Rigidbody body = p.body != null ? p.body : MakeBody(p, mirror ? MirrorMass : BumperMass);
+        Rigidbody body = p.body != null ? p.body : MakeBody(p, mirror ? MirrorMass : p.kind == Kind.Wheel ? WheelMass : BumperMass);
         if (p.folded) p.folded = false;
         p.state = State.Detached;
         p.detachedAt = Time.time;
@@ -1143,7 +1551,7 @@ public sealed class TestDriveCarParts : MonoBehaviour
         }
         p.pendingStopped = false;
         IgnoreBody(p, true);
-        p.ignoreUntil = Time.time + IgnoreBodySeconds;
+        p.ignoreUntil = Time.time + IgnoreCheckSeconds;
         debris.Add(p);
         int budget = Quest ? QuestDebris : DesktopDebris;
         while (debris.Count > budget)
@@ -1158,8 +1566,11 @@ public sealed class TestDriveCarParts : MonoBehaviour
     private void IgnoreBody(Part p, bool ignore)
     {
         if (p.solid == null || vehicle == null) return;
-        if (vehicle.BodyBox != null) Physics.IgnoreCollision(p.solid, vehicle.BodyBox, ignore);
-        if (vehicle.CabinBox != null) Physics.IgnoreCollision(p.solid, vehicle.CabinBox, ignore);
+        IReadOnlyList<BoxCollider> boxes = vehicle.CrushBoxes;
+        for (int i = 0; i < boxes.Count; i++)
+            if (boxes[i] != null) Physics.IgnoreCollision(p.solid, boxes[i], ignore);
+        for (int i = 0; i < vehicle.Wheels.Count; i++)
+            if (vehicle.Wheels[i].skid != null) Physics.IgnoreCollision(p.solid, vehicle.Wheels[i].skid, ignore);
     }
 
     private void StopIgnoring(Part p)
@@ -1206,6 +1617,9 @@ public sealed class TestDriveCarParts : MonoBehaviour
             p.breakArmedAt = 0f;
         }
         anyPending = false;
+        clipsFront = clipsRear = 0;
+        clipSumFront = clipSumRear = Vector3.zero;
+        clipsChanged = false;
     }
 
     /// <summary>A short status line for logs: each part's state.</summary>

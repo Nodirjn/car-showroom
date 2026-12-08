@@ -2,9 +2,11 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Crash particles of the test car (build step 700): sparks thrown off along the surface at a hit or while scraping,
-/// steam from under the bonnet once the engine is hurt (smoke when it is badly hurt), and at a hard hit a puff of dust
-/// and a scatter of dark paint and plastic chips. Everything listens to <see cref="TestDriveCrashBus.Impact"/> for this
+/// Crash particles of the test car (build step 700): sparks thrown off along the surface at a hard hit on a pole, a car or
+/// a fixed object (above 4 m/s; a wall above 8 m/s) or while metal scrapes on something hard, steam from under the
+/// bonnet once a front hit hurt the engine (strong for 20 s, wisps until 60 s, then gone; grey smoke for at most 30 s
+/// when it is badly hurt, never on an electric car), and at a hard hit a puff of dust and a scatter of dark paint and
+/// plastic chips. Everything listens to <see cref="TestDriveCrashBus.Impact"/> for this
 /// car only, emits without allocating, and stops on <see cref="TestDriveVehicle.Repairing"/>. The materials are
 /// runtime copies of <c>Resources/TestDrive/Fx/CrashSparks.mat</c> (additive) and <c>CrashSmoke.mat</c> (alpha),
 /// which keep the particle shader's variants in player builds; their textures are generated here. On the headset
@@ -19,8 +21,15 @@ public sealed class TestDriveCrashFx : MonoBehaviour
     private ParticleSystem sparks, steam, chips;
     private Material sparkMaterial, smokeMaterial, chipMaterial;
     private float scrapeCarry;
-    private int steamState = -1;   // -1 unknown, 0 off, 1 steam, 2 smoke
+    private int steamState = -1;   // -1 unknown, 0 off, 1 steam, 2 smoke, 3 wisps
     private float smokeLight = -1f;
+    private TestDriveCrash intake;
+    private bool electric;
+    // The steam timeline: strong for 20 s after the hit (or coolant hit) that started it, wisps at a quarter of the rate
+    // until 60 s, then off. Grey smoke for at most 30 s after the hit that caused it.
+    private const float SteamStrong = 20f, SteamWisps = 60f, SmokeSeconds = 30f, WispShare = 0.25f;
+    private float steamFrom = float.NegativeInfinity, smokeUntil = float.NegativeInfinity, seenHealth = 1f;
+    private Vector3 steamOrigin;
 
     // The particles are unlit: steam and dust take the district's daylight (TestDriveDayNight's shader global) so they
     // do not glow grey in the dark.
@@ -31,9 +40,18 @@ public sealed class TestDriveCrashFx : MonoBehaviour
     public int SparksEmitted { get; private set; }
     public int DebrisBursts { get; private set; }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-    private int loggedSparks, loggedDebris, loggedSteam = -1;
+    private int loggedSparks, loggedDebris, loggedSteam = -1, loggedScrapes;
     private float nextLog;
 #endif
+    /// <summary>Spark bursts from impacts (not scrapes), sparks from scrapes, for the checks.</summary>
+    public int ImpactSparkBursts { get; private set; }
+    public int ScrapeSparks { get; private set; }
+    /// <summary>0 off, 1 steam, 2 grey smoke, 3 steam wisps.</summary>
+    public int SteamState => steamState < 0 ? 0 : steamState;
+    public int SteamParticles => steam != null ? steam.particleCount : 0;
+    public int SparkParticles => sparks != null ? sparks.particleCount : 0;
+    /// <summary>Grey smoke was made at least once since the car was built (for the checks).</summary>
+    public bool SmokeEver { get; private set; }
 
     private static Texture2D sparkTexture, puffTexture;
 
@@ -56,6 +74,9 @@ public sealed class TestDriveCrashFx : MonoBehaviour
         vehicle = info.Vehicle;
         root = info.Root;
         quest = TestDriveLamps.Quest;
+        intake = info.Root.GetComponent<TestDriveCrash>();
+        electric = vehicle.Profile != null && vehicle.Profile.IsElectric;
+        ResetTimeline();
         if (subscribed) vehicle.Repairing += OnRepairing;   // enabled before it knew its car
         Material sparkAsset = Resources.Load<Material>("TestDrive/Fx/CrashSparks");
         Material smokeAsset = Resources.Load<Material>("TestDrive/Fx/CrashSmoke");
@@ -167,7 +188,8 @@ public sealed class TestDriveCrashFx : MonoBehaviour
     {
         float halfLength = info.Vehicle.HalfLength;
         float wheel = info.WheelRadius > 0.05f ? info.WheelRadius : info.Vehicle.WheelRadius;
-        ParticleSystem ps = NewSystem("Crash Steam", root, new Vector3(0f, 1.7f * wheel, halfLength - 0.4f));
+        steamOrigin = new Vector3(0f, 1.7f * wheel, halfLength - 0.4f);
+        ParticleSystem ps = NewSystem("Crash Steam", root, steamOrigin);
         ParticleSystem.MainModule main = ps.main;
         main.loop = true;
         main.duration = 1f;
@@ -274,14 +296,21 @@ public sealed class TestDriveCrashFx : MonoBehaviour
         int count;
         if (e.Scrape)
         {
-            // A scrape keeps a stream going: 60 sparks a second at full level.
-            float level = Mathf.Clamp01(e.Slip / 10f);
-            scrapeCarry += 60f * level * 0.07f;
-            count = Mathf.FloorToInt(scrapeCarry);
-            scrapeCarry -= count;
+            // A scrape keeps a stream going where metal meets something hard: 30 to 60 sparks a second.
+            if (intake == null || intake.LastScrapeMetal)
+            {
+                float level = Mathf.Clamp01(0.5f + e.Slip / 20f);
+                scrapeCarry += 60f * level * 0.07f;
+                count = Mathf.FloorToInt(scrapeCarry);
+                scrapeCarry -= count;
+                ScrapeSparks += count;
+            }
+            else count = 0;
         }
-        else if (e.Class == TestDriveCrashClass.Wall && e.DeltaV <= 8f) count = 0;
-        else count = Mathf.RoundToInt(Mathf.Clamp(6f * e.DeltaV, 10f, 60f));
+        else if (e.Class == TestDriveCrashClass.Wall) count = e.DeltaV > 8f ? Mathf.RoundToInt(Mathf.Clamp(5f * (e.DeltaV - 4f), 0f, 60f)) : 0;
+        else if (e.Class == TestDriveCrashClass.Generic && e.OtherBody != null && !e.OtherBody.isKinematic) count = 0;
+        else count = Mathf.RoundToInt(Mathf.Clamp(5f * (e.DeltaV - 4f), 0f, 60f));
+        if (!e.Scrape && count > 0) ImpactSparkBursts++;
 
         if (count > 0)
         {
@@ -351,9 +380,23 @@ public sealed class TestDriveCrashFx : MonoBehaviour
             loggedSparks = SparksEmitted;
             loggedDebris = DebrisBursts;
             loggedSteam = steamState;
+            string last = "none";
+            int scrapes = 0;
+            string scrapeOther = "none";
+            if (intake != null)
+            {
+                if (intake.LastImpactTime > -5f)
+                    last = intake.LastClass + " " + PathOf(intake.LastOther) + " dv " + intake.LastDeltaV.ToString("0.00") + " m/s at " +
+                           intake.LastLocalPoint.ToString("F2") + " slip " + intake.LastSlip.ToString("0.0") + " m/s";
+                scrapes = intake.ScrapesRaised - loggedScrapes;
+                loggedScrapes = intake.ScrapesRaised;
+                if (scrapes > 0) scrapeOther = PathOf(intake.LastScrapeOther) + " slip " + intake.LastScrapeSlip.ToString("0.0") + " m/s" +
+                                               (intake.LastScrapeMetal ? " metal" : " plastic");
+            }
             Debug.Log("[Test Drive] Crash FX: sparks " + SparksEmitted + " emitted (" + sparks.particleCount + " alive), debris bursts " +
                       DebrisBursts + ", engine health " + vehicle.EngineHealth.ToString("0.00") + ", " +
-                      (steamState == 2 ? "smoke" : steamState == 1 ? "steam" : "no steam") + " (" + steam.particleCount + " alive)");
+                      (steamState == 2 ? "smoke" : steamState == 1 ? "steam" : steamState == 3 ? "steam wisps" : "no steam") + " (" + steam.particleCount +
+                      " alive); last impact " + last + "; scrape ticks " + scrapes + " since the last line, last scrape " + scrapeOther);
         }
 #endif
         float light = Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(Shader.GetGlobalFloat(DaylightId)));
@@ -363,7 +406,19 @@ public sealed class TestDriveCrashFx : MonoBehaviour
             smokeMaterial.SetColor(BaseColorId, new Color(light, light, light, 1f));
         }
         float health = vehicle.EngineHealth;
-        int want = health < 0.3f ? 2 : health < 0.7f ? 1 : 0;
+        float now = Time.time;
+        // A hit that hurt the engine (into the steam range) starts the timeline again; a bad one adds 30 s of smoke.
+        if (health < seenHealth - 0.005f && health < 0.7f)
+        {
+            steamFrom = now;
+            if (health < 0.3f && !electric) smokeUntil = now + SmokeSeconds;
+        }
+        seenHealth = health;
+        float since = now - steamFrom;
+        int want = 0;
+        if (!electric && health < 0.3f && now < smokeUntil) want = 2;
+        else if (since < SteamStrong) want = 1;
+        else if (since < SteamWisps) want = 3;
         if (want == steamState) return;
         steamState = want;
         ParticleSystem.EmissionModule emission = steam.emission;
@@ -373,17 +428,85 @@ public sealed class TestDriveCrashFx : MonoBehaviour
             emission.rateOverTime = 0f;
             return;
         }
-        emission.rateOverTime = quest ? 5f : 10f;
+        float rate = quest ? 5f : 10f;
+        emission.rateOverTime = want == 3 ? rate * WispShare : rate;
+        if (want == 2) SmokeEver = true;
         main.startColor = want == 2 ? new Color(0.35f, 0.33f, 0.30f, 0.35f) : new Color(1f, 1f, 1f, 0.22f);
         if (!steam.isPlaying) steam.Play(false);
     }
 
+    private void ResetTimeline()
+    {
+        steamFrom = smokeUntil = float.NegativeInfinity;
+        seenHealth = 1f;
+    }
+
+    // ------------------------------------------------------------------ API
+
+    /// <summary>Where the steam rises, in car space (default: 1.7 wheel radii up, 0.4 m behind the nose). The bay
+    /// package moves it to the radiator.</summary>
+    public void SetSteamOrigin(Vector3 carSpace)
+    {
+        steamOrigin = carSpace;
+        if (steam != null) steam.transform.localPosition = carSpace;
+    }
+
+    /// <summary>The radiator was crushed: the steam timeline starts again (strong for 20 s, wisps until 60 s).</summary>
+    public void CoolantHit(float strength01)
+    {
+        if (strength01 <= 0f) return;
+        steamFrom = Time.time;
+    }
+
+    /// <summary>One particle from each crash system at a point (sparks, steam, chips), so their materials and pipeline
+    /// states are drawn once during the shader warm-up. <see cref="ClearWarmUp"/> takes them away again.</summary>
+    public void WarmUp(Vector3 worldPoint)
+    {
+        var p = new ParticleSystem.EmitParams { applyShapeToPosition = false, position = worldPoint, velocity = Vector3.zero, startLifetime = 2f };
+        if (sparks != null)
+        {
+            if (!sparks.isPlaying) sparks.Play(false);
+            sparks.Emit(p, 1);
+        }
+        if (steam != null)
+        {
+            if (!steam.isPlaying) steam.Play(false);
+            steam.Emit(p, 1);
+        }
+        if (chips != null)
+        {
+            if (!chips.isPlaying) chips.Play(false);
+            chips.Emit(p, 1);
+        }
+    }
+
+    /// <summary>Clears the warm-up particles (and any other crash particles); the steam timeline is kept.</summary>
+    public void ClearWarmUp()
+    {
+        if (sparks != null) sparks.Clear(true);
+        if (chips != null) chips.Clear(true);
+        if (steam != null) steam.Clear(true);
+    }
+
     private void OnRepairing(TestDriveVehicle v) => StopAll();
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    private static string PathOf(Component c)
+    {
+        if (c == null) return "none";
+        Transform t = c.transform;
+        string path = t.name;
+        int depth = 0;
+        for (Transform p = t.parent; p != null && depth < 4; p = p.parent, depth++) path = p.name + "/" + path;
+        return path;
+    }
+#endif
 
     private void StopAll()
     {
         scrapeCarry = 0f;
         steamState = -1;
+        ResetTimeline();
         if (sparks != null) sparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         if (chips != null) chips.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         if (steam != null)

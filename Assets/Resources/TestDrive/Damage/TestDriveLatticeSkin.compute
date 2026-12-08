@@ -1,0 +1,208 @@
+// Lattice skinning of one deformable car mesh on the GPU (Quest; desktop only with AAC_DEFORM_GPU=1).
+// The same math as TestDriveDeformSkinJobs.SkinJob (TestDriveDeformSkin.cs): trilinear node displacement, trilinear
+// deformation gradient F, cofactor normals, F tangents, the fold layer, the imprint offset (computed on the CPU) and the
+// eye-bubble / steering-wheel clamp. Writes the clone's 32-bit stream 0 (position, normal, tangent when the mesh has one)
+// through a raw view of its vertex buffer. All inputs are byte-address buffers (portable layout on Metal, Vulkan, GLES).
+#pragma kernel Skin
+
+ByteAddressBuffer _Rest;        // per car vertex, 40 B: local position (3), normal (3), tangent (4)
+ByteAddressBuffer _Embed;       // per car vertex, 12 B: cell | half u << 16, half v | half w << 16, fold normal (octahedral 2 x 16 bit)
+ByteAddressBuffer _Imprint;     // per car vertex, 16 B: rest-space imprint offset, base depth
+ByteAddressBuffer _Nodes;       // per node, 48 B: displacement (3), F columns c0 c1 c2 (9)
+ByteAddressBuffer _Corners;     // 8 ints per cell, ordered x + 2y + 4z
+ByteAddressBuffer _CellDirty;   // uint per cell
+ByteAddressBuffer _Params;      // float: imprint scale; float: 1 = skin every vertex, not only those of dirty cells
+RWByteAddressBuffer _Out;       // the mesh's stream 0
+
+uint _First, _Count, _Stride, _Clamps;
+float _Lambda;
+float4x4 _MeshToCar, _CarToMesh;
+float4 _Eye, _Wheel;            // xyz centre (car space), w radius
+
+struct Mat3 { float3 c0, c1, c2; };
+
+float3 MulM(Mat3 m, float3 v) { return m.c0 * v.x + m.c1 * v.y + m.c2 * v.z; }
+
+Mat3 Cofactor(Mat3 m)
+{
+    Mat3 r;
+    r.c0 = cross(m.c1, m.c2);
+    r.c1 = cross(m.c2, m.c0);
+    r.c2 = cross(m.c0, m.c1);
+    return r;
+}
+
+float3 NormalizeSafe(float3 x, float3 fallback)
+{
+    float l = dot(x, x);
+    return l > 1.175494351e-38 ? x * rsqrt(l) : fallback;
+}
+
+float Weight(uint k, float3 u)
+{
+    return ((k & 1u) != 0u ? u.x : 1.0 - u.x) * ((k & 2u) != 0u ? u.y : 1.0 - u.y) * ((k & 4u) != 0u ? u.z : 1.0 - u.z);
+}
+
+float Hash(int3 q)
+{
+    uint h = ((uint)q.x * 73856093u) ^ ((uint)q.y * 19349663u) ^ ((uint)q.z * 83492791u);
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return (float)(h & 0xFFFFFFu) * (2.0 / 16777215.0) - 1.0;
+}
+
+float ValueNoise(float3 x)
+{
+    float3 i = floor(x);
+    float3 f = x - i;
+    float3 s = f * f * (3.0 - 2.0 * f);
+    int3 q = (int3)i;
+    float a = lerp(Hash(q), Hash(q + int3(1, 0, 0)), s.x);
+    float b = lerp(Hash(q + int3(0, 1, 0)), Hash(q + int3(1, 1, 0)), s.x);
+    float c = lerp(Hash(q + int3(0, 0, 1)), Hash(q + int3(1, 0, 1)), s.x);
+    float d = lerp(Hash(q + int3(0, 1, 1)), Hash(q + int3(1, 1, 1)), s.x);
+    return lerp(lerp(a, b, s.y), lerp(c, d, s.y), s.z);
+}
+
+float2 FoldWave(float phase)
+{
+    const float r = 0.075;
+    float x = phase - floor(phase);
+    float dt = abs(x - 0.5);
+    float db = 0.5 - dt;
+    float s = x >= 0.5 ? 1.0 : -1.0;
+    float2 result = float2(1.0 - 4.0 * dt, -4.0 * s);
+    if (dt < r) result = float2(1.0 - 2.0 * r - (2.0 / r) * dt * dt, -(4.0 / r) * dt * s);
+    else if (db < r) result = float2(-(1.0 - 2.0 * r) + (2.0 / r) * db * db, (4.0 / r) * db * -s);
+    return result;
+}
+
+float3 DecodeOct(uint packed)
+{
+    float2 e = float2(packed & 0xFFFFu, packed >> 16) / 65535.0 * 2.0 - 1.0;
+    float3 n = float3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+    float t = saturate(-n.z);
+    n.x += n.x >= 0.0 ? -t : t;
+    n.y += n.y >= 0.0 ? -t : t;
+    return NormalizeSafe(n, float3(0, 1, 0));
+}
+
+void Fold(Mat3 F, Mat3 cof, float3 nw, float3 x, float lambda, inout float3 p, inout float3 n)
+{
+    float3 t1 = normalize(cross(nw, abs(nw.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
+    float3 t2 = cross(nw, t1);
+    float3 a = MulM(F, t1), b = MulM(F, t2);
+    float g11 = dot(a, a), g12 = dot(a, b), g22 = dot(b, b);
+    float mean = 0.5 * (g11 + g22), diff = 0.5 * (g11 - g22);
+    float lmin = mean - sqrt(diff * diff + g12 * g12);
+    float c = sqrt(max(lmin, 1e-6));
+    float excess = 1.0 / c - 1.03;
+    if (excess <= 0.0) return;
+    const float PI = 3.14159265358979;
+    float amplitude = min(lambda / PI * sqrt(excess), 0.6 * lambda);
+    float2 v1 = float2(g12, lmin - g11), v2 = float2(lmin - g22, g12);
+    float2 ev = dot(v1, v1) >= dot(v2, v2) ? v1 : v2;
+    if (dot(ev, ev) < 1e-14) ev = float2(1.0, 0.0);
+    float3 dir = normalize(ev.x * t1 + ev.y * t2);
+    if (dot(dir, float3(0.37, 0.53, 0.76)) < 0.0) dir = -dir;
+    float phase = dot(x, dir) / lambda + (1.5 / (2.0 * PI)) * ValueNoise(x * 3.0);
+    float2 wave = FoldWave(phase);
+    float3 nd = NormalizeSafe(MulM(cof, nw), nw);
+    p += nd * (amplitude * wave.x);
+    float3 fe = MulM(F, dir);
+    float le = max(length(fe), 1e-4);
+    float slope = amplitude * wave.y / lambda / le;
+    n = NormalizeSafe(n - (slope * sign(dot(n, nd) + 1e-6)) * (fe / le), n);
+}
+
+// A moved vertex is kept 2 mm outside the sphere (fast GPU length and division round by up to about 1e-3, so one put
+// exactly on it could land inside); a vertex that has not moved stays where it is.
+float3 KeepOut(float3 rest, float3 p, float3 centre, float radius)
+{
+    float3 result = p;
+    float3 d = p - rest;
+    float allowed = min(radius, length(rest - centre)) + 0.002;
+    float3 e = p - centre;
+    float l = length(e);
+    if (radius > 0.0 && dot(d, d) >= 1e-12 && l < allowed)
+    {
+        float3 outward = l > 1e-5 ? e / l : NormalizeSafe(rest - centre, float3(0, 1, 0));
+        result = centre + outward * allowed;
+    }
+    return result;
+}
+
+[numthreads(64, 1, 1)]
+void Skin(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _Count) return;
+    uint v = _First + i;
+    uint3 e = _Embed.Load3(v * 12u);
+    uint cell = e.x & 0xFFFFu;
+    float2 params = asfloat(_Params.Load2(0));
+    if (params.y == 0.0 && _CellDirty.Load(cell * 4u) == 0u) return;
+
+    float3 uvw = float3(f16tof32(e.x >> 16), f16tof32(e.y & 0xFFFFu), f16tof32(e.y >> 16));
+    float3 uc = saturate(uvw);
+    float3 d = 0;
+    Mat3 F;
+    F.c0 = 0; F.c1 = 0; F.c2 = 0;
+    [unroll] for (uint k = 0u; k < 8u; k++)
+    {
+        uint node = _Corners.Load((cell * 8u + k) * 4u);
+        uint o = node * 48u;
+        float4 a = asfloat(_Nodes.Load4(o));
+        float4 b = asfloat(_Nodes.Load4(o + 16u));
+        float4 c = asfloat(_Nodes.Load4(o + 32u));
+        d += Weight(k, uvw) * a.xyz;
+        float w = Weight(k, uc);
+        F.c0 += w * float3(a.w, b.x, b.y);
+        F.c1 += w * float3(b.z, b.w, c.x);
+        F.c2 += w * float3(c.y, c.z, c.w);
+    }
+
+    uint r = v * 40u;
+    float3 restP = asfloat(_Rest.Load3(r));
+    float3 restNl = asfloat(_Rest.Load3(r + 12u));
+    float4 restT = asfloat(_Rest.Load4(r + 24u));
+    float3 x = mul(_MeshToCar, float4(restP, 1.0)).xyz;
+    float3 p = x + d;
+    float3 restN = NormalizeSafe(mul(restNl, (float3x3)_CarToMesh), float3(0, 1, 0));
+    Mat3 cof = Cofactor(F);
+    float3 n = NormalizeSafe(MulM(cof, restN), restN);
+
+    if (_Lambda > 0.0) Fold(F, cof, DecodeOct(e.z), x, _Lambda, p, n);
+
+    float4 u = asfloat(_Imprint.Load4(v * 16u));
+    if (dot(u.xyz, u.xyz) > 0.0)
+    {
+        // As TestDriveDeformSkinJobs.ImprintOffset: less however far the lattice has carried p past the base depth.
+        float3 io = MulM(F, u.xyz * params.x);
+        float il = length(io);
+        if (il >= 1e-7)
+        {
+            float3 dir = io / il;
+            float consumed = max(0.0, dot(p, dir) - u.w);
+            p += dir * max(0.0, il - consumed);
+        }
+    }
+    if (_Clamps != 0u)
+    {
+        p = KeepOut(x, p, _Eye.xyz, _Eye.w);
+        p = KeepOut(x, p, _Wheel.xyz, _Wheel.w);
+    }
+
+    float3 local = mul(_CarToMesh, float4(p, 1.0)).xyz;
+    float3 nl = NormalizeSafe(mul(n, (float3x3)_MeshToCar), restNl);
+    uint o = i * _Stride * 4u;
+    _Out.Store3(o, asuint(local));
+    _Out.Store3(o + 12u, asuint(nl));
+    if (_Stride == 10u)
+    {
+        float3 t = mul((float3x3)_CarToMesh, MulM(F, mul((float3x3)_MeshToCar, restT.xyz)));
+        t = NormalizeSafe(t, restT.xyz);
+        _Out.Store4(o + 24u, asuint(float4(t, restT.w)));
+    }
+}

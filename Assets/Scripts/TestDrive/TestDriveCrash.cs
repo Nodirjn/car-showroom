@@ -9,14 +9,32 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 /// the point where the strongest cluster's collider hit (the impulse-weighted centre of its clusters), a direction into
 /// the car (the contact normal blended with the relative velocity), the dv and the class of what was hit (wall, pole,
 /// car or anything else). Hitting a traffic or parked car also raises the mirrored
-/// event for that car. While the car slides along something faster than 1.5 m/s, a scrape tick goes out every 70 ms.
-/// Contacts low on the body (kerbs, which belong to the wheel colliders) and ground contacts are ignored. Severity is the
+/// event for that car. While the car slides along something solid (static, a car, or a body over 150 kg) faster than
+/// 3 m/s at the contact, pressed against it with at least a tenth of its weight, a scrape tick goes out every 70 ms.
+/// Contacts low on the body (kerbs, which belong to the wheel colliders) and ground contacts are ignored, and so are
+/// loose debris (layer 26) and light loose bodies (under 150 kg); a car on its roof keeps the roof's ground contacts
+/// (classed as a wall). Small repeated bumps on the same collider within 0.3 s merge into the first. Severity is the
 /// listeners' call: below 1 m/s a tick, 1 to 2.5 a scuff, 2.5 and above a dent. Nothing here allocates per contact.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class TestDriveCrash : MonoBehaviour
 {
-    private const float Window = 0.06f, ClusterRadius = 0.35f, ScrapeEvery = 0.07f, ScrapeSlip = 1.5f, MinimumDeltaV = 0.25f;
+    private const float ClusterRadius = 0.35f, ScrapeEvery = 0.07f, ScrapeSlip = 3f, MinimumDeltaV = 0.25f;
+    // A scrape needs a normal load of this share of the car's weight, and a contact not deeper than this (depenetration).
+    private const float ScrapeLoad = 0.1f, ScrapeSeparation = -0.03f;
+    // Bodies lighter than this (loose parts, bins, cones) neither dent the car nor scrape it.
+    private const float LightBody = 150f;
+    // Repeated bumps on the same collider within this time and below the dv merge into the first (no new event).
+    private const float MergeSeconds = 0.3f, MergeDeltaV = 2.5f;
+    // A car on its roof: the up axis this far down keeps ground contacts above the belt line.
+    private const float RolledUp = 0.3f;
+
+    /// <summary>The impact window (s): the first contact opens it and the impulses add up within it. The crash pulse
+    /// sets 0.15 because dv then builds over about 90 ms.</summary>
+    public static float WindowSeconds = 0.06f;
+    /// <summary>The window stays open past <see cref="WindowSeconds"/> while the car is still closing on what it hit (a
+    /// pole the structure wraps around, a crush pulse that builds slowly), up to this long.</summary>
+    public const float MaxWindowSeconds = 0.4f;
     // The body collider's bottom face is at WheelRadius * 0.62 too: contacts on its lower edge (a wall, a pole, another
     // car's bumper) sit right at that height, so they are kept within this tolerance; real kerb strikes are lower.
     private const float FloorTolerance = 0.03f;
@@ -44,6 +62,7 @@ public sealed class TestDriveCrash : MonoBehaviour
         public Transform carRoot;
         public float carMass;
         public float poleRadius;
+        public bool barrier;         // static and low (a parapet, a guard rail): metal or concrete the sill meets
     }
 
     private TestDriveVehicle vehicle;
@@ -64,6 +83,28 @@ public sealed class TestDriveCrash : MonoBehaviour
     private float lastScrape = -10f;
     private Vector3 velocityBefore, lastStepVelocity;
     private float filteredLow, filteredGround;
+    private bool windowRoof;
+    private float closingUntil, peakDeceleration, lastClosingAt;
+    private int mergeCollider;
+    private float mergeTime = -10f;
+    // The last physics step with a roof or pillar contact: a new one after a gap opens the window even in a stay
+    // callback (a car that rolls over its side onto its roof touches the road all along).
+    private float lastRoofContact = -10f;
+    private const float RoofGap = 0.1f;
+    // A hard closing contact that arrives while no window is open (the crush pulse lets a car touch first with almost
+    // no force, then the real hit comes in the same contact pair): it opens a window of its own.
+    private const float RenewSpeed = 1.5f, RenewDeltaV = 0.15f;
+    // A contact pushed out of the obstacle faster than this is depenetration, not a slide.
+    private const float PushOutSpeed = 0.3f;
+    // While the crash structure crushes, the crush pulse shapes the contacts (their impulses and normals no longer add up
+    // to the hit): a window that saw the structure active takes the body's own horizontal velocity change as its dv when
+    // that is larger, and a velocity drop of this much in one step with the structure active opens a window.
+    private const float CrushStepDeltaV = 0.5f;
+    private TestDriveLattice lattice;
+    private float latticeLookAt;
+    private bool windowCrush;
+    private int pulsePairsAtOpen;
+    private float frontAxleZ = 1.35f, rearAxleZ = -1.35f;
     private readonly Dictionary<int, OtherInfo> others = new Dictionary<int, OtherInfo>(128);
 
     // The half span of the last wall impact, read by the deformer for the same event.
@@ -99,6 +140,29 @@ public sealed class TestDriveCrash : MonoBehaviour
     public float LastImpactTime { get; private set; } = -10f;
     public Vector3 LastPoint { get; private set; }
     public Vector3 LastDirection { get; private set; }
+    /// <summary>Car-space point and slip (m/s) of the last impact, for the diagnostics.</summary>
+    public Vector3 LastLocalPoint { get; private set; }
+    public float LastSlip { get; private set; }
+    /// <summary>The collider and contact slip (m/s) of the last scrape tick.</summary>
+    public Collider LastScrapeOther { get; private set; }
+    public float LastScrapeSlip { get; private set; }
+    /// <summary>True when the last scrape tick was metal on something hard (sill, underbody, a rim; or against a pole,
+    /// a barrier or a car, away from the plastic bumper faces): the particles throw sparks only then.</summary>
+    public bool LastScrapeMetal { get; private set; }
+    /// <summary>Impacts merged into an earlier one on the same collider (no event), and contacts skipped as loose debris
+    /// or light bodies, for the checks.</summary>
+    public int ImpactsMerged { get; private set; }
+    /// <summary>The last impact's crash pulse: first contact to the end of the closing (s), and the peak deceleration
+    /// of a physics step within it (m/s^2), for the haptics.</summary>
+    public float LastPulseSeconds { get; private set; }
+    public float LastPeakDeceleration { get; private set; }
+    public int DebrisContacts { get; private set; }
+    /// <summary>Windows opened by a hard hit through an existing contact pair; slide contacts left out of the scrape
+    /// as push-outs, as too light, or as not solid (for the checks).</summary>
+    public int WindowsRenewed { get; private set; }
+    public int ScrapePushOuts { get; private set; }
+    public int ScrapeTooLight { get; private set; }
+    public int ScrapeNotSolid { get; private set; }
 
     /// <summary>Diagnostics for the crash checks: while on, the managed bytes allocated on the main thread inside the crash
     /// intake (contact callbacks, the impact and every bus listener it calls) and the deformer (scheduling, picking up
@@ -133,6 +197,11 @@ public sealed class TestDriveCrash : MonoBehaviour
         if (bytes == 0) return;
         ProbedBytes += bytes;
         AllocatingRegions++;
+#if UNITY_EDITOR
+        // Which region allocated (AAC_PROBE_TRACE=1): logged after the measurement, so the log does not count.
+        if (System.Environment.GetEnvironmentVariable("AAC_PROBE_TRACE") == "1")
+            Debug.Log("[Test Drive] Allocation probe: " + bytes + " B in the region ending at\n" + System.Environment.StackTrace);
+#endif
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -140,6 +209,7 @@ public sealed class TestDriveCrash : MonoBehaviour
     {
         spanCar = null;
         spanHalf = 0.5f;
+        WindowSeconds = 0.06f;
         ProbeAllocations = false;
         ProbedBytes = 0;
         ProbedRegions = AllocatingRegions = 0;
@@ -159,12 +229,46 @@ public sealed class TestDriveCrash : MonoBehaviour
         if (info.Root == null || info.Vehicle == null) return;
         TestDriveCrash crash = info.Root.GetComponent<TestDriveCrash>();
         if (crash == null) crash = info.Root.gameObject.AddComponent<TestDriveCrash>();
+        if (crash.vehicle != null && crash.repairHandler != null) crash.vehicle.Repairing -= crash.repairHandler;
         crash.vehicle = info.Vehicle;
         crash.body = info.Vehicle.Body;
+        if (crash.repairHandler == null) crash.repairHandler = crash.OnRepairing;
+        info.Vehicle.Repairing += crash.repairHandler;
         crash.floorY = info.WheelRadius * 0.62f - FloorTolerance;
+        crash.frontAxleZ = info.Vehicle.WheelBase * 0.5f;
+        crash.rearAxleZ = -info.Vehicle.WheelBase * 0.5f;
+        float front = float.NegativeInfinity, rear = float.PositiveInfinity;
+        for (int i = 0; i < info.Vehicle.Wheels.Count; i++)
+        {
+            WheelCollider wheel = info.Vehicle.Wheels[i].collider;
+            if (wheel == null) continue;
+            float z = info.Root.InverseTransformPoint(wheel.transform.position).z;
+            front = Mathf.Max(front, z);
+            rear = Mathf.Min(rear, z);
+        }
+        if (!float.IsInfinity(front) && front > rear)
+        {
+            crash.frontAxleZ = front;
+            crash.rearAxleZ = rear;
+        }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (info.Root.GetComponent<TestDriveCrashBench>() == null) info.Root.gameObject.AddComponent<TestDriveCrashBench>();
 #endif
+    }
+
+    private System.Action<TestDriveVehicle> repairHandler;
+
+    /// <summary>A repair drops the open window: its contacts were the wreck's, and closing it after the repair would raise
+    /// an impact (and wake the repaired structure) for a hit that is already over.</summary>
+    private void OnRepairing(TestDriveVehicle _)
+    {
+        open = false;
+        clusterCount = 0;
+    }
+
+    private void OnDestroy()
+    {
+        if (vehicle != null && repairHandler != null) vehicle.Repairing -= repairHandler;
     }
 
     // ------------------------------------------------------------------ contacts
@@ -186,32 +290,79 @@ public sealed class TestDriveCrash : MonoBehaviour
     private void Collect(Collision collision, bool enter)
     {
         if (body == null) return;
+        Collider other = collision.collider;
+        Rigidbody otherBody = collision.rigidbody;
+        // Loose debris (a shed bumper, a mirror) and light loose bodies never count: no dent, no scrape, no sparks.
+        if (other != null && other.gameObject.layer == TestDriveCarParts.DebrisLayer || otherBody != null && !otherBody.isKinematic && otherBody.mass < LightBody)
+        {
+            DebrisContacts++;
+            return;
+        }
         int count = collision.GetContacts(contacts);
         if (count == 0) return;
         Vector3 centre = body.worldCenterOfMass;
         Vector3 relative = collision.relativeVelocity;
-        Collider other = collision.collider;
         if (!enter) StayCallbacks++;
+        // On its roof or side: ground contacts above the belt line (roof, pillars) are kept.
+        bool rolled = transform.up.y < RolledUp;
+        float beltY = vehicle != null && vehicle.BeltY > 0f ? vehicle.BeltY : 0.9f;
 
         // Ground and kerb contacts out first.
         int valid = 0;
+        bool roofContact = false;
+        Vector3 preImpulse = Vector3.zero;
         for (int i = 0; i < count; i++)
         {
             ContactPoint c = contacts[i];
-            if (Mathf.Abs(c.normal.y) > 0.75f) continue;
-            if (transform.InverseTransformPoint(c.point).y < floorY) continue;
+            float y = transform.InverseTransformPoint(c.point).y;
+            if (Mathf.Abs(c.normal.y) > 0.75f && !(rolled && y > beltY)) continue;
+            if (y < floorY) continue;
+            if (rolled && y > beltY) roofContact = true;
             valid++;
+            Vector3 n = c.normal;
+            if (Vector3.Dot(n, centre - c.point) < 0f) n = -n;
+            Vector3 imp = c.impulse;
+            if (Vector3.Dot(imp, n) < 0f) imp = -imp;
+            preImpulse += imp;
         }
         if (valid == 0)
         {
             if (open) Filtered(count);
             return;
         }
+        // The roof (or a pillar) meets the road after a gap: an impact, even if the side touched the road all along.
+        bool roofLanding = false;
+        if (roofContact)
+        {
+            roofLanding = !enter && Time.fixedTime - lastRoofContact > RoofGap;
+            lastRoofContact = Time.fixedTime;
+        }
+        // A hard hit through a contact pair that already existed (no enter callback), with no window open.
+        bool crushing = CrushActive();
+        bool renewed = false;
+        if (!enter && !open)
+        {
+            float preMagnitude = preImpulse.magnitude;
+            Vector3 preClosing = lastStepVelocity - (otherBody != null ? otherBody.linearVelocity : Vector3.zero);
+            float preApproach = preMagnitude > 1e-6f ? -Vector3.Dot(preClosing, preImpulse / preMagnitude) : 0f;
+            Vector3 stepDrop = lastStepVelocity - body.linearVelocity;
+            stepDrop.y = 0f;
+            renewed = preApproach > RenewSpeed && preMagnitude / body.mass > RenewDeltaV ||
+                      crushing && stepDrop.sqrMagnitude > CrushStepDeltaV * CrushStepDeltaV;
+            if (renewed) WindowsRenewed++;
+        }
+        bool opening = enter || roofLanding || renewed;
 
-        if (enter && !open)
+        if (opening && !open)
         {
             open = true;
+            windowRoof = false;
             openedAt = Time.fixedTime;
+            closingUntil = openedAt + Time.fixedDeltaTime;
+            lastClosingAt = openedAt;
+            windowCrush = false;
+            pulsePairsAtOpen = TestDriveCrashPulse.ModifiedPairs;
+            peakDeceleration = 0f;
             velocityBefore = lastStepVelocity;
             windowImpulse = Vector3.zero;
             restingImpulse = 0f;
@@ -224,24 +375,29 @@ public sealed class TestDriveCrash : MonoBehaviour
             contactMax = -contactMin;
         }
 
+        // The lattice awake, or the crush pulse shaping contacts since the window opened.
+        if (open && (crushing || TestDriveCrashPulse.ModifiedPairs != pulsePairsAtOpen)) windowCrush = true;
         int otherId = other != null ? other.GetInstanceID() : 0;
         Vector3 stepImpulse = Vector3.zero;
-        float bestSlip = 0f, slipWeight = 0f;
+        float bestSlip = 0f, slipWeight = 0f, load = 0f;
+        bool roofStep = false;
         Vector3 slipPoint = Vector3.zero, slipNormal = Vector3.zero;
         for (int i = 0; i < count; i++)
         {
             ContactPoint c = contacts[i];
-            if (Mathf.Abs(c.normal.y) > 0.75f)
+            Vector3 local = transform.InverseTransformPoint(c.point);
+            bool roof = rolled && local.y > beltY;
+            if (Mathf.Abs(c.normal.y) > 0.75f && !roof)
             {
                 if (open) filteredGround += c.impulse.magnitude;
                 continue;
             }
-            Vector3 local = transform.InverseTransformPoint(c.point);
             if (local.y < floorY)
             {
                 if (open) filteredLow += c.impulse.magnitude;
                 continue;
             }
+            if (roof) roofStep = true;
             Vector3 inward = c.normal;
             if (Vector3.Dot(inward, centre - c.point) < 0f) inward = -inward;
             // The impulse on the car points into it.
@@ -249,7 +405,17 @@ public sealed class TestDriveCrash : MonoBehaviour
             if (Vector3.Dot(impulse, inward) < 0f) impulse = -impulse;
             stepImpulse += impulse;
             if (open) AddContact(local, c.impulse.magnitude, inward, otherId);
-            Vector3 tangential = relative - Vector3.Dot(relative, inward) * inward;
+            // The slip at the contact point itself, so a spinning car counts.
+            Vector3 pointVelocity = body.GetPointVelocity(c.point) - (otherBody != null ? otherBody.GetPointVelocity(c.point) : Vector3.zero);
+            // Depenetration jitter is not a slide: a deep contact being pushed out. (The crush pulse reports a corrected,
+            // deeper separation for contacts on the car's outer shape, so depth alone does not decide.)
+            if (c.separation <= ScrapeSeparation && Vector3.Dot(pointVelocity, inward) > PushOutSpeed)
+            {
+                ScrapePushOuts++;
+                continue;
+            }
+            load += c.impulse.magnitude;
+            Vector3 tangential = pointVelocity - Vector3.Dot(pointVelocity, inward) * inward;
             float slip = tangential.magnitude;
             bestSlip = Mathf.Max(bestSlip, slip);
             if (slip > ScrapeSlip)
@@ -265,10 +431,16 @@ public sealed class TestDriveCrash : MonoBehaviour
         if (open)
         {
             // Closing speed before this step, along this step's impulse: the impact phase, or a car held against a wall.
-            Rigidbody otherBody = collision.rigidbody;
             Vector3 closing = lastStepVelocity - (otherBody != null ? otherBody.linearVelocity : Vector3.zero);
             float approach = stepMagnitude > 1e-6f ? -Vector3.Dot(closing, stepImpulse / stepMagnitude) : 0f;
-            if (enter || approach > RestingSpeed) windowImpulse += stepImpulse;
+            if (opening || approach > RestingSpeed)
+            {
+                windowImpulse += stepImpulse;
+                closingUntil = Time.fixedTime + Time.fixedDeltaTime;
+                if (!opening) lastClosingAt = Time.fixedTime;
+                float deceleration = stepMagnitude / (body.mass * Time.fixedDeltaTime);
+                if (deceleration > peakDeceleration) peakDeceleration = deceleration;
+            }
             else restingImpulse += stepMagnitude;
             if (stepMagnitude > strongestImpulse)
             {
@@ -276,11 +448,18 @@ public sealed class TestDriveCrash : MonoBehaviour
                 strongestOther = other;
                 strongestBody = collision.rigidbody;
                 relativeVelocity = relative;
+                windowRoof = roofStep;
             }
         }
 
-        // A sustained slide: a scrape tick every 70 ms.
-        if (!enter && bestSlip > ScrapeSlip && slipWeight > 0f)
+        // A sustained slide: a scrape tick every 70 ms, only while pressed against something solid with a tenth of the
+        // car's weight (about 1.7 kN on the M4).
+        bool sliding = !enter && bestSlip > ScrapeSlip && slipWeight > 0f;
+        bool loaded = load / Time.fixedDeltaTime >= ScrapeLoad * body.mass * 9.81f;
+        bool solid = sliding && loaded && Solid(other, otherBody);
+        if (sliding && !loaded) ScrapeTooLight++;
+        else if (sliding && !solid) ScrapeNotSolid++;
+        if (solid)
         {
             StaySliding++;
             slipPoint /= slipWeight;
@@ -289,6 +468,9 @@ public sealed class TestDriveCrash : MonoBehaviour
             {
                 lastScrape = Time.fixedTime;
                 ScrapesRaised++;
+                LastScrapeOther = other;
+                LastScrapeSlip = bestSlip;
+                LastScrapeMetal = Metal(other, transform.InverseTransformPoint(slipPoint), beltY);
                 TestDriveCrashBus.Raise(new TestDriveCrashEvent
                 {
                     Car = transform,
@@ -304,6 +486,37 @@ public sealed class TestDriveCrash : MonoBehaviour
                 });
             }
         }
+    }
+
+    /// <summary>The car's crash structure is crushing right now (the lattice is awake).</summary>
+    private bool CrushActive()
+    {
+        if (lattice == null)
+        {
+            if (Time.time < latticeLookAt) return false;
+            latticeLookAt = Time.time + 1f;
+            lattice = TestDriveLattice.Of(transform);
+            if (lattice == null) return false;
+        }
+        return lattice.Active;
+    }
+
+    /// <summary>Static, a car, or a body over 150 kg: something a slide along can scrape the car on.</summary>
+    private bool Solid(Collider other, Rigidbody otherBody)
+    {
+        if (otherBody == null || otherBody.isKinematic || otherBody.mass > LightBody) return true;
+        return other != null && Info(other).carRoot != null;
+    }
+
+    /// <summary>Metal on something hard: low on the car (sill, underbody, a broken wheel's rim on the road), or against a
+    /// pole, a barrier or a car anywhere but the plastic bumper faces (beyond 0.3 m past the axles).</summary>
+    private bool Metal(Collider other, Vector3 local, float beltY)
+    {
+        if (local.y < 0.45f * beltY) return true;
+        if (other == null) return false;
+        OtherInfo info = Info(other);
+        if (info.carRoot == null && info.poleRadius <= 0f && !info.barrier) return false;
+        return local.z <= frontAxleZ + 0.3f && local.z >= rearAxleZ - 0.3f;
     }
 
     private void Filtered(int count)
@@ -357,7 +570,10 @@ public sealed class TestDriveCrash : MonoBehaviour
 
     private void FixedUpdate()
     {
-        if (open && Time.fixedTime - openedAt >= Window - 1e-4f)
+        // Closes once the window's time is up and the last physics step had no closing contact (or at the cap).
+        float age = Time.fixedTime - openedAt;
+        if (open && age >= WindowSeconds - 1e-4f &&
+            (Time.fixedTime - lastClosingAt > 1.5f * Time.fixedDeltaTime || age >= MaxWindowSeconds - 1e-4f))
         {
             long probe = ProbeBegin();
             Close();
@@ -377,6 +593,14 @@ public sealed class TestDriveCrash : MonoBehaviour
         // dv: the window's summed contact impulse on the car over its mass, the momentum the hit took out.
         float momentum = windowImpulse.magnitude;
         float dv = momentum / body.mass;
+        if (windowCrush || CrushActive())
+        {
+            // The crush pulse took the momentum out through shaped contacts: the body's own velocity change says how much.
+            Vector3 drop = velocityBefore - body.linearVelocity;
+            drop.y = 0f;
+            float dvBody = drop.magnitude;
+            if (dvBody > dv) dv = dvBody;
+        }
         if (dv < MinimumDeltaV) return;
 
         // The strongest cluster names what was hit; the impact point is the impulse-weighted centre of every cluster
@@ -419,8 +643,24 @@ public sealed class TestDriveCrash : MonoBehaviour
         spanHalf = half;
 
         Collider other = strongestOther;
-        TestDriveCrashClass kind = Classify(other, direction);
+        // A small repeated bump on the same collider (a wheel bouncing on a kerb stone, a body rocking against a wall)
+        // merges into the first: no new effects, dents or wheel damage.
+        int otherId = other != null ? other.GetInstanceID() : 0;
+        if (dv < MergeDeltaV && otherId == mergeCollider && Time.time - mergeTime < MergeSeconds)
+        {
+            mergeTime = Time.time;
+            ImpactsMerged++;
+            return;
+        }
+        mergeCollider = otherId;
+        mergeTime = Time.time;
+        // A car on its roof landing on the road: the roof takes a wall-like hit.
+        TestDriveCrashClass kind = windowRoof ? TestDriveCrashClass.Wall : Classify(other, direction);
         LastDeltaV = dv;
+        LastPulseSeconds = Mathf.Max(Time.fixedDeltaTime, closingUntil - openedAt);
+        LastPeakDeceleration = peakDeceleration;
+        LastLocalPoint = local;
+        LastSlip = tangential.magnitude;
         LastClass = kind;
         LastOther = other;
         LastHalfSpan = half;
@@ -528,6 +768,7 @@ public sealed class TestDriveCrash : MonoBehaviour
         else if (other is MeshCollider) info.shape = Shape.Mesh;
         Rigidbody attached = other.attachedRigidbody;
         info.isStatic = attached == null || attached.isKinematic;
+        if (info.isStatic && (info.shape == Shape.Box || info.shape == Shape.Mesh) && other.bounds.size.y < 1.3f) info.barrier = true;
 
         ExteriorTrafficCarAgent agent = other.GetComponentInParent<ExteriorTrafficCarAgent>(true);
         if (agent != null) info.carRoot = agent.transform;
@@ -564,7 +805,7 @@ public sealed class TestDriveCrash : MonoBehaviour
             {
                 var box = (BoxCollider)other;
                 Vector3 e = new Vector3(Mathf.Abs(box.size.x * s.x), Mathf.Abs(box.size.y * s.y), Mathf.Abs(box.size.z * s.z)) * 0.5f;
-                if (e.x < 0.6f && e.y < 0.6f && e.z < 0.6f) info.poleRadius = Mathf.Max(0.03f, Mathf.Min(e.x, e.z));
+                if (info.isStatic && e.x < 0.6f && e.y < 0.6f && e.z < 0.6f) info.poleRadius = Mathf.Max(0.03f, Mathf.Min(e.x, e.z));
             }
             else if (info.isStatic)
             {

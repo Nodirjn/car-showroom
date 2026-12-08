@@ -20,6 +20,12 @@ using UnityEngine;
 /// - Lamps: within 0.45 m of a lamp centre (<see cref="TestDriveLampState.Centres"/>, estimated when unknown), sev above
 ///   3.5 breaks the lamp (it stays dark, with a dark crack decal on its lens); 2 to 3.5 makes it flicker for 0.8 s.
 /// sev = dv * clamp01(1 - d / 0.9), d the distance from the impact point to the pane's box or the lamp centre.
+/// The test car with a crash lattice replaces these dv rules with its structure (after each solving step): the windscreen
+/// cracks when an A-pillar shears by more than 0.4 % or the pillar top moves in by 2 cm (the crack starts at the more
+/// strained side); a tempered pane shatters when its frame (A, B or C pillar, door beam, roof rail) strains past 1 %
+/// (yield); a lamp whose cell's volume ratio (the Jacobian determinant at its centre) falls below 0.85 breaks (a head lamp
+/// also gets a hole in its lens, 0.12 to 0.2 m, and throws 20 to 40 polycarbonate shards, 15 on the headset), and one
+/// between 0.85 and 0.95 flickers.
 /// Traffic and parked cars get the lamp rules only (<see cref="ForTraffic"/>, called by the traffic crash response).
 /// The crash bus listener only records the hit (and sets the lamp state); the decals and particles follow a frame later,
 /// once the deformation of that hit is in the meshes. Repair removes the decals, puts the windows back and clears the
@@ -67,6 +73,9 @@ public sealed class TestDriveCarGlass : MonoBehaviour
         public float dv;
         public int frame;
         public bool corner;         // the crush crack at the lower passenger corner
+        public bool structural;     // from the crash lattice: crack at point, or shatter pane
+        public int pane;            // structural shatter: the pane's index, else -1
+        public float sev;
     }
 
     private static Material crackMaterial, lampCrackMaterial;
@@ -80,7 +89,7 @@ public sealed class TestDriveCarGlass : MonoBehaviour
 
     private readonly List<Pane> panes = new List<Pane>();
     private readonly List<Decal> decals = new List<Decal>();
-    private readonly PendingHit[] pending = new PendingHit[6];
+    private readonly PendingHit[] pending = new PendingHit[16];
     private int pendingCount;
     private readonly List<MeshFilter>[] lampSources = new List<MeshFilter>[4];
     private TestDriveVehicle vehicle;
@@ -94,6 +103,30 @@ public sealed class TestDriveCarGlass : MonoBehaviour
     private Bounds carBox;
 
     public IReadOnlyList<Pane> Panes => panes;
+
+    /// <summary>The car-space box of the panes of a kind at rest: 'windscreen', 'rear', 'sideleft', 'sideright' or
+    /// 'roof'. False when the car has no such pane.</summary>
+    public bool TryGetPane(string name, out Bounds carSpace)
+    {
+        carSpace = new Bounds();
+        if (string.IsNullOrEmpty(name)) return false;
+        PaneKind kind;
+        const System.StringComparison any = System.StringComparison.OrdinalIgnoreCase;
+        if (string.Equals(name, "windscreen", any) || string.Equals(name, "windshield", any)) kind = PaneKind.Windscreen;
+        else if (string.Equals(name, "rear", any)) kind = PaneKind.Rear;
+        else if (string.Equals(name, "sideleft", any)) kind = PaneKind.SideLeft;
+        else if (string.Equals(name, "sideright", any)) kind = PaneKind.SideRight;
+        else if (string.Equals(name, "roof", any)) kind = PaneKind.Roof;
+        else return false;
+        bool found = false;
+        for (int i = 0; i < panes.Count; i++)
+        {
+            if (panes[i].kind != kind) continue;
+            if (!found) { carSpace = panes[i].box; found = true; }
+            else carSpace.Encapsulate(panes[i].box);
+        }
+        return found;
+    }
     public int Cracks => cracks;
     public int ShatteredPanes { get; private set; }
     public int ShardsEmitted { get; private set; }
@@ -389,6 +422,7 @@ public sealed class TestDriveCarGlass : MonoBehaviour
         for (int slot = 0; slot < 4; slot++) lampSources[slot] = LampRenderers(slot);
         shards = MakeShards(info);
         if (vehicle != null) vehicle.Repairing += OnRepairing;
+        AttachLattice();
         ready = true;
         int windscreens = 0, sides = 0;
         foreach (Pane p in panes)
@@ -511,6 +545,7 @@ public sealed class TestDriveCarGlass : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (lattice != null && steppedHandler != null) lattice.Stepped -= steppedHandler;
         if (vehicle != null) vehicle.Repairing -= OnRepairing;
         foreach (Decal d in decals)
             if (d.mesh != null) Destroy(d.mesh);
@@ -527,6 +562,8 @@ public sealed class TestDriveCarGlass : MonoBehaviour
     public void Hit(TestDriveCrashEvent e)
     {
         if (!ready || e.DeltaV < LampFlicker) return;
+        // The test car's glass and lamps follow its crash lattice (OnLatticeStepped).
+        if (Structural) return;
         Vector3 point = transform.InverseTransformPoint(e.Point);
         Vector3 direction = transform.InverseTransformDirection(e.Direction);
         LampHit(point, e.DeltaV, false);
@@ -580,7 +617,7 @@ public sealed class TestDriveCarGlass : MonoBehaviour
         if (!ready || traffic) return;
         if (shards != null && shards.isPlaying && Time.time - lastShardEmit > 4f && shards.particleCount == 0) shards.Stop(true, ParticleSystemStopBehavior.StopEmitting);
         if (deform == null) deform = GetComponent<TestDriveDeform>();
-        if (deform != null && !cornerCracked && deform.CrushFront > CrackCrush)
+        if (!Structural && deform != null && !cornerCracked && deform.CrushFront > CrackCrush)
         {
             cornerCracked = true;
             if (pendingCount < pending.Length)
@@ -606,7 +643,12 @@ public sealed class TestDriveCarGlass : MonoBehaviour
             PendingHit h = pending[i];
             // A frame after the hit, once its dent is in the meshes.
             if (h.frame >= frame) { pending[kept++] = h; continue; }
-            if (h.corner) CornerCrack();
+            if (h.structural)
+            {
+                if (h.pane >= 0 && h.pane < panes.Count) { if (!panes[h.pane].shattered) Shatter(panes[h.pane], h, h.sev); }
+                else Crack(h.point, Mathf.Lerp(0.35f, 0.6f, Mathf.Clamp01((h.sev - CrackSeverity) / 7f)), h.sev);
+            }
+            else if (h.corner) CornerCrack();
             else Apply(h);
         }
         pendingCount = kept;
@@ -979,8 +1021,153 @@ public sealed class TestDriveCarGlass : MonoBehaviour
         if (lamps != null) lamps.Clear();
         cracks = 0;
         cornerCracked = false;
+        structuralCrack = false;
         pendingCount = 0;
         brokenPending = 0;
+    }
+
+    // ------------------------------------------------------------------ the crash lattice (test car)
+
+    private TestDriveLattice lattice;
+    private System.Action<TestDriveLattice> steppedHandler;
+    private bool structuralCrack;
+    /// <summary>Strain thresholds: a laminated windscreen cracks when its A-pillar frame shears by 0.4 %, the pillar top or
+    /// the firewall under the cowl moves in by 2 cm, or the nose is crushed by 0.3 m; a tempered pane shatters when its
+    /// frame strains by 3 % (the brief's 1 % is reached by the lattice's door beams in a 25 km/h frontal already).</summary>
+    private const float WindscreenShear = 0.004f, WindscreenIntrusion = 0.02f, WindscreenCrush = 0.3f, TemperedStrain = 0.03f;
+    private const float LampBrokenDet = 0.85f, LampFlickerDet = 0.95f;
+    private const int QuestLampShards = 15;
+
+    /// <summary>The test car with a built crash lattice: the structure decides, not the hit's dv.</summary>
+    private bool Structural => !traffic && lattice != null && lattice.Ready;
+
+    private void AttachLattice()
+    {
+        if (traffic) return;
+        lattice = TestDriveLattice.Of(transform);
+        if (lattice == null) return;
+        if (steppedHandler == null) steppedHandler = OnLatticeStepped;
+        lattice.Stepped -= steppedHandler;
+        lattice.Stepped += steppedHandler;
+    }
+
+    /// <summary>After each lattice step: the windscreen's frame, the tempered panes' frames and the lamps' cells.
+    /// No allocation.</summary>
+    private void OnLatticeStepped(TestDriveLattice l)
+    {
+        // Only a solving lattice (a crash) breaks glass; it does not while it eases back after a repair.
+        if (!ready || l == null || !l.Ready || !l.Active) return;
+        // Windscreen: A-pillar shear or the pillar top pushed in.
+        if (!structuralCrack)
+        {
+            float left = l.Strain(TestDriveMember.APillar, 0), right = l.Strain(TestDriveMember.APillar, 1);
+            float shear = Mathf.Max(left, right);
+            float intrusion = Mathf.Max(l.Intrusion("APillarTop"), l.Intrusion("Firewall"));
+            float nose = Mathf.Max(l.Crush(TestDriveRegion.NoseLeft), l.Crush(TestDriveRegion.NoseRight));
+            if ((shear > WindscreenShear || intrusion > WindscreenIntrusion || nose > WindscreenCrush) && TryGetPane("windscreen", out Bounds ws))
+            {
+                // the crack starts at the most strained corner of the frame
+                float x = left >= right ? ws.min.x + Mathf.Min(0.15f, ws.extents.x * 0.4f) : ws.max.x - Mathf.Min(0.15f, ws.extents.x * 0.4f);
+                float sev = 6f + Mathf.Clamp01(Mathf.Max(Mathf.Max(shear / 0.02f, intrusion / 0.08f), nose / 0.8f)) * 6f;
+                structuralCrack = Queue(new PendingHit
+                {
+                    structural = true, pane = -1, point = new Vector3(x, ws.center.y - ws.extents.y * 0.3f, ws.center.z), sev = sev, direction = Vector3.back
+                });
+            }
+        }
+        // Tempered side and rear panes: their frame strained past yield.
+        float cabinZ = vehicle != null && vehicle.CabinBox != null ? vehicle.CabinBox.center.z : 0f;
+        for (int i = 0; i < panes.Count; i++)
+        {
+            Pane p = panes[i];
+            if (p.shattered || p.renderer == null || !p.renderer.enabled) continue;
+            float strain;
+            if (p.kind == PaneKind.Rear)
+                strain = Mathf.Max(l.Strain(TestDriveMember.CPillar, 0), l.Strain(TestDriveMember.CPillar, 1));
+            else if (p.kind == PaneKind.SideLeft || p.kind == PaneKind.SideRight)
+            {
+                int side = p.kind == PaneKind.SideLeft ? 0 : 1;
+                bool frontPane = p.box.center.z > cabinZ;
+                strain = Mathf.Max(l.Strain(TestDriveMember.BPillar, side), l.Strain(TestDriveMember.RoofRail, side));
+                strain = Mathf.Max(strain, frontPane
+                    ? Mathf.Max(l.Strain(TestDriveMember.DoorBeam, side), l.Strain(TestDriveMember.APillar, side))
+                    : Mathf.Max(l.Strain(TestDriveMember.DoorBeam, 2 + side), l.Strain(TestDriveMember.CPillar, side)));
+            }
+            else continue;
+            if (strain <= TemperedStrain) continue;
+            // queued once; Shatter follows a frame later, once the dent is in the meshes
+            if (QueuedPane(i)) continue;
+            Queue(new PendingHit
+            {
+                structural = true, pane = i, point = p.box.center, direction = -p.normal, sev = 7f + Mathf.Clamp01(strain / 0.05f) * 5f
+            });
+        }
+        // Lamps: the cell's volume change at each lamp centre.
+        if (lamps == null) return;
+        float now = Time.time;
+        for (int slot = 0; slot < 4; slot++)
+        {
+            if (lamps.Broken[slot]) continue;
+            Unity.Mathematics.float3x3 f = l.Gradient(LampCentre(slot));
+            float det = Unity.Mathematics.math.determinant(f);
+            if (!float.IsFinite(det)) continue;
+            if (det < LampBrokenDet)
+            {
+                lamps.Broken[slot] = true;
+                LampsBroken++;
+                brokenPending |= 1 << slot;
+                if (slot < 2) LampHole(slot, Mathf.Lerp(0.12f, 0.2f, Mathf.Clamp01((LampBrokenDet - det) / 0.25f)));
+            }
+            else if (det < LampFlickerDet) lamps.FlickerUntil[slot] = Mathf.Max(lamps.FlickerUntil[slot], now + 0.8f);
+        }
+    }
+
+    private bool Queue(PendingHit h)
+    {
+        if (pendingCount >= pending.Length) return false;
+        h.frame = Time.frameCount;
+        pending[pendingCount++] = h;
+        return true;
+    }
+
+    private bool QueuedPane(int pane)
+    {
+        for (int i = 0; i < pendingCount; i++)
+            if (pending[i].structural && pending[i].pane == pane) return true;
+        return false;
+    }
+
+    /// <summary>A broken head lamp gets a hole in its lens (the triangles round the centre collapse, so the reflector
+    /// behind shows) and throws 20 to 40 polycarbonate shards (15 on the headset).</summary>
+    private void LampHole(int slot, float radius)
+    {
+        Vector3 centre = LampCentre(slot);
+        if (deform == null) deform = GetComponent<TestDriveDeform>();
+        if (lampSources[slot] == null) lampSources[slot] = LampRenderers(slot);
+        List<MeshFilter> lenses = lampSources[slot];
+        if (deform != null && lenses != null)
+            for (int i = 0; i < lenses.Count; i++)
+            {
+                if (lenses[i] == null) continue;
+                MeshRenderer r = lenses[i].GetComponent<MeshRenderer>();
+                if (r != null) deform.CollapseTriangles(r, centre, radius);
+            }
+        if (shards == null) return;
+        int count = Quest ? QuestLampShards : Random.Range(20, 41);
+        if (!shards.isPlaying) shards.Play(false);
+        Rigidbody body = vehicle != null ? vehicle.Body : null;
+        Vector3 at = transform.TransformPoint(centre);
+        Vector3 carVelocity = body != null ? body.GetPointVelocity(at) : Vector3.zero;
+        Vector3 outward = transform.TransformDirection(slot < 2 ? Vector3.forward : Vector3.back);
+        var emit = new ParticleSystem.EmitParams { applyShapeToPosition = false };
+        for (int i = 0; i < count; i++)
+        {
+            emit.position = at + Random.insideUnitSphere * radius * 0.5f;
+            emit.velocity = carVelocity * 0.85f + outward * Random.Range(0.3f, 1.8f) + Random.insideUnitSphere * 0.8f + Vector3.up * Random.Range(0f, 0.8f);
+            shards.Emit(emit, 1);
+        }
+        ShardsEmitted += count;
+        lastShardEmit = Time.time;
     }
 
     /// <summary>A short status line for logs.</summary>

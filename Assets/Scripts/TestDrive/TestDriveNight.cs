@@ -92,6 +92,15 @@ public sealed class TestDriveNight : MonoBehaviour
 
     public void SetHead(Transform viewer) => head = viewer;
 
+    /// <summary>Applies at once what <see cref="Update"/> would apply for the current hour (the night level, the traffic
+    /// lamps, pools, beams and glare, the nearest cars' real lights) on this frame: for the shader warm-up and tools.</summary>
+    public void ApplyNow()
+    {
+        if (!running) return;
+        nextSort = 0f;
+        Update();
+    }
+
     // ------------------------------------------------------------------ materials and meshes
 
     private bool EnsureMaterials()

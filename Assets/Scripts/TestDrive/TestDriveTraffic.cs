@@ -6,7 +6,9 @@ using UnityEngine;
 /// like to a rider, and <see cref="EnsureTrafficColliders"/> gives the traffic and parked cars a solid body, so the
 /// driven car cannot pass through them. For a crash (<see cref="TestDriveTrafficCrash"/>), <see cref="Arm"/> turns a
 /// city car into a real dynamic body for a moment (on four wheel spheres, its box floating clear of the road), so the
-/// test car and it exchange momentum; <see cref="Release"/> makes it kinematic again.
+/// test car and it exchange momentum; <see cref="Release"/> makes it kinematic again. The solid boxes have modifiable
+/// contacts (the crash pulse caps their impulses), an armed body eases out of overlaps at 1.5 m/s at most, and
+/// <see cref="GroundedWheels"/> tells how many of its wheel spheres stand on something.
 /// </summary>
 public static class TestDriveTraffic
 {
@@ -79,7 +81,7 @@ public static class TestDriveTraffic
     {
         public Rigidbody body;
         public bool addedBody, wasKinematic;
-        public float mass;
+        public float mass, depenetration;
         public RigidbodyInterpolation interpolation;
         public CollisionDetectionMode detection;
         public readonly SphereCollider[] wheels = new SphereCollider[4];
@@ -154,6 +156,7 @@ public static class TestDriveTraffic
         h.mass = body.mass;
         h.interpolation = body.interpolation;
         h.detection = body.collisionDetectionMode;
+        h.depenetration = body.maxDepenetrationVelocity;
         float halfW = box.extents.x, halfL = box.extents.z, ground = box.min.y;
         for (int i = 0; i < 4; i++)
         {
@@ -176,8 +179,38 @@ public static class TestDriveTraffic
         body.linearDamping = 0.02f;
         body.interpolation = RigidbodyInterpolation.Interpolate;
         body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        // An overlap at the hit is pushed apart at walking pace, not launched (the project default is 10 m/s).
+        body.maxDepenetrationVelocity = 1.5f;
         body.WakeUp();
         return body;
+    }
+
+    private static readonly RaycastHit[] groundHits = new RaycastHit[8];
+
+    /// <summary>How many of a held car's four wheel spheres touch something below them (a sphere cast 5 cm down, its own
+    /// colliders and triggers left out). No allocation.</summary>
+    public static int GroundedWheels(Transform car)
+    {
+        if (car == null || !held.TryGetValue(car, out Held h)) return 0;
+        int grounded = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            SphereCollider s = h.wheels[i];
+            if (s == null) continue;
+            Transform t = s.transform;
+            float radius = s.radius * Mathf.Abs(t.lossyScale.y);
+            float probe = radius * 0.9f;
+            Vector3 centre = t.TransformPoint(s.center);
+            int n = Physics.SphereCastNonAlloc(centre, probe, Vector3.down, groundHits, radius - probe + 0.05f, ~0, QueryTriggerInteraction.Ignore);
+            for (int k = 0; k < n; k++)
+            {
+                Collider c = groundHits[k].collider;
+                if (c == null || c.transform.IsChildOf(car) || groundHits[k].distance <= 0f) continue;
+                grounded++;
+                break;
+            }
+        }
+        return grounded;
     }
 
     /// <summary>The wheel spheres' friction: 0 rolling free, 1 braking (0.75 dynamic, 0.9 static), 2 handbrake (0.6).</summary>
@@ -227,6 +260,7 @@ public static class TestDriveTraffic
         body.collisionDetectionMode = h.detection;
         body.interpolation = h.interpolation;
         body.mass = h.mass;
+        body.maxDepenetrationVelocity = h.depenetration;
         if (h.addedBody) Object.Destroy(body);
         else if (!h.wasKinematic) body.isKinematic = false;
     }
@@ -253,6 +287,8 @@ public static class TestDriveTraffic
         var go = new GameObject(ColliderName);
         go.transform.SetParent(car, false);
         BoxCollider box = go.AddComponent<BoxCollider>();
+        // The crash pulse caps this box's contact impulses with the test car (contact modification).
+        box.hasModifiableContacts = true;
         // Keep clear of the ground so the box never snags the road.
         float bottom = local.min.y + 0.18f;
         box.center = new Vector3(local.center.x, (bottom + local.max.y) * 0.5f, local.center.z);

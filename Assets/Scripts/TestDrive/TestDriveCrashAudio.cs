@@ -5,7 +5,9 @@ using UnityEngine;
 /// Synthesised crash sounds of the test car (build step 710). Nothing is sampled: the impacts heard on the crash bus
 /// become a body thump (low damped modes and a short click), a metal crunch (noise grains through narrow band-passes
 /// with the panel's ringing modes) and, while the car slides along something, a scrape loop. The damage packages add
-/// plastic cracks and breaking glass through <see cref="PlayPlastic"/> and <see cref="PlayGlass"/>.
+/// plastic cracks and breaking glass through <see cref="PlayPlastic"/> and <see cref="PlayGlass"/>. While the crash
+/// structure yields, a crunch layer follows its plastic work per step (30 ms attack, 200 ms release), and a member that
+/// breaks (a latch, hinge, clip, suspension arm or engine mount) snaps, at most once per 60 ms.
 /// The sound plays from its own source on a child ("Crash Audio"), so the engine sound is untouched. The main thread
 /// passes cues to the audio thread through a 16-slot ring; the audio thread runs six preallocated voices and never
 /// allocates.
@@ -16,6 +18,16 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
     private Voice voice;
     private TestDriveCrashHaptics haptics;
     private float lastScrapeTime = -10f, scrapeSlip;
+    private TestDriveLattice lattice;
+    private float latticeLookAt, lastSnap = -10f, latticeStepAt = -10f;
+    private int latticeVersion = -1;
+    private bool structureSubscribed;
+    // Plastic work of a crash step (J) that sounds the crunch layer at full level: a 50 km/h wall hit absorbs about 150 kJ
+    // over some ten steps.
+    private const float CrunchFullWork = 15000f, CrunchMax = 0.5f, SnapEvery = 0.06f;
+    /// <summary>The crunch layer's last target level (0..0.5) and the snaps played, for the checks.</summary>
+    public float CrunchLevel { get; private set; }
+    public int SnapsPlayed { get; private set; }
 
     public static void Attach(TestDriveCarBuildInfo info)
     {
@@ -50,13 +62,55 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
     private void OnEnable()
     {
         TestDriveCrashBus.Impact += OnImpact;
+        if (!structureSubscribed)
+        {
+            TestDriveStructureBus.Changed += OnStructure;
+            structureSubscribed = true;
+        }
     }
 
     private void OnDisable()
     {
         TestDriveCrashBus.Impact -= OnImpact;
+        if (structureSubscribed)
+        {
+            TestDriveStructureBus.Changed -= OnStructure;
+            structureSubscribed = false;
+        }
         lastScrapeTime = -10f;
-        if (voice != null && voice.Synth != null) voice.Synth.SetScrape(0f, 900f);
+        CrunchLevel = 0f;
+        if (voice != null && voice.Synth != null)
+        {
+            voice.Synth.SetScrape(0f, 900f);
+            voice.Synth.SetCrunch(0f);
+        }
+    }
+
+    /// <summary>A structural member of this car broke: a latch, hinge, clip, arm or mount snaps.</summary>
+    private void OnStructure(TestDriveStructureEvent e)
+    {
+        if (!e.Broken || e.Car != transform || voice == null || voice.Synth == null) return;
+        switch (e.Member)
+        {
+            case TestDriveMember.BonnetLatch:
+            case TestDriveMember.BootLatch:
+            case TestDriveMember.DoorLatch:
+            case TestDriveMember.BonnetHinge:
+            case TestDriveMember.DoorHinge:
+            case TestDriveMember.BumperClip:
+            case TestDriveMember.SuspensionArm:
+            case TestDriveMember.EngineMount:
+                break;
+            default:
+                return;
+        }
+        float now = Time.time;
+        if (now - lastSnap < SnapEvery) return;
+        lastSnap = now;
+        SnapsPlayed++;
+        float level = e.Member == TestDriveMember.SuspensionArm || e.Member == TestDriveMember.EngineMount ? 1f :
+            e.Member == TestDriveMember.BumperClip ? 0.45f : 0.75f;
+        voice.Synth.Push(Synth.Snap, level);
     }
 
     private void OnImpact(TestDriveCrashEvent e)
@@ -82,6 +136,29 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
         bool scraping = Time.time - lastScrapeTime < 0.15f;
         float level = scraping ? Mathf.Clamp01(scrapeSlip / 12f) * 0.35f : 0f;
         voice.Synth.SetScrape(level, Mathf.Min(900f + 70f * scrapeSlip, 3000f));
+        // The crunch layer follows the structure's plastic work of its last step.
+        if (lattice == null && Time.unscaledTime >= latticeLookAt)
+        {
+            latticeLookAt = Time.unscaledTime + 1f;
+            lattice = TestDriveLattice.Of(transform);
+        }
+        // Only a live step counts: a sleeping lattice keeps its last value, so a value older than 0.1 s is silence.
+        float work = 0f;
+        if (lattice != null && lattice.Active)
+        {
+            if (lattice.Version != latticeVersion)
+            {
+                latticeVersion = lattice.Version;
+                latticeStepAt = Time.time;
+            }
+            if (Time.time - latticeStepAt < 0.1f) work = lattice.PlasticWorkLastStep;
+        }
+        float crunch = work > 0f ? CrunchMax * Mathf.Sqrt(Mathf.Clamp01(work / CrunchFullWork)) : 0f;
+        if (crunch != CrunchLevel)
+        {
+            CrunchLevel = crunch;
+            voice.Synth.SetCrunch(crunch);
+        }
     }
 
     /// <summary>Glass breaking: laminated (the windscreen: a bright click and a creak) or tempered (side and rear
@@ -138,7 +215,7 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
     /// </summary>
     public sealed class Synth
     {
-        public const int Thump = 0, Crunch = 1, Plastic = 2, GlassLaminated = 3, GlassTempered = 4;
+        public const int Thump = 0, Crunch = 1, Plastic = 2, GlassLaminated = 3, GlassTempered = 4, Snap = 5;
         private const int RingSize = 16, VoiceCount = 6, GrainCount = 8, TinkleCount = 48;
         private const float Pi = 3.14159265f;
 
@@ -252,6 +329,11 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
         private float scrapeLevel, scrapeFreqNow = 900f;
         private Biquad scrapeBand, stickSlip;
         private readonly float attack, release;
+        // Crunch layer: band-passed noise with sparse crackles, following the structure's plastic work.
+        private volatile float crunchTarget;
+        private float crunchLevel, crackle;
+        private Biquad crunchBand, crackleBand;
+        private readonly float crunchAttack, crunchRelease, crackleDecay, crunchGain, crackleGain;
         private readonly int fade;
         private readonly float fadeScale;
 
@@ -264,6 +346,13 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
             stickSlip.LowPass(rate, 35f, 0.707f);
             attack = 1f - (float)Math.Exp(-1f / (0.02f * rate));
             release = 1f - (float)Math.Exp(-1f / (0.08f * rate));
+            crunchBand.BandPass(rate, 520f, 1.2f);
+            crackleBand.BandPass(rate, 2600f, 2.5f);
+            crunchAttack = 1f - (float)Math.Exp(-1f / (0.03f * rate));
+            crunchRelease = 1f - (float)Math.Exp(-1f / (0.2f * rate));
+            crackleDecay = (float)Math.Exp(-1f / (0.002f * rate));
+            crunchGain = (float)Math.Sqrt(1.2f * rate / (Pi * 520f));
+            crackleGain = (float)Math.Sqrt(2.5f * rate / (Pi * 2600f));
             fade = Math.Max(1, (int)(0.005f * rate));
             fadeScale = 1f / fade;
         }
@@ -283,13 +372,19 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
             scrapeTarget = level;
         }
 
+        /// <summary>Main thread: the crunch layer's level (0..1; 30 ms attack, 200 ms release).</summary>
+        public void SetCrunch(float level)
+        {
+            crunchTarget = level;
+        }
+
         /// <summary>True while anything still sounds.</summary>
         public bool Busy
         {
             get
             {
                 for (int i = 0; i < VoiceCount; i++) if (voices[i].active) return true;
-                return scrapeLevel > 1e-5f || scrapeTarget > 0f;
+                return scrapeLevel > 1e-5f || scrapeTarget > 0f || crunchLevel > 1e-5f || crunchTarget > 0f;
             }
         }
 
@@ -308,9 +403,12 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
         {
             Drain();
             float target = scrapeTarget;
+            float crunchWanted = crunchTarget;
             bool anyVoice = false;
             for (int i = 0; i < VoiceCount; i++) anyVoice |= voices[i].active;
-            if (!anyVoice && scrapeLevel < 1e-5f && target <= 0f) { scrapeLevel = 0f; return; }
+            bool crunching = crunchWanted > 0f || crunchLevel > 1e-5f;
+            if (!crunching) crunchLevel = 0f;
+            if (!anyVoice && !crunching && scrapeLevel < 1e-5f && target <= 0f) { scrapeLevel = 0f; return; }
 
             // The scrape's band follows the slip, eased once per block.
             float wanted = scrapeFrequency;
@@ -345,6 +443,14 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
                     float am = 0.5f + 14f * stick;
                     if (am < 0f) am = 0f;
                     s += scrapeLevel * am * band * 0.55f;
+                }
+                if (crunching)
+                {
+                    crunchLevel += (crunchWanted - crunchLevel) * (crunchWanted > crunchLevel ? crunchAttack : crunchRelease);
+                    // Crackles: onsets about 400 per second at full level, each a 2 ms decaying burst.
+                    if ((Noise() * 0.5f + 0.5f) < 400f / rate * crunchLevel * 2f) crackle = 1f;
+                    else crackle *= crackleDecay;
+                    s += crunchLevel * (crunchBand.Run(Noise()) * crunchGain * 0.35f + crackleBand.Run(Noise()) * crackle * crackleGain * 0.6f);
                 }
                 // Soft limit above 0.6 so pile-ups do not clip hard.
                 float a = s < 0f ? -s : s;
@@ -435,6 +541,17 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
                     v.length = (int)(0.17f * rate);
                     break;
                 }
+                case Snap:
+                {
+                    // A metal snap: a 3 ms high-passed click and two bright modes (1.9 and 3.4 kHz) dying in 60 ms.
+                    float a = Clamp01(value) * 0.5f;
+                    v.level = a;
+                    v.modes[0].Start(rate, 1900f * Uniform(0.9f, 1.1f), 45f, a * 0.35f);
+                    v.modes[1].Start(rate, 3400f * Uniform(0.9f, 1.1f), 70f, a * 0.25f);
+                    v.f1.HighPass(rate, 3000f, 0.707f);
+                    v.length = (int)(0.12f * rate);
+                    break;
+                }
                 case GlassTempered:
                 {
                     // 120-180 tinkles over 0.9 s, onsets thinning as exp(-t / 0.25 s).
@@ -453,6 +570,12 @@ public sealed class TestDriveCrashAudio : MonoBehaviour
             float time = v.t / rate;
             switch (v.kind)
             {
+                case Snap:
+                {
+                    float s = v.modes[0].Next() + v.modes[1].Next();
+                    if (time < 0.003f) s += v.f1.Run(Noise()) * (1f - time / 0.003f) * v.level * 0.8f;
+                    return s;
+                }
                 case Thump:
                 {
                     float s = v.modes[0].Next() + v.modes[1].Next() + v.modes[2].Next();
