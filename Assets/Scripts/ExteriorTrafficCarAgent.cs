@@ -25,9 +25,21 @@ public sealed class ExteriorTrafficCarAgent : MonoBehaviour
     private Wheel[] wheels = System.Array.Empty<Wheel>();
     private bool wheelsBuilt;
     private float wheelBase, curvature, targetCurvature;
+    // Lane guard (TestDriveLaneGuard): the free distance to a solid ahead, refreshed every sixth frame.
+    private const float GuardStopGap = 2f, GuardRecoverAfter = 4f;
+    private int guardPhase = -1;
+    private float guardGap = float.PositiveInfinity, guardStuck;
+    private Collider guardBlocker;
+    private bool guardLogged;
+    private Renderer[] guardRenderers;
 
     internal Vector3 Heading => heading;
     internal float Speed => speed;
+    /// <summary>The waypoints this car drives round (shared by every car on the same loop).</summary>
+    internal Transform[] Route => route;
+
+    /// <summary>Stops the car dead (for a crash; the caller usually disables the agent too).</summary>
+    internal void Halt() { speed = 0f; }
 
     private void OnEnable()
     {
@@ -130,9 +142,28 @@ public sealed class ExteriorTrafficCarAgent : MonoBehaviour
             crossingWait = 0f;
         }
         limit = Mathf.Min(limit, crossingLimit);
+        // Never into a building: a box swept along the heading against the lane guard's solids (every sixth frame,
+        // staggered per car) stops the car 2 m short; one stuck for 4 s where nobody sees it moves on along its route.
+        if (TestDriveLaneGuard.Collected)
+        {
+            if (guardPhase < 0) guardPhase = (GetInstanceID() & 0x7fffffff) % 6;
+            if ((Time.frameCount + guardPhase) % 6 == 0)
+            {
+                float hit = TestDriveLaneGuard.BlockedAhead(position, heading, halfLength + 3f + speed * 0.8f, out guardBlocker);
+                guardGap = hit < float.PositiveInfinity ? hit - halfLength : float.PositiveInfinity;
+            }
+            if (guardGap < float.PositiveInfinity)
+            {
+                limit = Mathf.Min(limit, StoppingSpeed(guardGap - GuardStopGap));
+                guardStuck = speed < 0.3f ? guardStuck + dt : 0f;
+                if (guardStuck > GuardRecoverAfter && !GuardSeen() && GuardRecover(position)) return;
+            }
+            else guardStuck = 0f;
+        }
 
         speed = limit < speed ? Mathf.Max(limit, speed - 2f * deceleration * dt) : Mathf.Min(limit, speed + acceleration * dt);
         float distance = speed * dt;
+        if (guardGap < float.PositiveInfinity) guardGap -= distance;
         transform.SetPositionAndRotation(position + heading * distance, Quaternion.LookRotation(heading, Vector3.up));
         // Heading change this frame (radians, positive to the right); atan2 stays exact for the tiny turns of short frames.
         float yaw = Mathf.Atan2(previousHeading.z * heading.x - previousHeading.x * heading.z, Vector3.Dot(previousHeading, heading));
@@ -306,6 +337,47 @@ public sealed class ExteriorTrafficCarAgent : MonoBehaviour
     }
 
     private float StoppingSpeed(float distance) => distance > 0f ? Mathf.Sqrt(2f * deceleration * distance) : 0f;
+
+    private bool GuardSeen()
+    {
+        if (guardRenderers == null) guardRenderers = GetComponentsInChildren<Renderer>();
+        for (int i = 0; i < guardRenderers.Length; i++)
+            if (guardRenderers[i] != null && guardRenderers[i].isVisible) return true;
+        return false;
+    }
+
+    // Out of sight and stuck at a solid: on to the first waypoint at least 15 m ahead whose lane is clear to the next one
+    // and where no other car stands.
+    private bool GuardRecover(Vector3 position)
+    {
+        int count = lane.Length;
+        Vector3 here = Flat(position);
+        for (int k = 0; k < count; k++)
+        {
+            int i = (targetIndex + k) % count;
+            Vector3 p = lane[i], next = lane[(i + 1) % count];
+            if ((p - here).sqrMagnitude < 15f * 15f || (next - p).sqrMagnitude < 0.01f) continue;
+            bool taken = false;
+            for (int c = 0; c < Active.Count && !taken; c++)
+                taken = Active[c] != null && Active[c] != this && (Flat(Active[c].transform.position) - p).sqrMagnitude < 8f * 8f;
+            if (taken || !TestDriveLaneGuard.SegmentClear(p, next)) continue;
+            if (!guardLogged)
+            {
+                guardLogged = true;
+                Debug.Log("[Test Drive] Lane guard: " + name + " was stuck at " + TestDriveLaneGuard.Describe(guardBlocker) + " near (" +
+                          here.x.ToString("0.0") + ", " + here.z.ToString("0.0") + "); moved on along its route to (" + p.x.ToString("0.0") + ", " + p.z.ToString("0.0") + ").");
+            }
+            heading = (next - p).normalized;
+            transform.SetPositionAndRotation(new Vector3(p.x, position.y, p.z), Quaternion.LookRotation(heading, Vector3.up));
+            SetStartIndex((i + 1) % count);
+            speed = 0f;
+            guardStuck = 0f;
+            guardGap = float.PositiveInfinity;
+            return true;
+        }
+        guardStuck = 0f;   // nowhere to go yet; try again in 4 s
+        return false;
+    }
 
     private static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 

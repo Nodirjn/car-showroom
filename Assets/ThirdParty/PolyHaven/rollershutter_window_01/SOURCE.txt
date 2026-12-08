@@ -1,0 +1,7 @@
+Source: https://polyhaven.com/a/rollershutter_window_01
+Download: https://api.polyhaven.com/files/rollershutter_window_01 (glTF, 1k textures)
+License: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+Downloaded via the Poly Haven public API (dl.polyhaven.org) on 2026-12-07.
+Used for: window shutters beside the service doors.
+Changes: 1k textures; *_mask_1k.png packs metallic (R), ambient occlusion (G) and smoothness (A = 1 - roughness) from the ARM map for URP Lit; the .gltf has its texture/image references removed (materials are assigned in Unity) and keeps only the plain shutter (the graffiti variant and its texture are not included).
+Poly Haven preview renders are NOT included.

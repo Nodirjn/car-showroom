@@ -21,36 +21,37 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Asphalt
-  m_Shader: {fileID: 4800000, guid: 933532a4fcc9baf4fa0491de14d08ed7, type: 3}
+  m_Shader: {fileID: 4800000, guid: da8af0d0386714c43902e5843bb0d377, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords:
+  - _DETAIL_MULX2
   - _METALLICSPECGLOSSMAP
   - _NORMALMAP
+  - _OCCLUSIONMAP
   m_InvalidKeywords: []
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap:
     RenderType: Opaque
-  disabledShaderPasses:
-  - MOTIONVECTORS
+  disabledShaderPasses: []
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
         m_Texture: {fileID: 2800000, guid: d50674b69d3a94c54abe9f1792c0a0ff, type: 3}
-        m_Scale: {x: 72, y: 4}
+        m_Scale: {x: 0.33333334, y: 0.33333334}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
-        m_Texture: {fileID: 2800000, guid: f042f8d5bd8dd4873aa41910e45bdbfb, type: 3}
+        m_Texture: {fileID: 2800000, guid: 58d81ac03fb1944169824fa44d672834, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _DetailAlbedoMap:
-        m_Texture: {fileID: 0}
-        m_Scale: {x: 1, y: 1}
+        m_Texture: {fileID: 2800000, guid: a0d39800ba82541388372bd1c67ce92f, type: 3}
+        m_Scale: {x: 0.075, y: 0.075}
         m_Offset: {x: 0, y: 0}
     - _DetailMask:
         m_Texture: {fileID: 0}
@@ -66,14 +67,14 @@ Material:
         m_Offset: {x: 0, y: 0}
     - _MainTex:
         m_Texture: {fileID: 2800000, guid: d50674b69d3a94c54abe9f1792c0a0ff, type: 3}
-        m_Scale: {x: 72, y: 4}
+        m_Scale: {x: 0.33333334, y: 0.33333334}
         m_Offset: {x: 0, y: 0}
     - _MetallicGlossMap:
-        m_Texture: {fileID: 2800000, guid: a19be4cc428614713bb2644f0a00ceed, type: 3}
+        m_Texture: {fileID: 2800000, guid: 614683500ca5042c0b7f9321cd8fa2fb, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _OcclusionMap:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 614683500ca5042c0b7f9321cd8fa2fb, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _ParallaxMap:
@@ -102,10 +103,10 @@ Material:
     - _AlphaClip: 0
     - _AlphaToMask: 0
     - _Blend: 0
-    - _BlendModePreserveSpecular: 1
-    - _BumpScale: 0.45
-    - _ClearCoatMask: 0
-    - _ClearCoatSmoothness: 0
+    - _BlendModePreserveSpecular: 0
+    - _BumpScale: 0.8
+    - _ClearCoatMask: 0.3
+    - _ClearCoatSmoothness: 1
     - _Cull: 2
     - _Cutoff: 0.5
     - _DetailAlbedoMapScale: 1
@@ -129,10 +130,12 @@ Material:
     - _Surface: 0
     - _WorkflowMode: 1
     - _XRMotionVectorsPass: 1
+    - _ZOffsetFactor: 0
+    - _ZOffsetUnits: 0
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.58, g: 0.6, b: 0.62, a: 1}
-    - _Color: {r: 0.58, g: 0.6, b: 0.62, a: 1}
+    - _BaseColor: {r: 0.799, g: 0.805, b: 0.857, a: 1}
+    - _Color: {r: 0.799, g: 0.805, b: 0.857, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []

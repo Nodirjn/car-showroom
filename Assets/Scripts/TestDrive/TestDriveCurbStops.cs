@@ -57,6 +57,12 @@ public sealed class TestDriveCurbStops : MonoBehaviour
         foreach (Car c in cars)
         {
             if (c.agent == null) continue;
+            // A car whose agent someone else switched off (a crash) is left alone; while on an errand the agent is
+            // off because this script drives the car itself.
+            if (c.phase == Phase.Driving && !c.agent.enabled) continue;
+            // Hit while on an errand: the crash response takes the car; the errand is dropped and the agent stays off
+            // (the line above then leaves the car alone until the tow switches its agent on again).
+            if (c.phase != Phase.Driving && TestDriveTrafficCrash.Holds(c.agent.transform)) { AbortErrand(c); continue; }
             switch (c.phase)
             {
                 case Phase.Driving:
@@ -106,6 +112,8 @@ public sealed class TestDriveCurbStops : MonoBehaviour
         if (!found) return false;
         foreach (ExteriorTrafficCarAgent other in ExteriorTrafficCarAgent.Active)
             if (other != c.agent && (other.transform.position - spot).sqrMagnitude < 9f * 9f) return false;
+        // Nothing solid between the lane and the kerb spot (TestDriveLaneGuard).
+        if (TestDriveLaneGuard.Collected && !TestDriveLaneGuard.SegmentClear(car.position, spot)) return false;
         foreach (Car other in cars)
             if (other != c && other.phase != Phase.Driving && (other.p3 - spot).sqrMagnitude < 14f * 14f) return false;
 
@@ -266,6 +274,7 @@ public sealed class TestDriveCurbStops : MonoBehaviour
         // Wait for a gap in the lane beside and behind.
         foreach (ExteriorTrafficCarAgent other in ExteriorTrafficCarAgent.Active)
         {
+            if (other == c.agent) continue;
             Vector3 d = other.transform.position - car.position;
             if (d.magnitude < 22f && Vector3.Dot(d, heading) < 8f) { c.timer = 0f; c.errand = 2; return; }
         }
@@ -280,6 +289,19 @@ public sealed class TestDriveCurbStops : MonoBehaviour
         c.t = 0f;
         c.duration = 4.5f;
         c.phase = Phase.PullingOut;
+    }
+
+    /// <summary>The crash response took the car mid-errand: the driver and the path go, the car is no longer a mover
+    /// of this script, and it counts as driving (its agent off) again.</summary>
+    private void AbortErrand(Car c)
+    {
+        if (c.driver != null) Destroy(c.driver);
+        c.driver = null;
+        if (c.path != null && c.path.Length > 0 && c.path[0] != null) Destroy(c.path[0].parent.gameObject);
+        c.path = null;
+        if (c.mover != null) { TestDriveTraffic.Unregister(c.mover); c.mover = null; }
+        c.phase = Phase.Driving;
+        c.nextTry = Time.time + 60f;
     }
 
     private static float Flat(Vector3 a, Vector3 b)

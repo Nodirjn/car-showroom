@@ -430,7 +430,9 @@ public sealed class TestDriveShopInteriors : MonoBehaviour
         Vector3 local = new Vector3(w * 0.25f, FloorY, -d * 0.5f + 1.35f);
         Vector3 world = parent.TransformPoint(local);
         TestDriveIdlePerson p = TestDriveIdlePerson.Create(walker.gameObject, parent, world, Quaternion.LookRotation(parent.forward, Vector3.up), TestDriveIdlePerson.Mode.Stand, 0.4f);
-        if (p != null) p.Stand();
+        if (p == null) return;
+        p.Stand();
+        p.Indoors = true;
     }
 
     // ------------------------------------------------------------------ fit-outs
@@ -512,7 +514,7 @@ public sealed class TestDriveShopInteriors : MonoBehaviour
                 c.Box(c.Glow(new Color(0.85f, 0.92f, 1f), 0.8f), new Vector3(w * 0.5f - 1.105f, FloorY + 1.05f, z), new Vector3(0.01f, 1.7f, 0.7f));
                 for (int lvl = 0; lvl < 4; lvl++)
                     for (int k = 0; k < 5; k++)
-                        c.Cyl(c.M(ProductColours[(lvl * 5 + k + (int)(z * 3)) % ProductColours.Length], 0.1f, 0.7f), new Vector3(w * 0.5f - 1.0f, FloorY + 0.4f + lvl * 0.42f, z - 0.28f + k * 0.14f), 0.035f, 0.25f);
+                        c.Cyl(c.M(ProductColours[((lvl * 5 + k + (int)(z * 3)) % ProductColours.Length + ProductColours.Length) % ProductColours.Length], 0.1f, 0.7f), new Vector3(w * 0.5f - 1.0f, FloorY + 0.4f + lvl * 0.42f, z - 0.28f + k * 0.14f), 0.035f, 0.25f);
             }
         else
         {
@@ -854,6 +856,7 @@ public sealed class TestDriveShopInteriors : MonoBehaviour
             GameObject template = walkers[Mathf.Abs(i * 5 + frame.GetInstanceID()) % walkers.Length].gameObject;
             TestDriveIdlePerson p = TestDriveIdlePerson.Create(template, frame, hips - Vector3.up * 0.9f, facing, TestDriveIdlePerson.Mode.Sit, 0.15f + i * 0.17f);
             if (p == null) continue;
+            p.Indoors = true;
             p.Sit(hips, frame.TransformPoint(new Vector3(0f, FloorY, 0f)).y);
             p.Work(frame.TransformPoint(s.keyboard));
         }

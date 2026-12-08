@@ -118,10 +118,10 @@ Material:
     - normalTexture_texCoord: 0
     - occlusionTexture_strength: 0.85
     - occlusionTexture_texCoord: 1
-    - roughnessFactor: 0.6
+    - roughnessFactor: 0.65
     - transmissionFactor: 0
     m_Colors:
-    - baseColorFactor: {r: 0.035, g: 0.035, b: 0.037, a: 1}
+    - baseColorFactor: {r: 0.18, g: 0.18, b: 0.185, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - emissiveFactor: {r: 0, g: 0, b: 0, a: 1}
     - emissiveTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}

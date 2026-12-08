@@ -12,6 +12,7 @@ public sealed class TestDriveIdlePerson : MonoBehaviour
     private Mode mode;
     private Transform hips, spine, chest, neck, head;
     private Transform lUpper, lLower, lHand, rUpper, rLower, rHand, lThigh, lShin, lFoot, rThigh, rShin, rFoot;
+    private Transform lToe, rToe;   // optional
     private Quaternion spineBase, neckBase, lUpperBase, lLowerBase, rUpperBase, rLowerBase, lHandBase, rHandBase;
     private Vector3 hipsBase;
     private Transform[] group;
@@ -19,7 +20,30 @@ public sealed class TestDriveIdlePerson : MonoBehaviour
     private float seed;
     private bool posed, working;
 
+    /// <summary>Every posed person (the dark patterns demo's admirers are picked from them too).</summary>
+    public static readonly System.Collections.Generic.List<TestDriveIdlePerson> All = new System.Collections.Generic.List<TestDriveIdlePerson>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => All.Clear();
+
     public Transform Head => head;
+    public Transform Neck => neck;
+    public Transform Chest => chest != null ? chest : spine;
+    public Transform RightUpperArm => rUpper;
+    public Transform RightLowerArm => rLower;
+    public Transform RightHand => rHand;
+    public bool Seated => mode == Mode.Sit;
+    public bool Posed => posed;
+    /// <summary>Inside a building (shop staff, office workers): set by whoever places them; the street's social proof
+    /// leaves them out, as they cannot see the street through the walls.</summary>
+    public bool Indoors { get; set; }
+
+    private void OnEnable()
+    {
+        if (posed && !All.Contains(this)) All.Add(this);
+    }
+
+    private void OnDisable() => All.Remove(this);
 
     /// <summary>Copies a walker (without its walking script) and stands or seats it at a world pose.</summary>
     public static TestDriveIdlePerson Create(GameObject walker, Transform parent, Vector3 position, Quaternion facing, Mode mode, float seed)
@@ -70,6 +94,8 @@ public sealed class TestDriveIdlePerson : MonoBehaviour
         rThigh = Bone(human, HumanBodyBones.RightUpperLeg, "RightUpLeg");
         rShin = Bone(human, HumanBodyBones.RightLowerLeg, "RightLeg");
         rFoot = Bone(human, HumanBodyBones.RightFoot, "RightFoot");
+        lToe = Bone(human, HumanBodyBones.LeftToes, "LeftToeBase");
+        rToe = Bone(human, HumanBodyBones.RightToes, "RightToeBase");
         if (animator != null) animator.enabled = false;
         foreach (SkinnedMeshRenderer skin in GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
@@ -106,6 +132,98 @@ public sealed class TestDriveIdlePerson : MonoBehaviour
         Finish();
     }
 
+    // Seated proportions, for a thigh (hip joint to knee) of ReferenceThigh and scaled with it: the hip joints this far
+    // above the seat surface (the flesh under the sitting bones) and, against a back rest, this far in front of the
+    // rest's foot (the buttocks behind the hip joints). Measured on the walkers' meshes (TestDriveBenchShots).
+    // Leaning on a back rest turns the lower back and the buttocks down a little: the hips sit BackRestLift higher there.
+    public const float ReferenceThigh = 0.42f, HipAboveSeat = 0.085f, HipFromBackRest = 0.125f, BackRestLift = 0.02f;
+
+    /// <summary>
+    /// Sits on a seat. <paramref name="back"/>: the seat surface's back edge behind this person (world); the seat runs
+    /// <paramref name="depth"/> forward from it (the way this person faces). With a back rest (<paramref name="lean"/>,
+    /// its lean from the vertical in degrees, 0 or more) the pelvis goes back to the rest and the back leans on it;
+    /// without one (lean below 0) the person sits nearer the front, nearly upright. The hip joints sit over the surface
+    /// by the flesh below them, the thighs lie along the seat, the shins come down to the feet flat on
+    /// <paramref name="groundY"/>, the hands rest on the thighs and the head stays level.
+    /// </summary>
+    public void SitOn(Vector3 back, float depth, float groundY, float lean)
+    {
+        Vector3 right = transform.right, up = Vector3.up, forward = transform.forward;
+        float thigh = Vector3.Distance(lThigh.position, lShin.position), shin = Vector3.Distance(lShin.position, lFoot.position);
+        // The copy stands as the walker stood: its feet's and toes' heights above its root are their heights above the sole.
+        float ankle = Mathf.Clamp(Mathf.Min(lFoot.position.y, rFoot.position.y) - transform.position.y, 0.04f, 0.14f);
+        float toe = lToe != null && rToe != null ? Mathf.Clamp(Mathf.Min(lToe.position.y, rToe.position.y) - transform.position.y, 0.005f, ankle) : 0f;
+        float size = Mathf.Clamp(thigh / ReferenceThigh, 0.6f, 1.6f);
+        bool rest = lean >= 0f;
+        float fromBack = rest ? HipFromBackRest * size : Mathf.Clamp(depth - 0.3f * size, 0.12f * size, Mathf.Max(0.12f * size, depth * 0.6f));
+        Vector3 target = back + forward * fromBack + up * ((HipAboveSeat + (rest ? BackRestLift : 0f)) * size);
+        transform.position += target - (lThigh.position + rThigh.position) * 0.5f;
+        // The feet keep the standing copy's turn (flat, toes forward) unless they must reach down to the ground.
+        Quaternion lFootTurn = lFoot.rotation, rFootTurn = rFoot.rotation;
+        Quaternion lToeTurn = lToe != null ? lToe.rotation : Quaternion.identity, rToeTurn = rToe != null ? rToe.rotation : Quaternion.identity;
+        LegOnSeat(lThigh, lShin, lFoot, -1f, thigh, shin, groundY + ankle, size, forward, up, right);
+        LegOnSeat(rThigh, rShin, rFoot, 1f, thigh, shin, groundY + ankle, size, forward, up, right);
+        lFoot.rotation = lFootTurn;
+        rFoot.rotation = rFootTurn;
+        float lPitch = ToesDown(lFoot, lToe, groundY + toe, right, forward), rPitch = ToesDown(rFoot, rToe, groundY + toe, right, forward);
+        // On the ball of the foot: the toes stay flat on the ground (bent up at their joint) rather than digging in.
+        if (lToe != null) lToe.rotation = lToeTurn;
+        if (rToe != null) rToe.rotation = rToeTurn;
+        float torso = rest ? lean : 4f;
+        spine.rotation = Quaternion.FromToRotation(neck.position - spine.position, Quaternion.AngleAxis(-torso, right) * up) * spine.rotation;
+        // Head level again: the neck takes most of the lean back.
+        neck.rotation = Quaternion.AngleAxis(torso * 0.8f, right) * neck.rotation;
+        Vector3 lKnee = lShin.position, rKnee = rShin.position;
+        SolveLimb(lUpper, lLower, lHand, Vector3.Lerp(lThigh.position, lKnee, 0.6f) + up * 0.1f * size, -up - right * 0.5f + forward * 0.2f);
+        SolveLimb(rUpper, rLower, rHand, Vector3.Lerp(rThigh.position, rKnee, 0.6f) + up * 0.1f * size, -up + right * 0.5f + forward * 0.2f);
+        SeatInfo = "thigh " + thigh.ToString("0.000") + " shin " + shin.ToString("0.000") + " ankle " + ankle.ToString("0.000") + " toe " + toe.ToString("0.000") +
+                   " hips over the feet' ground " + (target.y - groundY).ToString("0.000") + " toes down " + lPitch.ToString("0") + "/" + rPitch.ToString("0") + " deg";
+        Finish();
+    }
+
+    /// <summary>How the last <see cref="SitOn"/> fitted this person (bone lengths, heights, toe pitch), for checks.</summary>
+    public string SeatInfo { get; private set; }
+
+    /// <summary>
+    /// A seated leg: the thigh along the seat. Long enough for the seat, the ankle goes to <paramref name="ankleY"/> a
+    /// little ahead of the knee (never out of reach); too short, the knee stays as high as the thigh's taper allows
+    /// (2 cm at the reference size, so the thigh does not sink into the seat's front edge) and the shin hangs nearly
+    /// straight down: <see cref="ToesDown"/> then reaches the ground with the toes.
+    /// </summary>
+    private static void LegOnSeat(Transform t, Transform s, Transform f, float side, float thigh, float shin, float ankleY, float size,
+        Vector3 forward, Vector3 up, Vector3 right)
+    {
+        Vector3 hip = t.position;
+        float dip = 0.02f * size, shinAhead = 0.04f * size;
+        Vector3 hanging = hip + forward * (Mathf.Sqrt(Mathf.Max(0f, thigh * thigh - dip * dip)) + shinAhead) + right * (side * 0.04f) -
+                          up * (dip + Mathf.Sqrt(Mathf.Max(0f, shin * shin - shinAhead * shinAhead)));
+        Vector3 ankle;
+        if (hanging.y > ankleY) ankle = hanging;
+        else
+        {
+            float drop = Mathf.Max(0.05f, hip.y - ankleY), reach = (thigh + shin) * 0.985f;
+            float ahead = Mathf.Min(thigh * 0.95f + 0.06f, Mathf.Sqrt(Mathf.Max(0.0025f, reach * reach - drop * drop)));
+            ankle = hip + forward * ahead + right * (side * 0.04f);
+            ankle.y = ankleY;
+        }
+        SolveLimb(t, s, f, ankle, forward + up, true);
+    }
+
+    /// <summary>A foot above the ground pitched toes down about its ankle until the toes' joint is at
+    /// <paramref name="toeY"/> (at most 65 degrees); returns the pitch in degrees.</summary>
+    private static float ToesDown(Transform foot, Transform toe, float toeY, Vector3 right, Vector3 forward)
+    {
+        if (toe == null) return 0f;
+        Vector3 offset = toe.position - foot.position;
+        float a = Vector3.Dot(offset, forward), b = offset.y, lift = toe.position.y - toeY;
+        if (lift < 0.005f || a < 0.02f) return 0f;
+        float r = Mathf.Sqrt(a * a + b * b);
+        float alpha = Mathf.Atan2(b, a), beta = Mathf.Asin(Mathf.Clamp((b - lift) / r, -1f, 1f));
+        float pitch = Mathf.Clamp((alpha - beta) * Mathf.Rad2Deg, 0f, 65f);
+        foot.rotation = Quaternion.AngleAxis(pitch, right) * foot.rotation;
+        return pitch;
+    }
+
     private void LegTo(Transform t, Transform s, Transform f, float side, float thigh, float shin, float groundY,
         Vector3 forward, Vector3 up, Vector3 right)
     {
@@ -133,6 +251,13 @@ public sealed class TestDriveIdlePerson : MonoBehaviour
     public void Stand()
     {
         Vector3 right = transform.right, forward = transform.forward;
+        // A copy of a walker caught mid-stride: both feet back under the hips, on the ground (the lower foot's height).
+        float ground = transform.position.y;
+        float ankle = Mathf.Clamp(Mathf.Min(lFoot.position.y, rFoot.position.y) - ground, 0.04f, 0.14f);
+        SolveLimb(lThigh, lShin, lFoot, new Vector3(lThigh.position.x, ground + ankle, lThigh.position.z) + forward * 0.02f - right * 0.02f,
+            forward, true);
+        SolveLimb(rThigh, rShin, rFoot, new Vector3(rThigh.position.x, ground + ankle, rThigh.position.z) + forward * 0.02f + right * 0.02f,
+            forward, true);
         float arm = Vector3.Distance(lUpper.position, lLower.position) + Vector3.Distance(lLower.position, lHand.position);
         SolveLimb(lUpper, lLower, lHand, lUpper.position + Vector3.down * (arm * 0.93f) + forward * 0.06f - right * 0.08f, -forward - right * 0.3f);
         SolveLimb(rUpper, rLower, rHand, rUpper.position + Vector3.down * (arm * 0.93f) + forward * 0.06f + right * 0.08f, -forward + right * 0.3f);
@@ -147,6 +272,7 @@ public sealed class TestDriveIdlePerson : MonoBehaviour
         rUpperBase = rUpper.localRotation; rLowerBase = rLower.localRotation; rHandBase = rHand.localRotation;
         hipsBase = hips.localPosition;
         posed = true;
+        if (isActiveAndEnabled && !All.Contains(this)) All.Add(this);
     }
 
     private void LateUpdate()

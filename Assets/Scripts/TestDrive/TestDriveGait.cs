@@ -10,6 +10,10 @@ using UnityEngine;
 [DefaultExecutionOrder(1000)]
 public sealed class TestDriveGait : MonoBehaviour
 {
+    /// <summary>Every walker with a ready gait (the dark patterns demo's admirers are picked from them).</summary>
+    public static readonly System.Collections.Generic.List<TestDriveGait> All = new System.Collections.Generic.List<TestDriveGait>();
+
+    private Transform head;
     private Transform hips, spine, chest, neck, lThigh, lShin, lFoot, rThigh, rShin, rFoot, lUpper, lLower, lHand, rUpper, rLower, rHand;
     private Quaternion hipsRestRotation, spineRest, chestRest, neckRest, lFootRest, rFootRest;
     private Vector3 hipsRest;
@@ -17,6 +21,24 @@ public sealed class TestDriveGait : MonoBehaviour
     private Vector3 lastPosition;
     private bool ready;
     private float scale;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => All.Clear();
+
+    public bool Ready => ready;
+    public Transform Head => head;
+    public Transform Neck => neck;
+    public Transform Chest => chest != null ? chest : spine;
+    public Transform RightUpperArm => rUpper;
+    public Transform RightLowerArm => rLower;
+    public Transform RightHand => rHand;
+
+    private void OnEnable()
+    {
+        if (ready && head != null && neck != null && !All.Contains(this)) All.Add(this);
+    }
+
+    private void OnDisable() => All.Remove(this);
 
     public static void Install()
     {
@@ -41,6 +63,7 @@ public sealed class TestDriveGait : MonoBehaviour
         spine = Bone(human, HumanBodyBones.Spine, "Spine");
         chest = Bone(human, HumanBodyBones.Chest, "Spine1");
         neck = Bone(human, HumanBodyBones.Neck, "Neck");
+        head = Bone(human, HumanBodyBones.Head, "Head");
         lThigh = Bone(human, HumanBodyBones.LeftUpperLeg, "LeftUpLeg"); lShin = Bone(human, HumanBodyBones.LeftLowerLeg, "LeftLeg"); lFoot = Bone(human, HumanBodyBones.LeftFoot, "LeftFoot");
         rThigh = Bone(human, HumanBodyBones.RightUpperLeg, "RightUpLeg"); rShin = Bone(human, HumanBodyBones.RightLowerLeg, "RightLeg"); rFoot = Bone(human, HumanBodyBones.RightFoot, "RightFoot");
         lUpper = Bone(human, HumanBodyBones.LeftUpperArm, "LeftArm"); lLower = Bone(human, HumanBodyBones.LeftLowerArm, "LeftForeArm"); lHand = Bone(human, HumanBodyBones.LeftHand, "LeftHand");
@@ -61,6 +84,7 @@ public sealed class TestDriveGait : MonoBehaviour
         lastPosition = transform.position;
         scale = Mathf.Max(1e-4f, transform.lossyScale.y);
         phase = Random.value;
+        if (head != null && neck != null && isActiveAndEnabled && !All.Contains(this)) All.Add(this);
     }
 
     private void LateUpdate()

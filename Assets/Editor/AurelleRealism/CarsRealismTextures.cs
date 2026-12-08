@@ -5,6 +5,8 @@
 // Assets/Materials/Realism/Cars/Textures/Concept as PNG (Git LFS) only when its bytes change, so a second run
 // rewrites nothing and the GUIDs stay. Images are authored in glTF UV orientation (row 0 = v 0, the top of the
 // image); the PNG rows are flipped on write, so the glTFast graphs' own V flip (_ST y = -1) samples them upright.
+// Every normal map is imported as a plain linear texture (XYZ in RGB), the encoding the glTFast graphs read (see
+// ConfigureGenerated).
 //   Flakes_Normal / Flakes_MR      tileable metallic-paint flakes (0.5 mm on a 3 cm tile): slightly tilted facet
 //                                  normals and a glTF metallic-roughness mask (G roughness, B metallic) - the flakes
 //                                  smoother and more metallic than the pigment between them, so they glint in the
@@ -20,6 +22,9 @@
 //   Alcantara_Normal               fine suede nap
 //   Carbon_Base / _Normal          2x2 twill weave of 3K tows with fibre striations
 //   Brushed_Normal                 straight brushing lines for the aluminium trims
+//   Liner_Normal / Liner_Base      needle felt: short straight fibres at random angles on value-noise mottling; the
+//                                  base map (liners) is a +-15 % grey mottle around 0.92, the normals are for the
+//                                  undertray only (the liner meshes have no tangents)
 //   Display_Emissive               instrument display: speed, rev bar, gear, range, AURELLE
 //   License_Plate                  the rear plate (in place of the GLB's KHRONOS logo atlas): AURELLE, MOTOR HOUSE
 //   Caliper_Base                   the calipers' paint with the AURELLE logo (caliper UVs, see CarsRealismMeshes.cs)
@@ -75,6 +80,10 @@ public static partial class CarsRealism
         Add("Carbon_Base", carbonBase);
         Add("Carbon_Normal", carbonN);
         Add("Brushed_Normal", Gen.NormalFromHeight(Brushed(512, 31), 512, 512, 1.4f, true, Kind.Normal, 512, 8));
+        // Needle-felt liners and the undertray (512 px on a ~4 cm tile).
+        float[] felt = LinerFelt(512, 41);
+        Add("Liner_Normal", Gen.NormalFromHeight(felt, 512, 512, 6f, true, Kind.Normal, 512, 4));
+        Add("Liner_Base", LinerBase(512, felt));
         Add("Display_Emissive", Display(1024, 256));
         Add("License_Plate", LicensePlate(1024, 256));
         Add("Caliper_Base", CaliperBase(512, new Color(0.66f, 0.022f, 0.028f)));
@@ -97,6 +106,7 @@ public static partial class CarsRealism
 
     // ------------------------------------------------------------------------------------------------ texture io
 
+    // Normal: tangent-space XYZ in RGB, linear; imported like Data (see ConfigureGenerated).
     private enum Kind { Color, Data, Normal }
 
     /// <summary>One generated image in glTF orientation (row 0 = top) and its import settings.</summary>
@@ -167,8 +177,14 @@ public static partial class CarsRealism
         var ti = AssetImporter.GetAtPath(path) as TextureImporter;
         if (ti == null) return;
         bool dirty = false;
-        var type = g.Kind == Kind.Normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
-        if (ti.textureType != type) { ti.textureType = type; dirty = true; }
+        // Normal maps too are plain linear textures (XYZ in RGB), not Unity normal maps: glTFast's graphs decode every
+        // normal texture from red and green (Normal.cginc: packed.xy * 2 - 1, z rebuilt), while a Unity normal-map
+        // import on the desktop stores the DXT5nm-style layout (1, y, 1, x) in BC7, so red reads 1 and the graph's
+        // normal leans toward the tangent (at normal scale 1 it lies in the surface): the tyre sidewalls faced the car's
+        // front, the brake discs glowed on the car's left and went black on its right, the carbon seat shells glowed
+        // bronze and the leather went dark in patches. Android's default normal-map encoding is XYZ (ASTC RGB), the layout a plain import gives too, so
+        // Quest decodes the same normals as before. CarsRealism's TextureBaker imports its normal copies the same way.
+        if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
         bool srgb = g.Kind == Kind.Color;
         if (ti.sRGBTexture != srgb) { ti.sRGBTexture = srgb; dirty = true; }
         var alphaSource = g.Alpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
@@ -660,6 +676,67 @@ public static partial class CarsRealism
             }
         }
         return h;
+    }
+
+    // ------------------------------------------------------------------------------------------------ felt
+
+    /// <summary>
+    /// Needle felt, wrapping: about 6000 straight fibres, 6-14 px long and 1 px wide at random angles (the upper one
+    /// wins where two cross), on two octaves of value noise (64 and 16 px). Heights about 0..1.
+    /// </summary>
+    private static float[] LinerFelt(int size, int seed)
+    {
+        const int count = 6000;
+        var fibres = new float[size * size];
+        for (int i = 0; i < count; i++)
+        {
+            float cx = Hash(i, 1, seed) * size, cy = Hash(i, 2, seed) * size;
+            float angle = Hash(i, 3, seed) * Mathf.PI;          // a fibre has no direction: 0..pi covers every angle
+            float half = 0.5f * (6f + 8f * Hash(i, 4, seed));   // 6-14 px long
+            float amp = 0.55f + 0.45f * Hash(i, 5, seed);
+            float dx = Mathf.Cos(angle), dy = Mathf.Sin(angle);
+            int x0 = Mathf.FloorToInt(cx - half - 1f), x1 = Mathf.CeilToInt(cx + half + 1f);
+            int y0 = Mathf.FloorToInt(cy - half - 1f), y1 = Mathf.CeilToInt(cy + half + 1f);
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    float px = x + 0.5f - cx, py = y + 0.5f - cy;
+                    float along = Mathf.Abs(px * dx + py * dy) - half, across = Mathf.Abs(py * dx - px * dy);
+                    float d = along > 0f ? Mathf.Sqrt(along * along + across * across) : across;
+                    float w = 1f - d;                              // 1 px wide: full on the axis, nothing 1 px off it
+                    if (w <= 0f) continue;
+                    int k = (((y % size) + size) % size) * size + ((x % size) + size) % size;
+                    fibres[k] = Mathf.Max(fibres[k], amp * w);
+                }
+        }
+        var h = new float[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float n = 0.6f * ValueNoise(x / 64f, y / 64f, size / 64, seed + 11) + 0.4f * ValueNoise(x / 16f, y / 16f, size / 16, seed + 12);
+                h[y * size + x] = 0.62f * fibres[y * size + x] + 0.38f * n;
+            }
+        return h;
+    }
+
+    /// <summary>
+    /// The felt's base map: grey mottling of +-15 % (at 2 standard deviations of the felt height, fibres lighter)
+    /// around 0.92 linear, so the material's base colour stays the felt's mean albedo. It carries the whole fibre
+    /// texture on the liners, which cannot take the felt normals (no tangents), hence more than the +-7 % first planned.
+    /// </summary>
+    private static Gen LinerBase(int size, float[] felt)
+    {
+        var g = new Gen { W = size, H = size, Px = new Color32[size * size], Kind = Kind.Color, AndroidMax = 512, Aniso = 4 };
+        double sum = 0d, sq = 0d;
+        foreach (float v in felt) { sum += v; sq += (double)v * v; }
+        float mean = (float)(sum / felt.Length), std = Mathf.Sqrt(Mathf.Max(1e-8f, (float)(sq / felt.Length) - mean * mean));
+        for (int i = 0; i < felt.Length; i++)
+        {
+            float m = Mathf.Clamp((felt[i] - mean) / (2f * std), -1f, 1f);
+            byte s = B(Mathf.LinearToGammaSpace(0.92f * (1f + 0.15f * m)));
+            g.Px[i] = new Color32(s, s, s, 255);
+        }
+        return g;
     }
 
     // ------------------------------------------------------------------------------------------------ plate

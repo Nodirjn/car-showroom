@@ -137,7 +137,7 @@ Material:
     - alphaCutoff: 0
     - baseColorTexture_texCoord: 0
     - clearcoatFactor: 1
-    - clearcoatRoughnessFactor: 0.015
+    - clearcoatRoughnessFactor: 0.06
     - clearcoatRoughnessTexture_texCoord: 0
     - clearcoatTexture_texCoord: 0
     - emissiveExposureWeight: 0
@@ -151,7 +151,7 @@ Material:
     - roughnessFactor: 1
     - transmissionFactor: 0
     m_Colors:
-    - baseColorFactor: {r: 0.01, g: 0.01, b: 0.012, a: 1}
+    - baseColorFactor: {r: 0.03, g: 0.03, b: 0.036, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatRoughnessTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}

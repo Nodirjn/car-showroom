@@ -1,34 +1,43 @@
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 /// <summary>
-/// A live display laid over the car's own instrument cluster, so the cluster behind the steering wheel shows the real
-/// selector (P R N D), gear and speed instead of the model's painted "P". The surface is found once, by casting rays
-/// from the driver's eye past the top of the steering wheel onto the cabin's triangles; the panel is depth tested,
-/// so the wheel rim and the driver's hands still pass in front of it.
+/// The surface behind the steering wheel where a car's instrument cluster sits. It used to carry a synthetic
+/// "PRND / speed" panel; the cars now show their own instruments (<see cref="TestDriveInstruments"/>), so
+/// <see cref="Create"/> builds nothing and only the search is kept: rays from the driver's eye past the top of the
+/// steering wheel onto the cabin's triangles, taking the first surface past the wheel that faces the eye.
 /// </summary>
-public sealed class TestDriveCluster : MonoBehaviour
+public static class TestDriveCluster
 {
-    private TestDriveVehicle vehicle;
-    private TextMeshProUGUI speed, gear;
-    private readonly TextMeshProUGUI[] letters = new TextMeshProUGUI[4];
-    private Image revFill;
-    private string lastSelector;
-    private int lastSpeed = -1, lastGear = -1;
-
-    public static TestDriveCluster Create(Transform root, TestDriveVehicle vehicle, List<MeshRenderer> bodyRenderers)
+    /// <summary>Where the rays landed: car-space point, normal toward the eye, and the renderer, sub-mesh and UV of
+    /// the nearest triangle (so a part built there can reuse the dash's material and palette colour).</summary>
+    public struct DashSurface
     {
-        if (vehicle.SteeringPivot == null || vehicle.EyeAnchor == null) return null;
+        public Vector3 Point;
+        public Vector3 Normal;
+        public Vector3 Eye;
+        public MeshRenderer Renderer;
+        public int SubMesh;
+        public Vector2 Uv;
+    }
+
+    /// <summary>Kept for the builder's call site: the synthetic cluster panel is gone, nothing is created.</summary>
+    public static Object Create(Transform root, TestDriveVehicle vehicle, List<MeshRenderer> bodyRenderers) => null;
+
+    /// <summary>
+    /// Casts from the eye toward hub + column * 0.18 + up * (0.07 .. 0.16) and keeps the best surface that faces the
+    /// eye and lies past the wheel. False when the car has no wheel or eye, or nothing suitable was hit.
+    /// </summary>
+    public static bool FindDashSurface(Transform root, TestDriveVehicle vehicle, List<MeshRenderer> bodyRenderers, out DashSurface surface)
+    {
+        surface = default;
+        if (vehicle == null || vehicle.SteeringPivot == null || vehicle.EyeAnchor == null || bodyRenderers == null) return false;
         Vector3 eye = vehicle.EyeAnchor.localPosition;
         Vector3 hub = vehicle.SteeringPivot.localPosition;
         Vector3 column = vehicle.SteeringPivot.localRotation * Vector3.forward;
         Matrix4x4 rootFromWorld = root.worldToLocalMatrix;
 
-        // Candidate points just above the hub, a little beyond the wheel along the column.
         float[] lifts = { 0.07f, 0.1f, 0.13f, 0.16f };
-        Vector3 bestPoint = Vector3.zero, bestNormal = Vector3.zero;
         float bestScore = float.MinValue;
         for (int k = 0; k < lifts.Length; k++)
         {
@@ -38,7 +47,7 @@ public sealed class TestDriveCluster : MonoBehaviour
             var ray = new Ray(eye, direction);
             float best = reach + 0.4f;
             Vector3 normal = Vector3.zero;
-            bool hit = false;
+            MeshRenderer owner = null;
             for (int r = 0; r < bodyRenderers.Count; r++)
             {
                 MeshRenderer renderer = bodyRenderers[r];
@@ -48,97 +57,129 @@ public sealed class TestDriveCluster : MonoBehaviour
                 Matrix4x4 toCar = rootFromWorld * renderer.transform.localToWorldMatrix;
                 Bounds box = TestDriveWheelRig.CarBox(toCar, filter.sharedMesh.bounds);
                 if (!box.IntersectRay(ray)) continue;
-                hit |= TestDriveMeshCut.Raycast(filter.sharedMesh, toCar, ray, 0.3f, ref best, ref normal);
+                float before = best;
+                if (TestDriveMeshCut.Raycast(filter.sharedMesh, toCar, ray, 0.3f, ref best, ref normal) && best < before) owner = renderer;
             }
-            if (!hit) continue;
-            // Prefer a surface that faces the driver and lies past the wheel (the dial face, not the hood's lip).
+            if (owner == null) continue;
             float facing = Mathf.Abs(Vector3.Dot(normal, direction));
             if (facing < 0.35f || best < reach - 0.12f) continue;
             float score = facing + best * 0.5f;
             if (score > bestScore)
             {
                 bestScore = score;
-                bestPoint = eye + direction * best;
-                bestNormal = Vector3.Dot(normal, direction) > 0f ? -normal : normal;
+                surface.Point = eye + direction * best;
+                surface.Normal = (Vector3.Dot(normal, direction) > 0f ? -normal : normal).normalized;
+                surface.Renderer = owner;
             }
         }
-        if (bestScore == float.MinValue)
-        {
-            Debug.Log("[Test Drive] " + vehicle.Profile.DisplayName + ": no instrument cluster surface found; the head-up display shows the gear.");
-            return null;
-        }
-
-        var holder = new GameObject("Instrument Cluster Display").transform;
-        holder.SetParent(root, false);
-        Vector3 toEye = (eye - bestPoint).normalized;
-        holder.localPosition = bestPoint + toEye * 0.008f;
-        // Lie on the dial face, turned a little towards the eye so it stays legible.
-        Vector3 face = Vector3.Slerp(-bestNormal, -toEye, 0.5f).normalized;
-        holder.localRotation = Quaternion.LookRotation(face, Vector3.up);
-        TestDriveCluster cluster = holder.gameObject.AddComponent<TestDriveCluster>();
-        cluster.vehicle = vehicle;
-        cluster.Build(holder);
-        return cluster;
+        if (bestScore == float.MinValue) return false;
+        surface.Eye = eye;
+        NearestTriangle(root, ref surface);
+        return true;
     }
 
-    private void Build(Transform holder)
+    /// <summary>
+    /// The cabin's triangles in car space, read once, for many visibility rays at build time (a part placed on the dash
+    /// checks what the eye sees of it). Readable meshes only; both faces count.
+    /// </summary>
+    public sealed class Occluders
     {
-        RectTransform canvas = TestDriveUi.WorldCanvas("Cluster Canvas", holder, new Vector2(340f, 120f), 0.00042f, false, 10);
-        canvas.localRotation = Quaternion.identity;
-        Image back = TestDriveUi.Rounded(canvas, "Screen", 18, new Color(0.012f, 0.016f, 0.024f, 0.96f));
-        CarExplorerHudStyle.Stretch(back.rectTransform);
+        private readonly List<Vector3[]> vertices = new List<Vector3[]>();
+        private readonly List<int[]> triangles = new List<int[]>();
+        private readonly List<Bounds> boxes = new List<Bounds>();
 
-        string[] names = { "P", "R", "N", "D" };
-        for (int i = 0; i < 4; i++)
+        /// <param name="skipUnder">Renderers under this transform are left out (the steering wheel), unless listed in
+        /// <paramref name="extra"/>.</param>
+        public Occluders(Transform root, List<MeshRenderer> renderers, Transform skipUnder, MeshRenderer[] extra)
         {
-            letters[i] = TestDriveUi.Label(canvas, "Selector " + names[i], names[i], 26f, TestDriveUi.HudDim, TextAlignmentOptions.Center, FontStyles.Bold);
-            TestDriveUi.Place(letters[i].rectTransform, 14f + i * 30f, 10f, 30f, 32f);
-        }
-        gear = TestDriveUi.Label(canvas, "Gear", "P", 64f, TestDriveUi.HudWhite, TextAlignmentOptions.Center, FontStyles.Bold);
-        TestDriveUi.Place(gear.rectTransform, 14f, 40f, 120f, 70f);
-
-        speed = TestDriveUi.Label(canvas, "Speed", "0", 70f, TestDriveUi.HudWhite, TextAlignmentOptions.Right, FontStyles.Bold);
-        TestDriveUi.Place(speed.rectTransform, 140f, 12f, 150f, 76f);
-        TextMeshProUGUI unit = TestDriveUi.Label(canvas, "Unit", "km/h", 18f, TestDriveUi.HudDim, TextAlignmentOptions.Right);
-        TestDriveUi.Place(unit.rectTransform, 140f, 84f, 150f, 22f);
-
-        Image revBack = TestDriveUi.Rounded(canvas, "Rev Track", 3, new Color(1f, 1f, 1f, 0.12f));
-        TestDriveUi.Place(revBack.rectTransform, 300f, 14f, 10f, 92f);
-        revFill = TestDriveUi.Rounded(revBack.transform, "Rev Fill", 3, TestDriveUi.HudCyan);
-        revFill.rectTransform.anchorMin = new Vector2(0f, 0f);
-        revFill.rectTransform.anchorMax = new Vector2(1f, 0f);
-        revFill.rectTransform.pivot = new Vector2(0.5f, 0f);
-        revFill.rectTransform.anchoredPosition = Vector2.zero;
-        revFill.rectTransform.sizeDelta = new Vector2(0f, 0f);
-    }
-
-    private void LateUpdate()
-    {
-        if (vehicle == null) return;
-        string selector = vehicle.SelectorLetter;
-        int shownGear = vehicle.CurrentSelector == TestDriveVehicle.Selector.D && !vehicle.Profile.IsElectric ? vehicle.Gear + 1 : 0;
-        if (selector != lastSelector || shownGear != lastGear)
-        {
-            lastSelector = selector;
-            lastGear = shownGear;
-            for (int i = 0; i < 4; i++)
+            Matrix4x4 rootFromWorld = root.worldToLocalMatrix;
+            int count = renderers != null ? renderers.Count : 0;
+            int total = count + (extra != null ? extra.Length : 0);
+            for (int r = 0; r < total; r++)
             {
-                bool active = letters[i].text == selector;
-                letters[i].color = active ? (selector == "R" ? TestDriveUi.HudAmber : TestDriveUi.HudWhite) : new Color(0.5f, 0.56f, 0.62f, 0.55f);
+                MeshRenderer renderer = r < count ? renderers[r] : extra[r - count];
+                if (renderer == null) continue;
+                if (r < count && skipUnder != null && renderer.transform.IsChildOf(skipUnder)) continue;
+                MeshFilter filter = renderer.GetComponent<MeshFilter>();
+                Mesh mesh = filter != null ? filter.sharedMesh : null;
+                if (mesh == null || !mesh.isReadable) continue;
+                Matrix4x4 toCar = rootFromWorld * renderer.transform.localToWorldMatrix;
+                Vector3[] v = mesh.vertices;
+                for (int i = 0; i < v.Length; i++) v[i] = toCar.MultiplyPoint3x4(v[i]);
+                vertices.Add(v);
+                triangles.Add(mesh.triangles);
+                boxes.Add(TestDriveWheelRig.CarBox(toCar, mesh.bounds));
             }
-            gear.text = shownGear > 0 ? "D" + shownGear : selector;
-            gear.color = selector == "R" ? TestDriveUi.HudAmber : TestDriveUi.HudWhite;
         }
-        int kmh = Mathf.RoundToInt(vehicle.SpeedKmh);
-        if (kmh != lastSpeed)
+
+        /// <summary>True when a triangle lies on the segment more than 20 cm from <paramref name="from"/> and more than
+        /// 4 mm short of <paramref name="to"/>.</summary>
+        public bool Blocked(Vector3 from, Vector3 to)
         {
-            lastSpeed = kmh;
-            speed.text = kmh.ToString();
+            Vector3 d = to - from;
+            float reach = d.magnitude;
+            if (reach < 0.25f) return false;
+            d /= reach;
+            var ray = new Ray(from, d);
+            float near = 0.2f, far = reach - 0.004f;
+            for (int m = 0; m < vertices.Count; m++)
+            {
+                if (!boxes[m].IntersectRay(ray)) continue;
+                Vector3[] v = vertices[m];
+                int[] t = triangles[m];
+                for (int i = 0; i + 2 < t.Length; i += 3)
+                {
+                    // Moller-Trumbore, both faces.
+                    Vector3 a = v[t[i]], e1 = v[t[i + 1]] - a, e2 = v[t[i + 2]] - a;
+                    Vector3 p = Vector3.Cross(d, e2);
+                    float det = Vector3.Dot(e1, p);
+                    if (det > -1e-9f && det < 1e-9f) continue;
+                    float inv = 1f / det;
+                    Vector3 s = from - a;
+                    float u = Vector3.Dot(s, p) * inv;
+                    if (u < 0f || u > 1f) continue;
+                    Vector3 q = Vector3.Cross(s, e1);
+                    float w = Vector3.Dot(d, q) * inv;
+                    if (w < 0f || u + w > 1f) continue;
+                    float dist = Vector3.Dot(e2, q) * inv;
+                    if (dist > near && dist < far) return true;
+                }
+            }
+            return false;
         }
-        float fraction;
-        if (vehicle.Profile.IsElectric) fraction = Mathf.Clamp01(vehicle.Throttle);
-        else fraction = vehicle.EngineRunning ? Mathf.Clamp01(vehicle.Rpm / vehicle.Profile.RedlineRpm) : 0f;
-        revFill.rectTransform.sizeDelta = new Vector2(0f, 92f * fraction);
-        revFill.color = fraction > 0.88f && !vehicle.Profile.IsElectric ? TestDriveUi.HudRed : TestDriveUi.HudCyan;
+    }
+
+    /// <summary>Sub-mesh and UV of the triangle nearest the hit point (centroid distance, facing the same way).</summary>
+    private static void NearestTriangle(Transform root, ref DashSurface surface)
+    {
+        surface.SubMesh = 0;
+        surface.Uv = Vector2.zero;
+        MeshFilter filter = surface.Renderer != null ? surface.Renderer.GetComponent<MeshFilter>() : null;
+        Mesh mesh = filter != null ? filter.sharedMesh : null;
+        if (mesh == null || !mesh.isReadable) return;
+        Vector3[] vertices = mesh.vertices;
+        Vector2[] uvs = mesh.uv;
+        if (uvs == null || uvs.Length != vertices.Length) return;
+        Matrix4x4 toCar = root.worldToLocalMatrix * surface.Renderer.transform.localToWorldMatrix;
+        float bestDistance = float.MaxValue;
+        for (int s = 0; s < mesh.subMeshCount; s++)
+        {
+            if (mesh.GetTopology(s) != MeshTopology.Triangles) continue;
+            int[] tris = mesh.GetTriangles(s);
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 a = toCar.MultiplyPoint3x4(vertices[tris[t]]);
+                Vector3 b = toCar.MultiplyPoint3x4(vertices[tris[t + 1]]);
+                Vector3 c = toCar.MultiplyPoint3x4(vertices[tris[t + 2]]);
+                Vector3 centre = (a + b + c) / 3f;
+                float d = (centre - surface.Point).sqrMagnitude;
+                if (d >= bestDistance) continue;
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                if (n.sqrMagnitude < 1e-12f || Mathf.Abs(Vector3.Dot(n.normalized, surface.Normal)) < 0.5f) continue;
+                bestDistance = d;
+                surface.SubMesh = s;
+                surface.Uv = (uvs[tris[t]] + uvs[tris[t + 1]] + uvs[tris[t + 2]]) / 3f;
+            }
+        }
     }
 }

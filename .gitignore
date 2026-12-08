@@ -11,6 +11,9 @@
 /[Rr]ecordings/
 /.utmp/
 
+# Default output folder of the editor check tools (AAC_OUT): reports and screenshots
+/AAC_Out/
+
 # Unity crash reports and Test Runner scenes
 sysinfo.txt
 mono_crash.*

@@ -10,7 +10,11 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 /// builds a drivable copy of that car (once), parks it on the dealership driveway and stands the visitor beside the
 /// driver's door. The visitor opens the door (grip the handle, or A / E), gets in (A / E), drives through the
 /// district with the head tracked (Quest) or the mouse (desktop), gets out when stopped (B / E) and holds the menu
-/// button (Backspace) to return to the showroom. The Car Explorer and Remy pause while the visitor is out.
+/// button (Backspace) to return to the showroom. A damaged car is repaired by holding T (the left thumbstick click in
+/// the headset). A car that comes to rest on its roof or side is put back on its wheels where it lies, automatically
+/// and without repairing it; a beached or stuck car is offered the same recovery by that hold. In the headset a
+/// rollover fades the view to black until the car is back on its wheels. Every visitor starts with a pristine car.
+/// The Car Explorer and Remy pause while the visitor is out.
 /// </summary>
 [DefaultExecutionOrder(50)]
 public sealed class TestDriveManager : MonoBehaviour
@@ -21,6 +25,10 @@ public sealed class TestDriveManager : MonoBehaviour
     private static readonly Vector3 SpawnPosition = new Vector3(1f, 0f, 41.5f);
     private static readonly Vector3 SpawnHeading = Vector3.forward;
     private const float HoldToLeave = 1.2f;
+    private const float RecenterTap = 0.4f;      // VR: a shorter stick click recentres the seat on release
+    private const float VrRepairHold = 1.5f;     // VR: holding the left stick click this long repairs or recovers
+    private const float DesktopRepairHold = 1f;  // T or the gamepad's Select
+    private const float LaneOffset = 1.9f;       // from the street's centre line to the middle of the right lane
     private const float FixedStepWhileDriving = 1f / 90f;
 
     private sealed class Entry
@@ -49,8 +57,50 @@ public sealed class TestDriveManager : MonoBehaviour
     private TestDriveDayNight world;
     private TestDriveNight night;
     private bool lastNight;
+    // Repair and recover.
+    private float recenterHeld, repairHeld;
+    private bool repairLatch;
+    private float settledTime, beachedTime, stuckTime, recoverHintAt, flippedTime, smoothSpeed;
+    private bool recoverOffered, comfortBlack;
+    private readonly RaycastHit[] groundHits = new RaycastHit[16];
+    private readonly Collider[] overlap = new Collider[16];
+    // Recovery: settled below these speeds for this long; a roll rate or tilt that fades the headset view to black.
+    private const float SettleSpeed = 0.6f, SettleSeconds = 1f, BeachedSeconds = 1.5f, StuckSeconds = 3f;
+    private const float ComfortRollRate = 1.5f, ComfortUpright = 0.3f, ComfortFadeSeconds = 0.2f;
+    private const float RecoverLift = 0.06f, SpiralStep = 0.5f, SpiralRadius = 5f;
+    // A car on its roof that never quite rests (rocking on a kerb, wedged against a wall): recovered after this long
+    // upside down once its smoothed speed is low.
+    private const float FlippedFallbackSeconds = 2f, FlippedFallbackSpeed = 1f;
+    // The six crush boxes at rest (car space), taken when the pristine car starts a drive: the recovery's clearance.
+    private readonly Vector3[] restBoxCentre = new Vector3[6], restBoxHalf = new Vector3[6];
+    private readonly Quaternion[] restBoxRotation = new Quaternion[6];
+    private int restBoxes;
+
+    /// <summary>For the checks: while true the seat does not write the controls to the car (a script drives it).</summary>
+    public static bool ScriptedDriving;
+    /// <summary>For the checks: the headset's comfort fade also on the desktop.</summary>
+    public static bool ForceComfortFade;
+    /// <summary>For the crash tools: no automatic recovery and no recovery hold while true (a crash run is watched to
+    /// its end).</summary>
+    public static bool SuppressRecovery;
+    /// <summary>Recoveries done in this session, and when the last one started (Time.time), for the checks.</summary>
+    public int Recoveries { get; private set; }
+    public float LastRecoverStartedAt { get; private set; } = -10f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        ScriptedDriving = false;
+        ForceComfortFade = false;
+        SuppressRecovery = false;
+    }
 
     public bool Driving => state == State.Seated || state == State.Outside;
+
+    /// <summary>Raised when a test drive starts, with the (repaired, parked) car, before the visitor stands beside it.</summary>
+    public static event System.Action<TestDriveVehicle> DriveStarted;
+    /// <summary>Raised when the visitor is back in the showroom and the car is put away.</summary>
+    public static event System.Action DriveEnded;
 
     // ------------------------------------------------------------------ install
 
@@ -73,6 +123,18 @@ public sealed class TestDriveManager : MonoBehaviour
         input.Enable();
         fader = gameObject.AddComponent<TestDriveFader>();
         hint = TestDriveHint.Create(transform);
+        gameObject.AddComponent<TestDriveSpeedFx>();
+    }
+
+    /// <summary>The car the visitor sits in at the wheel, the camera they see through and whether it is the headset;
+    /// false (and nulls) whenever they are not seated (outside, in the showroom, or in a transition).</summary>
+    public bool TryGetDrive(out TestDriveVehicle vehicle, out Camera view, out bool xr)
+    {
+        bool seated = state == State.Seated && current != null && current.vehicle != null;
+        vehicle = seated ? current.vehicle : null;
+        view = seated ? player.ViewCamera : null;
+        xr = seated && player.IsXr;
+        return seated && view != null;
     }
 
     private void OnDestroy()
@@ -213,8 +275,8 @@ public sealed class TestDriveManager : MonoBehaviour
     {
         player.Resolve();
         if (night != null) night.SetHead(player.Head);
-        if (current != null && current.vehicle != null && current.vehicle.CabinLight != null)
-            current.vehicle.CabinLight.intensity = world != null && Driving ? Mathf.Lerp(0.22f, 0.7f, world.Daylight) : 0.7f;
+        if (current != null && current.vehicle != null)
+            current.vehicle.SetCabinDaylight(world != null && Driving ? world.Daylight : 1f);
         // Headlights follow the time of day.
         if (world != null && current != null && current.vehicle != null && Driving && world.IsNight != lastNight)
         {
@@ -293,11 +355,17 @@ public sealed class TestDriveManager : MonoBehaviour
     {
         TestDriveVehicle car = current.vehicle;
         if (car == null) return;
-        float steer = TestDriveInput.Read(input.Steer);
-        float magnitude = Mathf.Clamp01((Mathf.Abs(steer) - 0.08f) / 0.92f);
-        steer = Mathf.Sign(steer) * Mathf.Pow(magnitude, 1.35f);
-        car.SetDriverInput(TestDriveInput.Read(input.Throttle), TestDriveInput.Read(input.Brake), steer,
-            TestDriveInput.Held(input.Handbrake), TestDriveInput.Held(input.Horn));
+        float throttle = TestDriveInput.Read(input.Throttle);
+        if (!ScriptedDriving)
+        {
+            float steer = TestDriveInput.Read(input.Steer);
+            float magnitude = Mathf.Clamp01((Mathf.Abs(steer) - 0.08f) / 0.92f);
+            steer = Mathf.Sign(steer) * Mathf.Pow(magnitude, 1.35f);
+            car.SetDriverInput(throttle, TestDriveInput.Read(input.Brake), steer,
+                TestDriveInput.Held(input.Handbrake), TestDriveInput.Held(input.Horn));
+        }
+        // A stalled engine starts again on the accelerator.
+        if (!car.EngineRunning && !car.EngineStarting && throttle > 0.1f) car.StartEngine();
 
         if (TestDriveInput.Pressed(input.Gear))
         {
@@ -305,10 +373,28 @@ public sealed class TestDriveManager : MonoBehaviour
             else if (!car.ToggleDirection()) current.dashboard.Toast("Stop the car to change direction", 2f);
         }
         if (TestDriveInput.Pressed(input.Lights)) car.ToggleLights();
-        if (TestDriveInput.Pressed(input.Recenter)) player.Recenter(car);
+        bool xr = player.IsXr;
+        if (!xr && TestDriveInput.Pressed(input.Recenter)) player.Recenter(car);
         player.UpdateDesktopSeat(input, car);
+        current.dashboard.SetHelp(TestDriveInput.Held(input.Help) || (xr && TestDriveInput.Held(input.Menu)));
 
-        if (UpdateHold(current.dashboard)) return;
+        bool flipped;
+        bool recover = WatchForRecover(car, xr, out flipped);
+        if (flipped)
+        {
+            // On its roof or side and at rest: back on its wheels at once, no button (a visitor is never stuck).
+            current.dashboard.SetHold(0f);
+            StartCoroutine(RecoverSequence());
+            return;
+        }
+        float repair = UpdateRepairHold(car, xr);
+        if (repair >= 1f)
+        {
+            current.dashboard.SetHold(0f);
+            StartCoroutine(recover ? RecoverSequence() : RepairSequence());
+            return;
+        }
+        if (UpdateHold(current.dashboard, repair, recover ? "Hold to recover" : "Hold to repair")) return;
         if (TestDriveInput.Pressed(input.Exit))
         {
             if (car.SpeedKmh < 3f) StartCoroutine(ExitCar());
@@ -316,17 +402,360 @@ public sealed class TestDriveManager : MonoBehaviour
         }
     }
 
-    /// <summary>Holding the menu button (Backspace) returns to the showroom.</summary>
-    private bool UpdateHold(TestDriveDashboard dashboard)
+    /// <summary>Holding the menu button (Backspace) returns to the showroom. The bar shows that hold, or the repair
+    /// hold (<paramref name="repair"/>, with its label) while that one is under way.</summary>
+    private bool UpdateHold(TestDriveDashboard dashboard, float repair = 0f, string repairLabel = null)
     {
         if (TestDriveInput.Held(input.Menu)) holdTimer += Time.deltaTime;
         else holdTimer = 0f;
-        if (dashboard != null) dashboard.SetHold(holdTimer / HoldToLeave);
+        if (dashboard != null)
+        {
+            if (repair > 0.01f) dashboard.SetHold(repair, repairLabel);
+            else dashboard.SetHold(holdTimer / HoldToLeave, "Back to showroom");
+        }
         if (holdTimer < HoldToLeave) return false;
         holdTimer = 0f;
         if (dashboard != null) dashboard.SetHold(0f);
         StartCoroutine(ReturnToShowroom());
         return true;
+    }
+
+    // ------------------------------------------------------------------ repair and recover
+
+    /// <summary>
+    /// Progress (0..1) of the repair hold: T or the gamepad's Select for 1 s, or in the headset the left thumbstick
+    /// click for 1.5 s (a click shorter than 0.4 s recentres the seat on release instead). After a repair the button
+    /// must be let go before it counts again.
+    /// </summary>
+    private float UpdateRepairHold(TestDriveVehicle car, bool xr)
+    {
+        float dt = Time.deltaTime;
+        bool desktopHeld = TestDriveInput.Held(input.Repair);
+        bool stickHeld = xr && TestDriveInput.Held(input.Recenter);
+        if (xr)
+        {
+            if (stickHeld) recenterHeld += dt;
+            else
+            {
+                if (recenterHeld > 0f && recenterHeld < RecenterTap && !repairLatch) player.Recenter(car);
+                recenterHeld = 0f;
+            }
+        }
+        repairHeld = desktopHeld ? repairHeld + dt : 0f;
+        if (repairLatch)
+        {
+            if (!desktopHeld && !stickHeld) repairLatch = false;
+            return 0f;
+        }
+        float progress = Mathf.Clamp01(repairHeld / DesktopRepairHold);
+        if (xr && recenterHeld > RecenterTap)
+            progress = Mathf.Max(progress, Mathf.Clamp01((recenterHeld - RecenterTap) / (VrRepairHold - RecenterTap)));
+        if (progress >= 1f)
+        {
+            repairLatch = true;
+            repairHeld = 0f;
+        }
+        return progress;
+    }
+
+    /// <summary>
+    /// Watches the car: at rest (under 0.6 m/s and 0.6 rad/s for 1 s) on its roof or side it is flipped back at once
+    /// (<paramref name="flipped"/>); beached (at most one wheel on the ground for 1.5 s at rest) or stuck (accelerator
+    /// down and not moving for 3 s), the hold is offered. In the headset (or when forced for the checks) a rollover
+    /// (a roll rate above 1.5 rad/s or the car tipped past 73 degrees) fades the view to black until the car is back on
+    /// its wheels. True while the hold is offered.
+    /// </summary>
+    private bool WatchForRecover(TestDriveVehicle car, bool xr, out bool flipped)
+    {
+        flipped = false;
+        float dt = Time.deltaTime;
+        Rigidbody body = car.Body;
+        Transform t = car.transform;
+        float upright = Vector3.Dot(t.up, Vector3.up);
+        Vector3 w = body.angularVelocity;
+        bool still = body.linearVelocity.sqrMagnitude < SettleSpeed * SettleSpeed && w.sqrMagnitude < SettleSpeed * SettleSpeed;
+        settledTime = still ? settledTime + dt : 0f;
+        bool settled = settledTime >= SettleSeconds;
+        smoothSpeed += (body.linearVelocity.magnitude - smoothSpeed) * Mathf.Clamp01(dt / 0.5f);
+        flippedTime = upright < 0.5f ? flippedTime + dt : 0f;
+
+        if (xr || ForceComfortFade)
+        {
+            float roll = Mathf.Abs(Vector3.Dot(w, t.forward));
+            if (roll > ComfortRollRate || upright < ComfortUpright) comfortBlack = true;
+            if (comfortBlack)
+            {
+                // Back on its wheels by itself: the view comes back once it rests.
+                if (upright >= 0.5f && settled) comfortBlack = false;
+                else fader.FadeTo(player.Head, 1f, ComfortFadeSeconds);
+            }
+            if (!comfortBlack && fader.Alpha > 0f) fader.FadeTo(player.Head, 0f, 0.5f);
+        }
+        else if (comfortBlack)
+        {
+            comfortBlack = false;
+            fader.FadeTo(player.Head, 0f, 0f);
+        }
+
+        if (SuppressRecovery)
+        {
+            recoverOffered = false;
+            beachedTime = stuckTime = 0f;
+            return false;
+        }
+        if (upright < 0.5f && (settled || flippedTime >= FlippedFallbackSeconds && smoothSpeed < FlippedFallbackSpeed))
+        {
+            flipped = true;
+            return false;
+        }
+        int grounded = 0;
+        for (int i = 0; i < car.Wheels.Count; i++)
+        {
+            WheelCollider wheel = car.Wheels[i].collider;
+            if (wheel != null && wheel.isGrounded) grounded++;
+        }
+        beachedTime = settled && upright >= 0.5f && grounded <= 1 ? beachedTime + dt : 0f;
+        stuckTime = car.Throttle > 0.5f && car.SpeedKmh < 0.5f ? stuckTime + dt : 0f;
+        if (beachedTime >= BeachedSeconds || stuckTime >= StuckSeconds) recoverOffered = true;
+        else if (recoverOffered && upright > 0.8f && car.SpeedKmh > 3f) recoverOffered = false;
+        if (recoverOffered && Time.time >= recoverHintAt)
+        {
+            recoverHintAt = Time.time + 1.2f;
+            current.dashboard.Toast(xr ? "Hold the left stick to recover" : "Hold T to recover", 1.5f);
+        }
+        return recoverOffered;
+    }
+
+    /// <summary>Fade out, repair the car where it stands, fade back in.</summary>
+    private IEnumerator RepairSequence()
+    {
+        state = State.Busy;
+        TestDriveVehicle car = current.vehicle;
+        car.ClearDriverInput();
+        yield return fader.FadeOut(player.Head, 0.25f);
+        car.Repair();
+        recoverOffered = comfortBlack = false;
+        settledTime = beachedTime = stuckTime = flippedTime = 0f;
+        yield return null;
+        yield return fader.FadeIn(player.Head, 0.25f);
+        if (state == State.Busy && current != null && current.vehicle == car) state = State.Seated;
+        if (current != null && current.dashboard != null) current.dashboard.Toast("Repaired", 2f);
+    }
+
+    /// <summary>
+    /// Puts the car back on its wheels where it lies, without repairing it (dents, crush, broken wheels and glass
+    /// stay): under a fade, the centre of mass projected down to the ground, the car's heading, the rest-size body
+    /// boxes checked for room (a spiral out to 5 m in 0.5 m steps if not, the road surface first, the nearest lane as
+    /// the last resort); the engine keeps running.
+    /// </summary>
+    private IEnumerator RecoverSequence()
+    {
+        state = State.Busy;
+        LastRecoverStartedAt = Time.time;
+        TestDriveVehicle car = current.vehicle;
+        car.ClearDriverInput();
+        if (!fader.Opaque) yield return fader.FadeOut(player.Head, 0.35f);
+        Rigidbody body = car.Body;
+        body.isKinematic = true;
+        Transform t = car.transform;
+        Quaternion rotation = Quaternion.LookRotation(FlatHeading(t), Vector3.up);
+        Vector3 centre = body.worldCenterOfMass;
+        Vector3 offset = rotation * new Vector3(body.centerOfMass.x, 0f, body.centerOfMass.z);
+        Vector3 position;
+        if (!FindRecoverSpot(car, centre, offset, rotation, out position))
+        {
+            Quaternion laneRotation;
+            if (FindLanePoint(car, out position, out laneRotation)) rotation = laneRotation;
+            else position = new Vector3(centre.x, centre.y + 0.5f, centre.z) - offset;
+        }
+        car.PlaceOnRoad(position, rotation);
+        body.linearVelocity = Vector3.zero;
+        body.angularVelocity = Vector3.zero;
+        if (player.IsXr) player.Recenter(car);
+        recoverOffered = comfortBlack = false;
+        settledTime = beachedTime = stuckTime = flippedTime = 0f;
+        yield return null;
+        yield return fader.FadeIn(player.Head, 0.5f);
+        Recoveries++;
+        if (state == State.Busy && current != null && current.vehicle == car) state = State.Seated;
+        if (current != null && current.dashboard != null) current.dashboard.Toast("Car back on its wheels", 2f);
+    }
+
+    /// <summary>Where the recovered car goes: the ground under its centre of mass if the rest-size body boxes fit there,
+    /// else the first free spot on a 0.5 m spiral out to 5 m (on the road surface first, then anywhere).</summary>
+    private bool FindRecoverSpot(TestDriveVehicle car, Vector3 centre, Vector3 offset, Quaternion rotation, out Vector3 position)
+    {
+        Transform t = car.transform;
+        float road;
+        position = Vector3.zero;
+        if (!GroundUnder(centre, centre.y + 1f, t, out road)) return false;
+        Vector3 here = new Vector3(centre.x, road + RecoverLift, centre.z) - offset;
+        if (!RecoverBlocked(here, rotation, car))
+        {
+            position = here;
+            return true;
+        }
+        for (int pass = 0; pass < 2; pass++)
+            for (float r = SpiralStep; r <= SpiralRadius + 1e-3f; r += SpiralStep)
+            {
+                int steps = Mathf.Max(6, Mathf.CeilToInt(2f * Mathf.PI * r / SpiralStep));
+                for (int k = 0; k < steps; k++)
+                {
+                    float a = (k + 0.5f * (Mathf.RoundToInt(r / SpiralStep) & 1)) * (2f * Mathf.PI / steps);
+                    Vector3 p = new Vector3(centre.x + Mathf.Cos(a) * r, centre.y, centre.z + Mathf.Sin(a) * r);
+                    float y;
+                    if (!GroundUnder(p, centre.y + 1.5f, t, out y)) continue;
+                    // The road first: no higher than the ground the car lies on (kerbs and sidewalks are higher).
+                    if (pass == 0 && y > road + 0.05f) continue;
+                    Vector3 candidate = new Vector3(p.x, y + RecoverLift, p.z) - offset;
+                    if (RecoverBlocked(candidate, rotation, car)) continue;
+                    position = candidate;
+                    return true;
+                }
+            }
+        return false;
+    }
+
+    /// <summary>The highest ground below <paramref name="top"/> under a point: the car's own colliders, loose debris,
+    /// moving bodies and triggers are ignored.</summary>
+    private bool GroundUnder(Vector3 p, float top, Transform car, out float y)
+    {
+        int count = Physics.RaycastNonAlloc(new Vector3(p.x, top, p.z), Vector3.down, groundHits, 12f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        y = float.NegativeInfinity;
+        for (int i = 0; i < count; i++)
+        {
+            Collider c = groundHits[i].collider;
+            if (c == null || c.transform.IsChildOf(car) || c.gameObject.layer == TestDriveCarParts.DebrisLayer) continue;
+            if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) continue;
+            if (groundHits[i].point.y > y) y = groundHits[i].point.y;
+        }
+        return !float.IsNegativeInfinity(y);
+    }
+
+    /// <summary>The rest-size body boxes at a pose overlap something (not the car itself, not loose debris).</summary>
+    private bool RecoverBlocked(Vector3 position, Quaternion rotation, TestDriveVehicle car)
+    {
+        if (restBoxes == 0) CaptureRestBoxes(car);
+        for (int b = 0; b < restBoxes; b++)
+        {
+            Vector3 c = position + rotation * restBoxCentre[b];
+            Vector3 half = new Vector3(Mathf.Max(0.05f, restBoxHalf[b].x - 0.02f), Mathf.Max(0.05f, restBoxHalf[b].y - 0.02f), Mathf.Max(0.05f, restBoxHalf[b].z - 0.02f));
+            int count = Physics.OverlapBoxNonAlloc(c, half, overlap, rotation * restBoxRotation[b], Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                Collider o = overlap[i];
+                if (o == null || o.transform.IsChildOf(car.transform) || o.gameObject.layer == TestDriveCarParts.DebrisLayer) continue;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The six crush boxes of the pristine car (nose, core, tail and cabin), in car space.</summary>
+    private void CaptureRestBoxes(TestDriveVehicle car)
+    {
+        restBoxes = 0;
+        Transform t = car.transform;
+        IReadOnlyList<BoxCollider> boxes = car.CrushBoxes;
+        for (int b = 0; b < boxes.Count && restBoxes < restBoxCentre.Length; b++)
+        {
+            BoxCollider box = boxes[b];
+            if (box == null) continue;
+            Transform bt = box.transform;
+            Vector3 s = bt.lossyScale;
+            restBoxCentre[restBoxes] = t.InverseTransformPoint(bt.TransformPoint(box.center));
+            restBoxHalf[restBoxes] = new Vector3(Mathf.Abs(box.size.x * s.x), Mathf.Abs(box.size.y * s.y), Mathf.Abs(box.size.z * s.z)) * 0.5f;
+            restBoxRotation[restBoxes] = Quaternion.Inverse(t.rotation) * bt.rotation;
+            restBoxes++;
+        }
+        if (restBoxes == 0)
+        {
+            restBoxCentre[0] = new Vector3(0f, car.Height * 0.5f + 0.1f, 0f);
+            restBoxHalf[0] = new Vector3(car.HalfWidth, car.Height * 0.5f - 0.1f, car.HalfLength);
+            restBoxRotation[0] = Quaternion.identity;
+            restBoxes = 1;
+        }
+    }
+
+    private static Vector3 FlatHeading(Transform car)
+    {
+        Vector3 f = Vector3.ProjectOnPlane(car.forward, Vector3.up);
+        if (f.sqrMagnitude < 0.01f) f = Vector3.ProjectOnPlane(car.up, Vector3.up);
+        if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+        return f.normalized;
+    }
+
+    /// <summary>
+    /// The nearest lane: on the closest street (kept 8 m from its ends), in the travel direction nearest the car's
+    /// heading, 1.9 m right of the centre line, on the ground; moved along the street when something stands there.
+    /// </summary>
+    private bool FindLanePoint(TestDriveVehicle car, out Vector3 position, out Quaternion rotation)
+    {
+        position = Vector3.zero;
+        rotation = Quaternion.identity;
+        List<TestDriveCity.Street> streets = TestDriveCity.Streets;
+        if (streets == null || streets.Count == 0) return false;
+        Vector3 at = car.transform.position;
+        Vector3 heading = FlatHeading(car.transform);
+        int best = -1;
+        float bestDistance = float.MaxValue, bestAlong = 0f;
+        for (int i = 0; i < streets.Count; i++)
+        {
+            TestDriveCity.Street s = streets[i];
+            float a0 = Mathf.Min(s.from, s.to) + 8f, a1 = Mathf.Max(s.from, s.to) - 8f;
+            if (a1 < a0) a0 = a1 = (s.from + s.to) * 0.5f;
+            float along = Mathf.Clamp(s.eastWest ? at.x : at.z, a0, a1);
+            Vector3 p = s.eastWest ? new Vector3(along, 0f, s.centre) : new Vector3(s.centre, 0f, along);
+            float d = new Vector2(p.x - at.x, p.z - at.z).sqrMagnitude;
+            if (d < bestDistance) { bestDistance = d; best = i; bestAlong = along; }
+        }
+        if (best < 0) return false;
+        TestDriveCity.Street street = streets[best];
+        Vector3 axis = street.eastWest ? Vector3.right : Vector3.forward;
+        Vector3 direction = Vector3.Dot(axis, heading) >= 0f ? axis : -axis;
+        Vector3 right = Vector3.Cross(Vector3.up, direction);
+        float lo = Mathf.Min(street.from, street.to) + 8f, hi = Mathf.Max(street.from, street.to) - 8f;
+        if (hi < lo) lo = hi = (street.from + street.to) * 0.5f;
+        rotation = Quaternion.LookRotation(direction, Vector3.up);
+        // Try the point itself, then further along the lane (both ways) if a car or a wall is in the way.
+        for (int attempt = 0; attempt < 7; attempt++)
+        {
+            float shift = attempt == 0 ? 0f : ((attempt + 1) / 2) * 7f * (attempt % 2 == 1 ? 1f : -1f);
+            float along = Mathf.Clamp(bestAlong + shift, lo, hi);
+            Vector3 p = (street.eastWest ? new Vector3(along, 0f, street.centre) : new Vector3(street.centre, 0f, along)) + right * LaneOffset;
+            p.y = GroundBelow(p, car.transform);
+            if (attempt < 6 && Blocked(p, rotation, car)) continue;
+            position = p + Vector3.up * 0.04f;
+            return true;
+        }
+        return false;
+    }
+
+    private float GroundBelow(Vector3 p, Transform car)
+    {
+        int count = Physics.RaycastNonAlloc(new Vector3(p.x, 40f, p.z), Vector3.down, groundHits, 80f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        float bestY = float.NegativeInfinity;
+        for (int i = 0; i < count; i++)
+        {
+            Collider c = groundHits[i].collider;
+            if (c == null || c.transform.IsChildOf(car) || c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) continue;
+            // The road surface: the highest hit no more than 3 m above the street level (skips canopies and wires).
+            float y = groundHits[i].point.y;
+            if (y < 3f && y > bestY) bestY = y;
+        }
+        return float.IsNegativeInfinity(bestY) ? 0f : bestY;
+    }
+
+    private bool Blocked(Vector3 p, Quaternion rotation, TestDriveVehicle car)
+    {
+        Vector3 centre = p + Vector3.up * 1f;
+        Vector3 half = new Vector3(car.HalfWidth + 0.3f, 0.45f, car.HalfLength + 0.5f);
+        int count = Physics.OverlapBoxNonAlloc(centre, half, overlap, rotation, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+            if (overlap[i] != null && !overlap[i].transform.IsChildOf(car.transform)) return true;
+        return false;
     }
 
     // ------------------------------------------------------------------ transitions
@@ -350,6 +779,7 @@ public sealed class TestDriveManager : MonoBehaviour
             entry.template = null;
             entry.vehicle.transform.SetParent(transform, false);
             entry.dashboard = TestDriveDashboard.Create(entry.vehicle, player.IsXr);
+            entry.vehicle.Dashboard = entry.dashboard;
             entry.vehicle.VisitorBody = TestDriveDriver.SeatVisitor(entry.vehicle);
             if (entry.vehicle.VisitorBody != null) entry.vehicle.VisitorBody.gameObject.SetActive(false);
         }
@@ -363,15 +793,46 @@ public sealed class TestDriveManager : MonoBehaviour
 
         TestDriveVehicle car = entry.vehicle;
         car.gameObject.SetActive(true);
+        // Every visitor gets a pristine car, and the controls card introduces itself again.
+        car.Repair();
+        TestDriveDashboard.ResetIntro();
+        recoverOffered = repairLatch = comfortBlack = false;
+        settledTime = beachedTime = stuckTime = flippedTime = recenterHeld = repairHeld = 0f;
         car.Park(GroundedSpawn(), Quaternion.LookRotation(SpawnHeading, Vector3.up));
+        // The pristine body boxes: the recovery checks for room with these (the crush shrinks the live ones).
+        CaptureRestBoxes(car);
         if (world != null) { lastNight = world.IsNight; car.SetLights(lastNight); }
+        RaiseDriveStarted(car);
         if (night != null) night.SetRunning(true, car);
+        // The GLB traffic cars' deformers are built here in the fade, not in the physics step of their first hit
+        // (after the night lights, which give them their lamp meshes).
+        TestDriveDeform.PrewarmTraffic();
         entry.dashboard.SetVisible(false);
         yield return new WaitForFixedUpdate();
         player.StandAt(car.ExitPoint.position, car.ExitPoint.forward);
+        // Under the first start fade: every material drawn with the day, dusk and night keyword sets (and the crash,
+        // damage, instrument and bay materials), so nothing compiles mid-drive at nightfall or at the first crash.
+        if (world != null)
+        {
+            yield return TestDriveShaderWarmup.Run(world, car, player);
+            lastNight = world.IsNight;
+            car.SetLights(lastNight);
+        }
         state = State.Outside;
         yield return null;
         yield return fader.FadeIn(player.Head, 0.6f);
+    }
+
+    private static void RaiseDriveStarted(TestDriveVehicle car)
+    {
+        try { DriveStarted?.Invoke(car); }
+        catch (System.Exception e) { Debug.LogException(e); }
+    }
+
+    private static void RaiseDriveEnded()
+    {
+        try { DriveEnded?.Invoke(); }
+        catch (System.Exception e) { Debug.LogException(e); }
     }
 
     private static Vector3 GroundedSpawn()
@@ -398,7 +859,7 @@ public sealed class TestDriveManager : MonoBehaviour
         state = State.Seated;
         yield return new WaitForSeconds(0.6f);
         if (state == State.Seated && !car.EngineRunning) car.StartEngine();
-        current.dashboard.Toast(player.IsXr ? "Right trigger: go · Left trigger: brake, hold when stopped to reverse" : "W: go · S: brake, hold when stopped to reverse", 6f);
+        current.dashboard.Toast(player.IsXr ? "Right trigger: go, left trigger: brake (hold when stopped to reverse)" : "W: go, S: brake (hold when stopped to reverse)", 6f);
     }
 
     private IEnumerator ExitCar()
@@ -432,7 +893,11 @@ public sealed class TestDriveManager : MonoBehaviour
             Transform kiosk = current.kiosk != null ? current.kiosk.transform : current.display;
             Vector3 front = kiosk.position + kiosk.forward * 1.3f;
             player.StandAt(front, -kiosk.forward);
+            current.vehicle.Repair();
             current.vehicle.gameObject.SetActive(false);
+            RaiseDriveEnded();
+            // Traffic deformers go before the night lights hand the traffic its own lamp meshes back.
+            TestDriveDeform.ReleaseTraffic();
         }
         if (savedFixedStep > 0f) Time.fixedDeltaTime = savedFixedStep;
         PauseShowroom(false);

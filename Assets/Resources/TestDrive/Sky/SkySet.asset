@@ -1,0 +1,89 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 93f486485ae7e478fb079203fbeaff32, type: 3}
+  m_Name: SkySet
+  m_EditorClassIdentifier: Assembly-CSharp::TestDriveSkySet
+  keys:
+  - id: mid_morning
+    panorama: {fileID: 2800000, guid: b1ca4894f87ec48cab515f1a464cbaab, type: 3}
+    cubemap: {fileID: 8900000, guid: 2db607a18f10447a6951dce210cd003a, type: 3}
+    sunU: 0.6
+    sunElevation: 40.17
+    sunIntensity: 2.538
+    sunColour: {r: 1.0, g: 0.932, b: 0.842, a: 1}
+    ambientSky: {r: 0.2327, g: 0.3289, b: 0.494, a: 1}
+    ambientEquator: {r: 0.376, g: 0.435, b: 0.499, a: 1}
+    ambientGround: {r: 0.310563, g: 0.294574, b: 0.269048, a: 1}
+    horizon: {r: 0.456, g: 0.485, b: 0.513, a: 1}
+    exposure: 0.87
+  - id: noon
+    panorama: {fileID: 2800000, guid: 4928d80018216421ba48b6cd7771206c, type: 3}
+    cubemap: {fileID: 8900000, guid: 7eeab5ca08610436ebba7bae807c23b2, type: 3}
+    sunU: 0.6
+    sunElevation: 49.83
+    sunIntensity: 2.35
+    sunColour: {r: 1.0, g: 0.969, b: 0.935, a: 1}
+    ambientSky: {r: 0.1352, g: 0.2015, b: 0.3328, a: 1}
+    ambientEquator: {r: 0.241, g: 0.298, b: 0.372, a: 1}
+    ambientGround: {r: 0.324851, g: 0.31382, b: 0.296054, a: 1}
+    horizon: {r: 0.315, g: 0.355, b: 0.4, a: 1}
+    exposure: 1.0
+  - id: afternoon
+    panorama: {fileID: 2800000, guid: 1685fe0edf57b464dba9f9fdaedb98cc, type: 3}
+    cubemap: {fileID: 8900000, guid: 84863032add354a468ae608154d54652, type: 3}
+    sunU: 0.6
+    sunElevation: 40.87
+    sunIntensity: 2.681
+    sunColour: {r: 1.0, g: 0.95, b: 0.887, a: 1}
+    ambientSky: {r: 0.1495, g: 0.2236, b: 0.364, a: 1}
+    ambientEquator: {r: 0.316, g: 0.383, b: 0.467, a: 1}
+    ambientGround: {r: 0.31965, g: 0.304469, b: 0.280918, a: 1}
+    horizon: {r: 0.414, g: 0.457, b: 0.502, a: 1}
+    exposure: 0.84
+  - id: late_afternoon
+    panorama: {fileID: 2800000, guid: 77f4835da651e49e783bb87b7c5d4422, type: 3}
+    cubemap: {fileID: 8900000, guid: 96cb8752c7de7410b80157bd54abd52a, type: 3}
+    sunU: 0.6
+    sunElevation: 19.07
+    sunIntensity: 2.465
+    sunColour: {r: 1.0, g: 0.805, b: 0.572, a: 1}
+    ambientSky: {r: 0.4199, g: 0.5499, b: 0.7423, a: 1}
+    ambientEquator: {r: 0.777, g: 0.798, b: 0.772, a: 1}
+    ambientGround: {r: 0.192952, g: 0.177411, b: 0.157846, a: 1}
+    horizon: {r: 0.85, g: 0.818, b: 0.74, a: 1}
+    exposure: 0.65
+  - id: sunset
+    panorama: {fileID: 2800000, guid: 6c821cfd255fc4e729c86db4a33037b1, type: 3}
+    cubemap: {fileID: 8900000, guid: c12aa3e54fb4e4ee886638862d2065f9, type: 3}
+    sunU: 0.6
+    sunElevation: 6.06
+    sunIntensity: 1.095
+    sunColour: {r: 1.0, g: 0.347, b: 0.025, a: 1}
+    ambientSky: {r: 0.7319, g: 0.9776, b: 1.404, a: 1}
+    ambientEquator: {r: 2.154, g: 1.721, b: 1.297, a: 1}
+    ambientGround: {r: 0.11604, g: 0.131174, b: 0.165682, a: 1}
+    horizon: {r: 2.498, g: 1.823, b: 1.185, a: 1}
+    exposure: 0.216
+  - id: dusk_2
+    panorama: {fileID: 2800000, guid: fe69db0e8d432484d89a93f0676c8b85, type: 3}
+    cubemap: {fileID: 8900000, guid: f59e1b758a73042fc85e7d6e3aa8abaa, type: 3}
+    sunU: 0.6
+    sunElevation: -3.0
+    sunIntensity: 0.0
+    sunColour: {r: 1.0, g: 0.447, b: 0.344, a: 1}
+    ambientSky: {r: 1.5314, g: 1.3845, b: 2.0605, a: 1}
+    ambientEquator: {r: 1.485, g: 0.897, b: 0.992, a: 1}
+    ambientGround: {r: 0.201438, g: 0.176364, b: 0.242505, a: 1}
+    horizon: {r: 1.011, g: 0.685, b: 0.84, a: 1}
+    exposure: 0.0084
+  nightCubemap: {fileID: 8900000, guid: c0160876ad5dd4e71a28d88104be5fcd, type: 3}
+  nightExposure: 0.08

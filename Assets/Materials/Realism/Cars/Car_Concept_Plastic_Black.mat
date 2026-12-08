@@ -121,7 +121,7 @@ Material:
     - roughnessFactor: 0.62
     - transmissionFactor: 0
     m_Colors:
-    - baseColorFactor: {r: 0.05, g: 0.05, b: 0.052, a: 1}
+    - baseColorFactor: {r: 0.18, g: 0.18, b: 0.187, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - emissiveFactor: {r: 0, g: 0, b: 0, a: 1}
     - emissiveTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}

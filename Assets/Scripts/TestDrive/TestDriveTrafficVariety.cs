@@ -74,25 +74,25 @@ public static class TestDriveTrafficVariety
                 }
             }
         }
-        // Traffic on every street, both ways: a loop round each block of the street grid in each direction, and the
-        // long loop round the whole city by the sea.
+        // Traffic on every street, both ways: a loop round each block of the street grid in each direction (blocks
+        // that a missing street joins into one larger block), and the long loop round the whole city by the sea.
         if (TestDriveCity.Streets.Exists(st => Mathf.Approximately(st.centre, TestDriveCity.OceanZ)))
         {
             float o = TestDriveCity.OuterX, sea = TestDriveCity.OceanZ;
-            var blocks = new[]
-            {
-                new Vector4(-96f, 96f, -47f, 60f), new Vector4(-96f, 96f, sea, -47f), new Vector4(96f, o, -47f, 60f), new Vector4(96f, o, sea, -47f),
-                new Vector4(-o, -96f, -47f, 60f), new Vector4(-o, -96f, sea, -47f), new Vector4(-o, o, sea, 60f)
-            };
+            var blocks = GridBlocks(new[] { -o, -96f, 96f, o }, new[] { sea, -47f, 60f });
+            if (StreetCovered(true, sea, -o, o) && StreetCovered(true, 60f, -o, o) && StreetCovered(false, -o, sea, 60f) && StreetCovered(false, o, sea, 60f))
+                blocks.Add(new Vector4(-o, o, sea, 60f));
             var signals = SignalsField != null ? SignalsField.GetValue(agents[0]) as ExteriorTrafficSignal[] : null;
             var random = new System.Random(3);
             foreach (Vector4 b in blocks)
             {
                 bool outer = Mathf.Approximately(b.x, -o) && Mathf.Approximately(b.y, o);
+                // A block joined from two cells keeps their traffic: three cars each way instead of two.
+                int cells = Mathf.Max(1, Mathf.RoundToInt(CellCount(b, new[] { -o, -96f, 96f, o }, new[] { sea, -47f, 60f })));
                 for (int dir = 0; dir < 2; dir++)
                 {
                     Transform[] loop = RectLoop(b.x, b.y, b.z, b.w, dir == 0);
-                    int n = outer ? (quest ? 2 : 4) : (quest ? 1 : 2);
+                    int n = outer ? (quest ? 2 : 4) : (quest ? 1 : cells > 1 ? 3 : 2);
                     for (int k = 0; k < n; k++)
                     {
                         GameObject model = models[pick++ % models.Count];
@@ -121,6 +121,109 @@ public static class TestDriveTrafficVariety
             if (ReplaceVisual(t, cars[parked % cars.Count])) parked++;
         }
         Debug.Log("[Test Drive] Traffic variety: " + Added + " vehicles added (" + models.Count + " models), " + parked + " parked cars restyled.");
+    }
+
+    /// <summary>
+    /// The blocks of the street grid (nodes <paramref name="xs"/> by <paramref name="zs"/>) that traffic can loop round. An
+    /// edge between two nodes is usable when streets cover it and both its lanes (1.6 m either side of the centre line)
+    /// are clear (<see cref="TestDriveLaneGuard.SegmentClear"/>). A cell with four usable edges is a block; a cell with an
+    /// unusable edge joins its neighbour across that edge, and the joined cells are a block when they make a rectangle
+    /// whose outline is usable.
+    /// </summary>
+    private static List<Vector4> GridBlocks(float[] xs, float[] zs)
+    {
+        int nx = xs.Length - 1, nz = zs.Length - 1;
+        var group = new int[nx * nz];
+        for (int i = 0; i < group.Length; i++) group[i] = i;
+        System.Func<int, int> find = null;
+        find = c => group[c] == c ? c : (group[c] = find(group[c]));
+        var dropped = new HashSet<int>();
+        for (int cz = 0; cz < nz; cz++)
+            for (int cx = 0; cx < nx; cx++)
+            {
+                int cell = cz * nx + cx;
+                // East edge (shared with the cell to the east), north edge (shared with the cell to the north); the
+                // west and south edges of the grid's border cells have no neighbour.
+                if (!EdgeUsable(false, xs[cx + 1], zs[cz], zs[cz + 1]))
+                {
+                    if (cx + 1 < nx) group[find(cell)] = find(cell + 1);
+                    else dropped.Add(cell);
+                }
+                if (!EdgeUsable(true, zs[cz + 1], xs[cx], xs[cx + 1]))
+                {
+                    if (cz + 1 < nz) group[find(cell)] = find(cell + nx);
+                    else dropped.Add(cell);
+                }
+                if (cx == 0 && !EdgeUsable(false, xs[0], zs[cz], zs[cz + 1])) dropped.Add(cell);
+                if (cz == 0 && !EdgeUsable(true, zs[0], xs[cx], xs[cx + 1])) dropped.Add(cell);
+            }
+        var members = new Dictionary<int, List<int>>();
+        for (int c = 0; c < group.Length; c++)
+        {
+            int g = find(c);
+            if (!members.TryGetValue(g, out List<int> list)) members[g] = list = new List<int>();
+            list.Add(c);
+        }
+        var blocks = new List<Vector4>();
+        foreach (List<int> cells in members.Values)
+        {
+            int x0 = nx, x1 = -1, z0 = nz, z1 = -1;
+            bool skip = false;
+            foreach (int c in cells)
+            {
+                if (dropped.Contains(c)) skip = true;
+                x0 = Mathf.Min(x0, c % nx); x1 = Mathf.Max(x1, c % nx);
+                z0 = Mathf.Min(z0, c / nx); z1 = Mathf.Max(z1, c / nx);
+            }
+            if (skip || cells.Count != (x1 - x0 + 1) * (z1 - z0 + 1)) continue;   // not a rectangle, or open to the outside
+            var b = new Vector4(xs[x0], xs[x1 + 1], zs[z0], zs[z1 + 1]);
+            if (!EdgeUsable(true, b.z, b.x, b.y) || !EdgeUsable(true, b.w, b.x, b.y) || !EdgeUsable(false, b.x, b.z, b.w) || !EdgeUsable(false, b.y, b.z, b.w))
+                continue;
+            blocks.Add(b);
+        }
+        blocks.Sort((p, q) => p.z != q.z ? p.z.CompareTo(q.z) : p.x.CompareTo(q.x));
+        return blocks;
+    }
+
+    private static float CellCount(Vector4 b, float[] xs, float[] zs)
+    {
+        int cx = 0, cz = 0;
+        foreach (float x in xs) if (x > b.x + 0.1f && x < b.y - 0.1f) cx++;
+        foreach (float z in zs) if (z > b.z + 0.1f && z < b.w - 0.1f) cz++;
+        return (cx + 1) * (cz + 1);
+    }
+
+    /// <summary>A grid edge along a street: <paramref name="eastWest"/> at <paramref name="centre"/> from a to b.</summary>
+    private static bool EdgeUsable(bool eastWest, float centre, float a, float b)
+    {
+        if (!StreetCovered(eastWest, centre, a, b)) return false;
+        if (!TestDriveLaneGuard.Collected) return true;
+        foreach (float lane in new[] { -1.6f, 1.6f })
+        {
+            Vector3 from = eastWest ? new Vector3(a, 0f, centre + lane) : new Vector3(centre + lane, 0f, a);
+            Vector3 to = eastWest ? new Vector3(b, 0f, centre + lane) : new Vector3(centre + lane, 0f, b);
+            if (!TestDriveLaneGuard.SegmentClear(from, to, out Collider hit, out Vector3 at))
+            {
+                Debug.Log("[Test Drive] Traffic: no loop along " + (eastWest ? "z " : "x ") + centre + " from " + a + " to " + b + ": the lane meets " +
+                          TestDriveLaneGuard.Describe(hit) + " at " + at.x.ToString("0.0") + ", " + at.z.ToString("0.0") + ".");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Streets run the whole way from a to b (every 5 m lies on one).</summary>
+    private static bool StreetCovered(bool eastWest, float centre, float a, float b)
+    {
+        if (b < a) { float t = a; a = b; b = t; }
+        for (float p = a; ; p = Mathf.Min(b, p + 5f))
+        {
+            bool on = false;
+            foreach (TestDriveCity.Street s in TestDriveCity.Streets)
+                if (s.eastWest == eastWest && Mathf.Abs(s.centre - centre) < 0.5f && p >= s.from - 0.01f && p <= s.to + 0.01f) { on = true; break; }
+            if (!on) return false;
+            if (p >= b) return true;
+        }
     }
 
     private static float CruiseOf(ExteriorTrafficCarAgent a)

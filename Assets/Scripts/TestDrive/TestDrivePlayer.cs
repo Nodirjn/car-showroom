@@ -3,13 +3,17 @@ using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Visuals;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Gravity;
 
 /// <summary>
 /// The visitor's body for the test drive, in either mode: the XR Origin (head-tracked, walks with the rig's own
 /// locomotion) or the desktop walkthrough's camera. It stands the visitor at a point, seats them in the car with the
-/// head at the driver's eye, and gets them out again.
+/// head at the driver's eye, and gets them out again. Seated in VR, the controller models, the XR Hands meshes and the
+/// interactors' rays are hidden (the avatar's hands take their place, see <see cref="TestDriveDriver"/>) and come back
+/// when the visitor gets out.
 /// </summary>
 public sealed class TestDrivePlayer
 {
@@ -18,6 +22,17 @@ public sealed class TestDrivePlayer
     private Transform rigParent;
     private readonly List<Behaviour> pausedBehaviours = new List<Behaviour>();
     private readonly List<CharacterController> pausedControllers = new List<CharacterController>();
+    private readonly List<GameObject> hiddenVisuals = new List<GameObject>();
+    private readonly List<Behaviour> hiddenRays = new List<Behaviour>();
+    private readonly List<Renderer> hiddenLines = new List<Renderer>();
+    private TestDriveDriver seatedBody;
+
+    // The XR rig's visible stand-ins for the hands (XR Interaction Toolkit starter rig and its hands variant).
+    private static readonly string[] HandVisualNames =
+    {
+        "Left Controller Visual", "Right Controller Visual", "Left Hand Quest Visual", "Right Hand Quest Visual",
+        "Left Hand Android XR Visual", "Right Hand Android XR Visual"
+    };
 
     private DesktopWalkthroughController walkthrough;
     private Camera desktopCamera;
@@ -25,6 +40,11 @@ public sealed class TestDrivePlayer
     private float seatYaw, seatPitch;
     private bool chaseCamera;
     private Vector3 chaseVelocity;
+    // The windscreen HUD while the chase camera is on: carried by the camera (it draws without a depth test, so above
+    // the bonnet it showed through the roof and rear glass), then put back exactly where it was.
+    private Transform chaseHud, chaseHudParent;
+    private Vector3 chaseHudPos;
+    private Quaternion chaseHudRot;
 
     public bool Seated { get; private set; }
     public bool IsXr => origin != null && origin.gameObject.activeInHierarchy && (XRSettings.isDeviceActive || Application.platform == RuntimePlatform.Android);
@@ -120,6 +140,7 @@ public sealed class TestDrivePlayer
     {
         if (Seated) return;
         Seated = true;
+        HudToCar();
         chaseCamera = false;
         if (IsXr)
         {
@@ -132,9 +153,15 @@ public sealed class TestDrivePlayer
                 if (controller.enabled) { controller.enabled = false; pausedControllers.Add(controller); }
             rig.SetParent(vehicle.transform, true);
             Recenter(vehicle);
+            seatedBody = vehicle.VisitorBody;
+            // The avatar's hands replace the controller models only when they can follow them (a body on a measured
+            // rim); otherwise the controllers stay visible.
+            if (seatedBody != null && seatedBody.HasRim) seatedBody.SetMode(TestDriveDriver.Mode.XrControllers, HideHandVisuals());
         }
         else if (desktopCamera != null)
         {
+            seatedBody = vehicle.VisitorBody;
+            if (seatedBody != null) seatedBody.SetMode(TestDriveDriver.Mode.Desktop);
             if (walkthrough != null) walkthrough.enabled = false;
             desktopSeat = vehicle.EyeAnchor;
             desktopCamera.transform.SetParent(desktopSeat, false);
@@ -142,7 +169,7 @@ public sealed class TestDrivePlayer
             seatYaw = 0f;
             seatPitch = 6f;
             desktopCamera.transform.localRotation = Quaternion.Euler(seatPitch, seatYaw, 0f);
-            desktopCamera.nearClipPlane = 0.03f;
+            desktopCamera.nearClipPlane = 0.05f;
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
         }
@@ -168,6 +195,10 @@ public sealed class TestDrivePlayer
     private void LeaveSeat()
     {
         Seated = false;
+        HudToCar();
+        if (seatedBody != null) seatedBody.SetMode(TestDriveDriver.Mode.Desktop);
+        seatedBody = null;
+        RestoreHandVisuals();
         if (IsXr)
         {
             rig.SetParent(rigParent, true);
@@ -191,6 +222,29 @@ public sealed class TestDrivePlayer
         }
     }
 
+    /// <summary>Chase camera on: the HUD rides in front of the camera, low in the view, instead of above the bonnet.</summary>
+    private void HudToCamera(TestDriveVehicle vehicle)
+    {
+        if (vehicle == null || vehicle.HudAnchor == null || chaseHud != null || desktopCamera == null) return;
+        chaseHud = vehicle.HudAnchor;
+        chaseHudParent = chaseHud.parent;
+        chaseHudPos = chaseHud.localPosition;
+        chaseHudRot = chaseHud.localRotation;
+        chaseHud.SetParent(desktopCamera.transform, false);
+        chaseHud.localPosition = new Vector3(0f, -0.45f, 2.3f);
+        chaseHud.localRotation = Quaternion.identity;   // canvas +z along the view: reads correctly
+    }
+
+    /// <summary>The HUD back on the car where it was built (chase camera off, leaving the seat).</summary>
+    private void HudToCar()
+    {
+        if (chaseHud == null) return;
+        chaseHud.SetParent(chaseHudParent, false);
+        chaseHud.localPosition = chaseHudPos;
+        chaseHud.localRotation = chaseHudRot;
+        chaseHud = null;
+    }
+
     /// <summary>Desktop mouse look in the seat, and the V chase camera. Call every frame while seated.</summary>
     public void UpdateDesktopSeat(TestDriveInput input, TestDriveVehicle vehicle)
     {
@@ -198,11 +252,18 @@ public sealed class TestDrivePlayer
         if (TestDriveInput.Pressed(input.Camera))
         {
             chaseCamera = !chaseCamera;
-            if (chaseCamera) desktopCamera.transform.SetParent(null, true);
+            if (chaseCamera)
+            {
+                desktopCamera.transform.SetParent(null, true);
+                desktopCamera.nearClipPlane = 0.1f;
+                HudToCamera(vehicle);
+            }
             else
             {
                 desktopCamera.transform.SetParent(desktopSeat, false);
                 desktopCamera.transform.localPosition = Vector3.zero;
+                desktopCamera.nearClipPlane = 0.05f;
+                HudToCar();
             }
         }
         Mouse mouse = Mouse.current;
@@ -226,5 +287,60 @@ public sealed class TestDrivePlayer
             Cursor.lockState = locked ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = locked;
         }
+    }
+
+    // ------------------------------------------------------------------ VR hand visuals
+
+    /// <summary>Hides the controller models, the XR Hands meshes and the interactors' rays and lines (all restored by
+    /// <see cref="RestoreHandVisuals"/>), and returns the rig's parts the avatar's hands follow.</summary>
+    private TestDriveWheelGrab.Rig HideHandVisuals()
+    {
+        RestoreHandVisuals();
+        var xrRig = new TestDriveWheelGrab.Rig
+        {
+            TrackingSpace = origin.CameraFloorOffsetObject != null ? origin.CameraFloorOffsetObject.transform : rig
+        };
+        foreach (Transform t in origin.GetComponentsInChildren<Transform>(true))
+        {
+            string name = t.name;
+            if (name == "Left Controller") xrRig.LeftController = t;
+            else if (name == "Right Controller") xrRig.RightController = t;
+            if (System.Array.IndexOf(HandVisualNames, name) < 0 || !t.gameObject.activeSelf) continue;
+            t.gameObject.SetActive(false);
+            hiddenVisuals.Add(t.gameObject);
+            if (name.Contains(" Hand ")) xrRig.HandVisuals.Add(t.gameObject);
+        }
+        foreach (XRInteractorLineVisual line in origin.GetComponentsInChildren<XRInteractorLineVisual>(true))
+            HideRay(line, line.GetComponent<LineRenderer>());
+        foreach (NearFarInteractor interactor in origin.GetComponentsInChildren<NearFarInteractor>(true))
+        {
+            foreach (CurveVisualController curve in interactor.GetComponentsInChildren<CurveVisualController>(true)) HideRay(curve, null);
+            foreach (LineRenderer line in interactor.GetComponentsInChildren<LineRenderer>(true)) HideRay(null, line);
+        }
+        return xrRig;
+    }
+
+    private void HideRay(Behaviour visual, Renderer line)
+    {
+        if (visual != null && visual.enabled)
+        {
+            visual.enabled = false;
+            hiddenRays.Add(visual);
+        }
+        if (line != null && line.enabled)
+        {
+            line.enabled = false;
+            hiddenLines.Add(line);
+        }
+    }
+
+    private void RestoreHandVisuals()
+    {
+        for (int i = 0; i < hiddenVisuals.Count; i++) if (hiddenVisuals[i] != null) hiddenVisuals[i].SetActive(true);
+        for (int i = 0; i < hiddenRays.Count; i++) if (hiddenRays[i] != null) hiddenRays[i].enabled = true;
+        for (int i = 0; i < hiddenLines.Count; i++) if (hiddenLines[i] != null) hiddenLines[i].enabled = true;
+        hiddenVisuals.Clear();
+        hiddenRays.Clear();
+        hiddenLines.Clear();
     }
 }
