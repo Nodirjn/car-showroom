@@ -18,9 +18,9 @@ using UnityEngine.XR.Interaction.Toolkit.Inputs.Haptics;
 ///
 /// VR (an XR device, or Quest): no blur, no field of view change, no shake. Instead a comfort tunnel vignette (a ring
 /// mesh on the XR camera, one draw, nothing drawn in the clear centre, switched off when fully open) that closes from
-/// fully open at 30 km/h to about 70 % of the view at top speed and a little more under a strong yaw rate or hard
-/// braking, and a light continuous rumble on both controllers above 120 km/h with short knocks when a wheel hits a
-/// kerb.
+/// fully open at 30 km/h to about 70 % of the view at top speed and more under a strong yaw rate, a drift angle (from
+/// 12 km/h) or hard braking, and a light continuous rumble on both controllers above 120 km/h, a stronger buzz while
+/// the tyres slide, with short knocks when a wheel hits a kerb.
 ///
 /// Both: speed streaks (thin additive lines, forty in one mesh and one draw, on a cylinder round the direction of
 /// travel 2.5 to 6 m from the head, never within 35 degrees of it in VR and 16 on the desktop, from 60 km/h; subtler on
@@ -87,6 +87,9 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
     public float WindCutoff => windFilter != null ? windFilter.cutoffFrequency : 0f;
     public bool WindPlaying => windSource != null && windSource.isPlaying;
     public float RumbleAmplitude { get; private set; }
+    /// <summary>Smoothed drift angle (deg) and tyre slip (0..1) the vignette and the rumble follow.</summary>
+    public float DriftAngleSmoothed => driftAngle;
+    public float TyreSlipSmoothed => tyreSlip;
     public int HapticTargets => haptics.Count;
     public int Knocks { get; private set; }
 
@@ -95,7 +98,7 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
     private TestDriveVehicle vehicle;
     private Camera view;
     private float blur, fovKick, shake, aperture = VignetteOpen, streakAlpha;
-    private float lastKmh, decel, yawRate;
+    private float lastKmh, decel, yawRate, driftAngle, tyreSlip;
     private Vector2 centre = new Vector2(0.5f, 0.45f);
     private bool centreValid;
 
@@ -199,7 +202,9 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
             End(true);
             Begin(car, camera, wantVr, xr);
         }
+        long probe = TestDriveTyreModel.ProbeBegin();
         Tick(Mathf.Max(Time.deltaTime, 1e-4f));
+        TestDriveTyreModel.ProbeEnd(probe, 3);
     }
 
     private void Begin(TestDriveVehicle car, Camera camera, bool vr, bool xr)
@@ -212,7 +217,7 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
         realXr = xr && vr;
         blur = fovKick = shake = streakAlpha = 0f;
         aperture = VignetteOpen;
-        decel = yawRate = 0f;
+        decel = yawRate = driftAngle = tyreSlip = 0f;
         lastKmh = CurrentKmh();
         centreValid = false;
         rumbleTimer = knockTimer = 0f;
@@ -319,6 +324,10 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
         decel = Ease(decel, measuredDecel, 0.25f, dt);
         float measuredYaw = forced >= 0f || vehicle.Body == null ? 0f : Mathf.Abs(vehicle.Body.angularVelocity.y) * Mathf.Rad2Deg;
         yawRate = Ease(yawRate, measuredYaw, 0.25f, dt);
+        // Drift angle (deg) and tyre slip (0..1), smoothed: a sliding car narrows the vignette and rumbles the hands.
+        float measuredDrift = forced >= 0f ? 0f : Mathf.Abs(vehicle.DriftAngle);
+        driftAngle = Ease(driftAngle, measuredDrift, 0.2f, dt);
+        tyreSlip = Ease(tyreSlip, forced >= 0f ? 0f : vehicle.TyreSqueal, 0.12f, dt);
         bool moving = kmh > OffAtOrBelowKmh;
         float travelSign = forced >= 0f || vehicle.ForwardSpeed >= 0f ? 1f : -1f;
 
@@ -430,12 +439,16 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
         if (kmh > OffAtOrBelowKmh)
         {
             target = Mathf.Lerp(VignetteOpen, VignetteTop, Smooth(OffAtOrBelowKmh, TopKmh, kmh));
-            // A little narrower when turning hard or braking hard (the moments that unsettle most).
+            // A little narrower when braking hard.
             float speedScale = Mathf.InverseLerp(OffAtOrBelowKmh, 80f, kmh);
-            target -= 5f * Mathf.InverseLerp(15f, 60f, yawRate) * speedScale;
             target -= 5f * Mathf.InverseLerp(2f, 8f, decel) * speedScale;
-            target = Mathf.Max(VignetteMin, target);
         }
+        // Narrower when turning hard and when the car slides at an angle to its nose (a drift): the moments that
+        // unsettle most; from 12 km/h, as drifts happen at moderate speed.
+        float turnScale = Mathf.InverseLerp(12f, 40f, kmh);
+        float turn = (7f * Mathf.InverseLerp(10f, 50f, yawRate) + 8f * Mathf.InverseLerp(6f, 32f, driftAngle)) * turnScale;
+        target -= turn;
+        if (target < VignetteOpen) target = Mathf.Max(VignetteMin, target);
         aperture = Ease(aperture, target, VignetteEase, dt);
         bool show = aperture < VignetteOpen - 0.5f;
         if (vignetteRenderer == null) return;
@@ -446,6 +459,8 @@ public sealed class TestDriveSpeedFx : MonoBehaviour
     private void UpdateHaptics(float kmh, float dt)
     {
         RumbleAmplitude = kmh > RumbleFromKmh ? Mathf.Lerp(RumbleMin, RumbleMax, Mathf.InverseLerp(RumbleFromKmh, TopKmh, kmh)) : 0f;
+        // Sliding tyres buzz through the wheel: a rumble that grows with the slip.
+        if (tyreSlip > 0.08f) RumbleAmplitude = Mathf.Max(RumbleAmplitude, Mathf.Lerp(0.12f, 0.45f, Mathf.InverseLerp(0.08f, 0.8f, tyreSlip)));
         if (!realXr) return;
         rumbleTimer -= dt;
         knockTimer -= dt;
