@@ -198,11 +198,17 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
         Static(ground);
         MeshObject("Distant Rolling Hills", parent, hillMesh, Mat("Distant Hill Vegetation", new Color(.30f,.38f,.30f),.0f,.38f,"GrassGrain",new Vector2(5,3)), Vector3.zero, true);
 
-        // A broad forecourt apron meets the existing showroom threshold at z=18 without covering the entrance.
-        Box(parent, "Arrival Plaza Paved Apron", new Vector3(1f,-.025f,35.8f), new Vector3(48f,.10f,35.6f), paving, true);
+        // A broad forecourt apron meets the existing showroom threshold at z=18 without covering the entrance; it ends at
+        // the avenue's road edge (z=53.5), never under the asphalt (whose top is only 2 mm higher).
+        Box(parent, "Arrival Plaza Paved Apron", new Vector3(1f,-.025f,35.75f), new Vector3(48f,.10f,35.5f), paving, true);
         Box(parent, "Warm Stone Entry Walk", new Vector3(1f,.015f,30.5f), new Vector3(9.5f,.035f,25f), facadeCream, true);
+        // Painted joints over the apron (1.5 mm over the entry walk's top where they would cross it: they stop at it).
         for (int i=0;i<12;i++)
-            Box(parent,"Entry Paver Joint",new Vector3(-22f+i*4.2f,.031f,35.8f),new Vector3(.035f,.006f,35.0f),concrete,false);
+        {
+            float x=-22f+i*4.2f;
+            if(Mathf.Abs(x-1f)<4.75f) Box(parent,"Entry Paver Joint",new Vector3(x,.031f,48.15f),new Vector3(.035f,.006f,10.3f),concrete,false);
+            else Box(parent,"Entry Paver Joint",new Vector3(x,.031f,35.8f),new Vector3(.035f,.006f,35.0f),concrete,false);
+        }
     }
 
     private void BuildRoads(Transform parent)
@@ -251,6 +257,8 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
         for(float x=-136;x<=136;x+=7.5f)
         {
             if(NearAny(x,NorthSouthStreets,8.6f) || (dealershipCrossing && Mathf.Abs(x-1f)<11.3f))continue;
+            // Nor under the cycle track connectors that cross the avenue at x=+-128 (2-3 mm under their green).
+            if(dealershipCrossing && NearAny(x,new[]{-128f,128f},3.0f))continue;
             Box(parent,"Broken Center Line",new Vector3(x,.032f,z),new Vector3(4.2f,.018f,.13f),roadLine,false);
             Box(parent,"Lane Dash",new Vector3(x,.032f,z-3.7f),new Vector3(2.7f,.016f,.10f),roadLine,false);
             Box(parent,"Lane Dash",new Vector3(x,.032f,z+3.7f),new Vector3(2.7f,.016f,.10f),roadLine,false);
@@ -287,6 +295,7 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
         for(float z=-70;z<=140;z+=7.5f)
         {
             if(NearAny(z,EastWestStreets,8.6f) || z-2.1f<NorthSouthStart || z+2.1f>NorthSouthEnd)continue;
+            if(Mathf.Abs(z-75f)<3.0f)continue;   // the north cycle track crosses here, over the markings
             Box(parent,"Broken Center Line",new Vector3(x,.032f,z),new Vector3(.13f,.018f,4.2f),roadLine,false);
             Box(parent,"Lane Dash",new Vector3(x-3.7f,.032f,z),new Vector3(.10f,.016f,2.7f),roadLine,false);
             Box(parent,"Lane Dash",new Vector3(x+3.7f,.032f,z),new Vector3(.10f,.016f,2.7f),roadLine,false);
@@ -394,20 +403,30 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
                 AddShrub(parent,new Vector3(x+(i%2==0?-.8f:.8f),.62f,z),1.35f,foliageLight);
             }
         }
-        // Tactile paving and a gentle ramp at the public sidewalk edge.
-        Box(parent,"Tactile Paving Warning Band",new Vector3(1f,.042f,50.4f),new Vector3(9.2f,.025f,.75f),gold,false);
-        Box(parent,"Accessible Ramp",new Vector3(1f,.005f,52.0f),new Vector3(9.5f,.04f,3.0f),concrete,true);
+        // A gentle ramp from the public sidewalk's edge (z=50.2) to the dropped kerb (z=53.5), 15 mm proud of the apron
+        // (never level with it: two materials at one height fight), with a tactile strip in kerb stone along the kerb.
+        Box(parent,"Accessible Ramp",new Vector3(1f,.0225f,51.85f),new Vector3(9.5f,.035f,3.3f),concrete,true);
+        Box(parent,"Tactile Paving Warning Band",new Vector3(1f,.041f,53.2f),new Vector3(9.2f,.01f,.6f),facadeCream,false);
         // The crossing's north end: a paved landing from the dropped curb across the verge to the north sidewalk.
         Box(parent,"Accessible Ramp",new Vector3(1f,.005f,68.15f),new Vector3(13f,.04f,3.3f),SidewalkMaterial(13f,true),true);
-        Box(parent,"Cycle Track Along Avenue",new Vector3(1f,.025f,54.4f),new Vector3(280f,.045f,1.8f),bikeLane,true);
+        // The avenue's cycle track stops at the zebra crossings (dealership, x=1) and at the x=+-96 junctions, whose
+        // stripes would lie 0.5 mm under it.
+        var trackGaps=new List<Vector2>{new Vector2(-5.6f,7.6f)};
+        foreach(float x in NorthSouthStreets) trackGaps.Add(new Vector2(x-6.5f,x+6.5f));
+        foreach(Vector2 run in Runs(-139f,141f,trackGaps))
+            Box(parent,"Cycle Track Along Avenue",new Vector3((run.x+run.y)*.5f,.025f,54.4f),new Vector3(run.y-run.x,.045f,1.8f),bikeLane,true);
         for(int x=-130;x<=130;x+=18)
-            CreateArrow(parent,new Vector3(x,.052f,54.4f),Quaternion.Euler(0f,90f,0f),.64f);
+            if(InRuns(x-.5f,Runs(-139f,141f,trackGaps)) && InRuns(x+.5f,Runs(-139f,141f,trackGaps)))
+                CreateArrow(parent,new Vector3(x,.052f,54.4f),Quaternion.Euler(0f,90f,0f),.64f);
         // A second cycle path runs along the north sidewalk as a clear, connected track.
         Box(parent,"North Side Cycle Track",new Vector3(0f,.023f,75.0f),new Vector3(280f,.04f,1.8f),bikeLane,true);
-        Box(parent,"West Cycle Track Connector",new Vector3(-128f,.023f,64.7f),new Vector3(1.8f,.04f,20.6f),bikeLane,true);
-        Box(parent,"East Cycle Track Connector",new Vector3(128f,.023f,64.7f),new Vector3(1.8f,.04f,20.6f),bikeLane,true);
+        // The connectors run between the two tracks (z 55.3-74.1), not onto them.
+        Box(parent,"West Cycle Track Connector",new Vector3(-128f,.023f,64.7f),new Vector3(1.8f,.04f,18.8f),bikeLane,true);
+        Box(parent,"East Cycle Track Connector",new Vector3(128f,.023f,64.7f),new Vector3(1.8f,.04f,18.8f),bikeLane,true);
+        // Arrows only where the track shows: not where it passes under the north-south sidewalks.
         for(int x=-130;x<=130;x+=18)
-            CreateArrow(parent,new Vector3(x,.05f,75f),Quaternion.Euler(0f,-90f,0f),.64f);
+            if(!NearAny(Mathf.Abs(x),new[]{84.2f,107.8f},2.4f))
+                CreateArrow(parent,new Vector3(x,.05f,75f),Quaternion.Euler(0f,-90f,0f),.64f);
     }
 
     private void BuildDealershipSign(Transform parent)
@@ -572,12 +591,12 @@ public sealed class ExteriorEnvironmentBuilder : MonoBehaviour
             float x=-62f+i*4.2f;
             Box(parent,"Parking Bollard",new Vector3(x,.52f,28.4f),new Vector3(.20f,1.04f,.20f),metal,false);
         }
-        // Utility cabinets and subtle drainage grates ground the street edges.
+        // Utility cabinets ground the street edges. (The drain grates that stood at z=53 lay in the x=+-96 streets'
+        // sidewalks or floated over the verge; the gutters' gully grates are the test drive's road details.)
         foreach(float x in new[]{-108f,-38f,38f,108f})
         {
             Box(parent,"Street Utility Cabinet",new Vector3(x,.73f,47.8f),new Vector3(1.0f,1.45f,.68f),facadeGraphite,true);
             for(int i=0;i<5;i++) Box(parent,"Cabinet Vent",new Vector3(x,.45f+i*.13f,47.43f),new Vector3(.48f,.025f,.018f),metal,false);
-            Box(parent,"Stormwater Drain Grate",new Vector3(x,.042f,53.0f),new Vector3(1.2f,.02f,.42f),metal,false);
         }
     }
 

@@ -19,6 +19,7 @@ The MIT License in [LICENSE](LICENSE) covers this project's own code and content
 | ambientCG textures for the interior | `Assets/ThirdParty/ambientCG/` | CC0 1.0 | No attribution required; listed below |
 | Poly Haven textures and night sky for the city test drive | `Assets/ThirdParty/PolyHaven/` (12 folders, listed below) | CC0 1.0 | No attribution required; listed below |
 | ambientCG grass texture for the city test drive | `Assets/ThirdParty/ambientCG/Grass004/` | CC0 1.0 | No attribution required; listed below |
+| Poly Haven and ambientCG assets of the city test drive, December 2026 update (facades, skyline, facade kit, day skies, road details, street props) | `Assets/ThirdParty/PolyHaven/` (23 folders), `Assets/ThirdParty/ambientCG/` (13 folders), listed below | CC0 1.0 | No attribution required; listed below |
 | Test drive traffic vehicles | `Assets/Resources/TestDrive/Traffic/` | CC BY 4.0 | Attribution in `Docs/CREDITS_TEST_DRIVE.md` |
 | Test drive street trees (ez-tree exports) | `Assets/Resources/TestDrive/Trees/` | MIT | Notice in `Docs/CREDITS_TEST_DRIVE.md` |
 | Inter font | `Assets/VRTemplateAssets/Fonts/Inter/` | SIL OFL 1.1 | Licence text missing from the folder |
@@ -28,6 +29,7 @@ The MIT License in [LICENSE](LICENSE) covers this project's own code and content
 | XR Hands 1.8.1 sample | `Assets/Samples/XR Hands/1.8.1/` | Unity Package Distribution License | **Open issue** |
 | Planar reflective deck shader (modified copy of URP 17.3's Lit shader) | `Assets/Scripts/Rendering/AurellePlanarReflectiveLit.shader`, `AurellePlanarReflection.hlsl` | Unity Companion License | See below |
 | World box lit shader of the city test drive (modified copy of URP 17.3's Lit shader) | `Assets/Resources/TestDriveWorldLit.shader`, `TestDriveWorldBox.hlsl` | Unity Companion License | See below |
+| Kit lit shader and weathering fragment of the city test drive (modified copies of URP 17.3's Lit shader and LitPassFragment) | `Assets/Resources/TestDriveKitLit.shader`, `TestDriveWeathering.hlsl` | Unity Companion License | See below |
 | Detachable car parts of the test drive (logic adapted from Randomation Vehicle Physics) | `Assets/Scripts/TestDrive/TestDriveCarParts.cs` | MIT License | Licence text in `Assets/ThirdParty/Licenses/RVP_MIT.txt`; see below |
 | Unity packages | `Packages/manifest.json` (downloaded, not stored in the repository) | Per package | See below |
 
@@ -194,6 +196,61 @@ Changes made in this project:
 
 The first twelve assets come from Poly Haven and the last from ambientCG. The city also reuses two of the interior's assets above: `granite_tile` for plinths, parapets and planters, and `synthetic_wood` for the bench slats. The materials that use these textures (`Assets/Materials/Exterior/*.mat`, rewritten by `Assets/Editor/TestDrive/TestDriveCityMaterials.cs`, and the materials in `Assets/Resources/TestDrive/CitySurfaces`, `CityBuildings` and `Trees`) are project content.
 
+<!-- city-2026-12-begin -->
+## City test drive, December 2026 update: depth, ground floors, facade kit, day skies, surfaces and street dressing (Poly Haven, ambientCG)
+
+The third round of the city adds the CC0 assets below: back rows and a skyline (ambientCG facades), service doors (Poly Haven roller shutters), a modular facade kit, six day-sky panoramas, new plaster, brick and concrete surfaces, road details and street props. Like the assets above they are dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), so no attribution is required; the authors are credited as a courtesy in [Docs/CREDITS_TEST_DRIVE.md](Docs/CREDITS_TEST_DRIVE.md). Each asset has its own folder under `Assets/ThirdParty/PolyHaven/` or `Assets/ThirdParty/ambientCG/`, with a `SOURCE.txt` that records the source page, the licence, the download date and the changes.
+
+Changes made in this project:
+
+- `*_mask_*.png` / `*_Mask.png` maps pack metallic (R), ambient occlusion (G), 0 (B) and smoothness (A, 1 - roughness) from the source's ARM map (or its metalness, ambient occlusion and roughness maps) for URP Lit; the ARM maps are not included. Colour, normal (OpenGL) and emission maps are unmodified copies.
+- The Poly Haven `.gltf` files have their texture references removed (materials are assigned in Unity); the roller shutters keep only the plain shutter (the graffiti variant is not included). Their `.bin` buffers are unchanged. The kit meshes are processed into `Assets/Resources/TestDrive/Kit`.
+- The six Qwantani panoramas have the sun painted out (EXR); 512 x 256 reflection copies are in `Assets/Resources/TestDrive/Sky/`.
+- The road detail atlas `Assets/Resources/TestDrive/RoadDetails/RoadDetails_*.png` is cropped and re-levelled from the ambientCG sets above, plus generated cells; `Assets/Resources/TestDrive/CitySurfaces/LeakMask.png` is derived from Leaking016A's roughness map.
+- Only the maps the city uses are included. Poly Haven's preview renders are not included.
+
+| Asset | Kind | Licence | Used for | Source |
+| --- | --- | --- | --- | --- |
+| `Facade018A` | Texture set (1K) | CC0 1.0 | Backdrop blocks behind the street rows (brick tower facade) | [ambientcg.com/view?id=Facade018A](https://ambientcg.com/view?id=Facade018A) |
+| `Facade018C` | Emission map (1K) | CC0 1.0 | Lit windows of the backdrop blocks at night | [ambientcg.com/view?id=Facade018C](https://ambientcg.com/view?id=Facade018C) |
+| `Facade019A` | Texture set (1K) | CC0 1.0 | Backdrop blocks (concrete tower facade) | [ambientcg.com/view?id=Facade019A](https://ambientcg.com/view?id=Facade019A) |
+| `Facade020A` | Texture set (1K) | CC0 1.0 | Backdrop blocks and the landmark towers | [ambientcg.com/view?id=Facade020A](https://ambientcg.com/view?id=Facade020A) |
+| `Facade020C` | Emission map (1K) | CC0 1.0 | Lit windows of the backdrop blocks at night | [ambientcg.com/view?id=Facade020C](https://ambientcg.com/view?id=Facade020C) |
+| `Facade012` | Texture set (1K) | CC0 1.0 | Distant skyline towers (and their lit windows) | [ambientcg.com/view?id=Facade012](https://ambientcg.com/view?id=Facade012) |
+| `Facade006` | Texture set (1K) | CC0 1.0 | Distant skyline towers (office ribbon windows) | [ambientcg.com/view?id=Facade006](https://ambientcg.com/view?id=Facade006) |
+| `rollershutter_door` | Model (1k) | CC0 1.0 | Service doors on the ground floors | [polyhaven.com/a/rollershutter_door](https://polyhaven.com/a/rollershutter_door) |
+| `rollershutter_window_01` | Model (1k) | CC0 1.0 | Window shutters beside the service doors | [polyhaven.com/a/rollershutter_window_01](https://polyhaven.com/a/rollershutter_window_01) |
+| `modular_urban_apartments_facade` | Model set (2k) | CC0 1.0 | Facade kit of the apartment blocks | [polyhaven.com/a/modular_urban_apartments_facade](https://polyhaven.com/a/modular_urban_apartments_facade) |
+| `modular_factory_facade` | Model set (2k) | CC0 1.0 | Facade kit of the brick blocks (doors and garage textures not included) | [polyhaven.com/a/modular_factory_facade](https://polyhaven.com/a/modular_factory_facade) |
+| `modular_metal_gutter` | Model set (2k) | CC0 1.0 | Gutters and downpipes on the kit facades | [polyhaven.com/a/modular_metal_gutter](https://polyhaven.com/a/modular_metal_gutter) |
+| `modular_fire_escape` | Model set (1k) | CC0 1.0 | Fire escapes on the kit facades | [polyhaven.com/a/modular_fire_escape](https://polyhaven.com/a/modular_fire_escape) |
+| `qwantani_mid_morning_puresky` | HDRI (EXR, sun painted out) | CC0 1.0 | Day sky key (mid morning) | [polyhaven.com/a/qwantani_mid_morning_puresky](https://polyhaven.com/a/qwantani_mid_morning_puresky) |
+| `qwantani_noon_puresky` | HDRI (EXR, sun painted out) | CC0 1.0 | Day sky key (noon) | [polyhaven.com/a/qwantani_noon_puresky](https://polyhaven.com/a/qwantani_noon_puresky) |
+| `qwantani_afternoon_puresky` | HDRI (EXR, sun painted out) | CC0 1.0 | Day sky key (afternoon) | [polyhaven.com/a/qwantani_afternoon_puresky](https://polyhaven.com/a/qwantani_afternoon_puresky) |
+| `qwantani_late_afternoon_puresky` | HDRI (EXR, sun painted out) | CC0 1.0 | Day sky key (late afternoon) | [polyhaven.com/a/qwantani_late_afternoon_puresky](https://polyhaven.com/a/qwantani_late_afternoon_puresky) |
+| `qwantani_sunset_puresky` | HDRI (EXR, sun painted out) | CC0 1.0 | Day sky key (sunset) | [polyhaven.com/a/qwantani_sunset_puresky](https://polyhaven.com/a/qwantani_sunset_puresky) |
+| `qwantani_dusk_2_puresky` | HDRI (EXR, sun painted out) | CC0 1.0 | Day sky key (dusk) | [polyhaven.com/a/qwantani_dusk_2_puresky](https://polyhaven.com/a/qwantani_dusk_2_puresky) |
+| `painted_plaster_wall` | Texture set (2k, 1k mask) | CC0 1.0 | Plaster facades | [polyhaven.com/a/painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) |
+| `yellow_plaster` | Texture set (2k, 1k mask) | CC0 1.0 | Plaster facades | [polyhaven.com/a/yellow_plaster](https://polyhaven.com/a/yellow_plaster) |
+| `red_plaster_weathered` | Texture set (2k, 1k mask) | CC0 1.0 | Plaster facades | [polyhaven.com/a/red_plaster_weathered](https://polyhaven.com/a/red_plaster_weathered) |
+| `brick_wall_003` | Texture set (2k, 1k mask) | CC0 1.0 | Brick facades | [polyhaven.com/a/brick_wall_003](https://polyhaven.com/a/brick_wall_003) |
+| `concrete_wall_003` | Texture set (2k, 1k mask) | CC0 1.0 | Concrete facades | [polyhaven.com/a/concrete_wall_003](https://polyhaven.com/a/concrete_wall_003) |
+| `ManholeCover009` | Texture set | CC0 1.0 | Manhole covers (road detail atlas) | [ambientcg.com/view?id=ManholeCover009](https://ambientcg.com/view?id=ManholeCover009) |
+| `AsphaltDamageSet001` | Texture set | CC0 1.0 | Cracks and patches (road detail atlas) | [ambientcg.com/view?id=AsphaltDamageSet001](https://ambientcg.com/view?id=AsphaltDamageSet001) |
+| `AsphaltDamageSet002` | Texture set | CC0 1.0 | Cracks and patches (road detail atlas) | [ambientcg.com/view?id=AsphaltDamageSet002](https://ambientcg.com/view?id=AsphaltDamageSet002) |
+| `Leaking016A` | Texture set | CC0 1.0 | Rain streaks on the facades (LeakMask.png) | [ambientcg.com/view?id=Leaking016A](https://ambientcg.com/view?id=Leaking016A) |
+| `utility_box_01` | Model (1k) | CC0 1.0 | Street utility boxes | [polyhaven.com/a/utility_box_01](https://polyhaven.com/a/utility_box_01) |
+| `utility_box_02` | Model (1k) | CC0 1.0 | Street utility boxes | [polyhaven.com/a/utility_box_02](https://polyhaven.com/a/utility_box_02) |
+| `standing_chalkboard_01` | Model (1k) | CC0 1.0 | Cafe chalkboards | [polyhaven.com/a/standing_chalkboard_01](https://polyhaven.com/a/standing_chalkboard_01) |
+| `outdoor_table_chair_set_01` | Model (1k) | CC0 1.0 | Cafe seating | [polyhaven.com/a/outdoor_table_chair_set_01](https://polyhaven.com/a/outdoor_table_chair_set_01) |
+| `planter_box_01` | Model (1k) | CC0 1.0 | Planters on the sidewalks | [polyhaven.com/a/planter_box_01](https://polyhaven.com/a/planter_box_01) |
+| `trashbag` | Model (1k) | CC0 1.0 | Trash bags beside the bins | [polyhaven.com/a/trashbag](https://polyhaven.com/a/trashbag) |
+| `PaintedMetal009` | Texture set (1K) | CC0 1.0 | Painted metal of the street props | [ambientcg.com/view?id=PaintedMetal009](https://ambientcg.com/view?id=PaintedMetal009) |
+| `PaintedMetal006` | Texture set (1K) | CC0 1.0 | Painted metal of the street props | [ambientcg.com/view?id=PaintedMetal006](https://ambientcg.com/view?id=PaintedMetal006) |
+
+Reused from the assets above (already credited): ambientCG `Fabric030` (shop awnings, in 8 tints and 3 generated two-colour stripes), `Metal009` and `Wood066`, Poly Haven `beige_wall_001`, `white_stucco`, `red_bricks_04`, `brick_wall_001` (kit wall re-skins) and `bark_platanus`. Generated by this project (no third-party data): the awning stripe textures in `Assets/Resources/TestDrive/Skyline/Awnings/`, `TreeGrate.png` and `ShadeBlob.png`; `Assets/Resources/TestDrive/Props/SignAtlas.png` is rendered with the Liberation Sans font (SIL OFL 1.1, see [Fonts](#fonts)). The materials in `Assets/Resources/TestDrive/Skyline`, `Kit`, `Sky`, `RoadDetails` and `Props` are project content.
+<!-- city-2026-12-end -->
+
 ## Content generated by this project (not third-party)
 
 The editor tools generate the following from this project's own code. Except where noted, it contains no third-party data and is project content under the MIT License:
@@ -228,6 +285,8 @@ The city test drive has a second modified copy of the same shader:
 - **Files:** `Assets/Resources/TestDriveWorldLit.shader` (`Aurelle/World Box Lit`, used by the city's facade, road, sidewalk, curb, trim, roof and lawn materials while a test drive runs) and `Assets/Resources/TestDriveWorldBox.hlsl`.
 - **Origin:** the ForwardLit, ShadowCaster, DepthOnly, DepthNormals and Meta passes, with their properties, keywords and the unchanged `UnityPerMaterial` constant buffer of `LitInput.hlsl`, are copied from the Lit shader of Universal RP 17.3 (`Lit.shader`). The changes: each vertex stage first maps the base UVs and tangents from world space (a box projection along the dominant axis of the world normal, in `TestDriveWorldBox.hlsl`, which then calls URP Lit's own vertex function of that pass); a depth offset (`_ZOffsetFactor`, `_ZOffsetUnits`) is added for surfaces lying on another one, such as road markings; and the ForwardLit pass replaces `InitializeStandardLitSurfaceData` with a version that reads occlusion from the packed mask and skips the detail mask and detail normal fetches. The rest of `TestDriveWorldBox.hlsl` is this project's code.
 - **Licence:** the same Unity Companion License as above; the modified copy is not covered by the MIT License and may only be used in Unity-dependent projects.
+
+The December 2026 update adds `Assets/Resources/TestDriveKitLit.shader` (`Aurelle/Kit Lit`, the ForwardLit, ShadowCaster, DepthOnly, DepthNormals and Meta passes of URP 17.3's Lit shader, modified) and the fragment function `AurelleLitFragment` in `Assets/Resources/TestDriveWeathering.hlsl` (URP 17.3's `LitPassFragment` from `LitForwardPass.hlsl` with one added call), which the World Box Lit shader's ForwardLit pass now uses; the rest of `TestDriveWeathering.hlsl` is this project's code. Same Unity Companion License as above.
 
 ## Code adapted from Randomation Vehicle Physics (MIT)
 

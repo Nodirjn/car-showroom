@@ -8,6 +8,10 @@
 // ForwardLit skips two fetches that never change the result here (see InitializeStandardLitSurfaceData there):
 // World Box Lit materials must bind the same packed mask to _MetallicGlossMap and _OcclusionMap; _DetailMask and
 // _DetailNormalMap are ignored in that pass (TestDriveCityMaterials and TestDriveBuildingMaterials write them so).
+// ForwardLit's fragment is AurelleLitFragment (TestDriveWorldBox.hlsl): URP's LitPassFragment plus the city's
+// weathering and wetness (_ClearCoatMask = weathering amount, _ClearCoatSmoothness = wettable; both already in the
+// CBUFFER and unused by Lit). On the alpha-clip path (road paint) every pass samples the wear rotated and offset per
+// 1.9 m cell (AurellePaintAlbedoAlpha), so the cut-out matches between the depth, shadow and forward passes.
 // Modified copy of com.unity.render-pipelines.universal (Unity Companion License, see THIRD_PARTY_NOTICES.md).
 Shader "Aurelle/World Box Lit"
 {
@@ -126,7 +130,7 @@ Shader "Aurelle/World Box Lit"
             // -------------------------------------
             // Shader Stages
             #pragma vertex WorldBoxVertex
-            #pragma fragment LitPassFragment
+            #pragma fragment AurelleLitFragment
 
             // -------------------------------------
             // Material Keywords
@@ -189,6 +193,8 @@ Shader "Aurelle/World Box Lit"
             #define InitializeStandardLitSurfaceData URP_InitializeStandardLitSurfaceData
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             #undef InitializeStandardLitSurfaceData
+            #define AURELLE_WORLD_BOX_PAINT
+            #include "TestDriveWeathering.hlsl"
             // Aurelle: URP's function minus fetches that never change the result for World Box Lit materials: the same
             // packed mask (R metal, G AO, A smoothness) is bound to _MetallicGlossMap and _OcclusionMap, so occlusion
             // comes from the metallic sample; no material binds _DetailMask or _DetailNormalMap (white mask, flat
@@ -277,6 +283,8 @@ Shader "Aurelle/World Box Lit"
             // -------------------------------------
             // Includes
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #define AURELLE_WORLD_BOX_PAINT
+            #include "TestDriveWeathering.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
             #include "TestDriveWorldBox.hlsl"
             ENDHLSL
@@ -322,6 +330,8 @@ Shader "Aurelle/World Box Lit"
             // -------------------------------------
             // Includes
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #define AURELLE_WORLD_BOX_PAINT
+            #include "TestDriveWeathering.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/DepthOnlyPass.hlsl"
             #include "TestDriveWorldBox.hlsl"
             ENDHLSL
@@ -374,6 +384,8 @@ Shader "Aurelle/World Box Lit"
             // -------------------------------------
             // Includes
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #define AURELLE_WORLD_BOX_PAINT
+            #include "TestDriveWeathering.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitDepthNormalsPass.hlsl"
             #include "TestDriveWorldBox.hlsl"
             ENDHLSL

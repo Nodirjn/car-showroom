@@ -103,10 +103,10 @@ Material:
     - _AlphaClip: 0
     - _AlphaToMask: 0
     - _Blend: 0
-    - _BlendModePreserveSpecular: 1
+    - _BlendModePreserveSpecular: 0
     - _BumpScale: 0.8
-    - _ClearCoatMask: 0
-    - _ClearCoatSmoothness: 0
+    - _ClearCoatMask: 0.3
+    - _ClearCoatSmoothness: 1
     - _Cull: 2
     - _Cutoff: 0.5
     - _DetailAlbedoMapScale: 1
@@ -134,8 +134,8 @@ Material:
     - _ZOffsetUnits: 0
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.655, g: 0.943, b: 0.847, a: 1}
-    - _Color: {r: 0.655, g: 0.943, b: 0.847, a: 1}
+    - _BaseColor: {r: 0.799, g: 0.943, b: 0.898, a: 1}
+    - _Color: {r: 0.799, g: 0.943, b: 0.898, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []

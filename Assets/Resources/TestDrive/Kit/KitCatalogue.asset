@@ -1,0 +1,4238 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 85e6314e2497e44f8ac30b444f58f940, type: 3}
+  m_Name: KitCatalogue
+  m_EditorClassIdentifier: Assembly-CSharp::TestDriveKitCatalogue
+  apartmentMetresPerUv: 3.0000007
+  factoryMetresPerUv: 3.0000007
+  pieces:
+  - kit: apartment
+    name: cornice_end_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: 5da155ba132e742ba996f4bb9c0a7023, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.13999999, y: 0.20000045, z: 0.14000002}
+    boundsMin: {x: -0.14000037, y: -0.00000047683716, z: -0.09999995}
+    boundsMax: {x: -0.0000003874302, y: 0.19999997, z: 0.040000066}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 90
+    rawTriangles: 90
+  - kit: apartment
+    name: cornice_end_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 0cf6be44c493544b0804159b5866102b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.13999999, y: 0.20000045, z: 0.14000002}
+    boundsMin: {x: -0.0000015199184, y: -0.00000047683716, z: -0.09999995}
+    boundsMax: {x: 0.13999847, y: 0.19999997, z: 0.040000066}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 90
+    rawTriangles: 90
+  - kit: apartment
+    name: cornice_standard_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: f4086776b9b7842209dd31b3724a81d9, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3, y: 0.19999997, z: 0.04}
+    boundsMin: {x: -1.5, y: -0.00000047683716, z: 0}
+    boundsMax: {x: 1.5, y: 0.1999995, z: 0.04}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 18
+    rawTriangles: 18
+  - kit: apartment
+    name: cornice_standard_corner_large_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: e4f47140f3ff94302ac015f5814115cd, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0400002, y: 0.20000045, z: 3.0400002}
+    boundsMin: {x: -1.5000002, y: -0.00000029802322, z: -3}
+    boundsMax: {x: 1.54, y: 0.20000015, z: 0.0400002}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 90
+    rawTriangles: 90
+  - kit: apartment
+    name: cornice_standard_corner_large_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: afaf5391a43b743128f6bf3f1cca5864, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3, y: 0.19999997, z: 3}
+    boundsMin: {x: -1.5, y: 0.00000017881393, z: -3}
+    boundsMax: {x: 1.5, y: 0.20000015, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 90
+    rawTriangles: 90
+  - kit: apartment
+    name: cornice_pier_corner_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 1a684b742402641779a91a20ed101780, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.35000002, y: 0.20000014, z: 0.34999976}
+    boundsMin: {x: -0.25000006, y: -0.00000023841858, z: -0.24999909}
+    boundsMax: {x: 0.099999964, y: 0.1999999, z: 0.100000665}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 56
+    rawTriangles: 56
+  - kit: apartment
+    name: cornice_pier_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: be72ad4a20a6d442ca14ded7431e270d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.34999904, y: 0.20000014, z: 0.09999995}
+    boundsMin: {x: -0.17499785, y: -0.00000023841858, z: 0}
+    boundsMax: {x: 0.17500119, y: 0.1999999, z: 0.09999995}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 42
+    rawTriangles: 42
+  - kit: apartment
+    name: cornice_pier_corner_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: 007ebe0a4b0ca49478f0c54b5da3b8d3, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.34999973, y: 0.20000005, z: 0.34999853}
+    boundsMin: {x: -0.00000071525574, y: -0.00000047683716, z: 0.0000014305115}
+    boundsMax: {x: 0.349999, y: 0.19999957, z: 0.34999996}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 98
+    rawTriangles: 98
+  - kit: apartment
+    name: crown_standard_standard_01
+    family: crown
+    mesh: {fileID: 4300000, guid: e17baba68308c492a9c6c4280d5cc037, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 3.0000017, y: 0.75, z: 0.42999998}
+    boundsMin: {x: -1.4999998, y: 0, z: -0.099999964}
+    boundsMax: {x: 1.5000019, y: 0.75, z: 0.33}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 684
+    rawTriangles: 684
+  - kit: apartment
+    name: crown_end_02
+    family: crown
+    mesh: {fileID: 4300000, guid: 0bfbafe61a53c4f239d944b2523e9bf1, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 0.4300004, y: 0.75, z: 0.43000016}
+    boundsMin: {x: -0.4300004, y: 0, z: -0.10000011}
+    boundsMax: {x: 0, y: 0.75, z: 0.33000004}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 442
+    rawTriangles: 442
+  - kit: apartment
+    name: crown_end_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 46f33c0b875c44a2e89d09729a2e31fa, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 0.4300004, y: 0.75, z: 0.43000016}
+    boundsMin: {x: -0.0000019073486, y: 0, z: -0.10000011}
+    boundsMax: {x: 0.4299985, y: 0.75, z: 0.33000004}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 442
+    rawTriangles: 442
+  - kit: apartment
+    name: crown_standard_corner_large_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 68374f3372d044a45a75554b39ba6c2c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 3.3300016, y: 0.75, z: 3.3300018}
+    boundsMin: {x: -1.4999998, y: 0, z: -3.000002}
+    boundsMax: {x: 1.8300018, y: 0.75, z: 0.32999992}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1700
+    rawTriangles: 1700
+  - kit: apartment
+    name: crown_standard_corner_large_02
+    family: crown
+    mesh: {fileID: 4300000, guid: 872d1d04089dc409db75508833232336, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 3.1000037, y: 0.75, z: 3.1000028}
+    boundsMin: {x: -1.6000018, y: 0, z: -3.1000028}
+    boundsMax: {x: 1.5000019, y: 0.75, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1554
+    rawTriangles: 1554
+  - kit: apartment
+    name: crown_pier_pedestal_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 25248649a306e4b318c723e9657f8385, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 0.7099998, y: 0.835, z: 0.525}
+    boundsMin: {x: -0.3549999, y: -0.055000007, z: -0.099999934}
+    boundsMax: {x: 0.3549999, y: 0.78, z: 0.42500004}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 486
+    rawTriangles: 486
+  - kit: apartment
+    name: crown_pier_corner_01
+    family: crown
+    mesh: {fileID: 4300000, guid: c725d42d74c2640a9a5a74d3f53f0c15, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 0.8550006, y: 0.83500004, z: 0.8550006}
+    boundsMin: {x: -0.43000066, y: -0.055000007, z: -0.43000072}
+    boundsMax: {x: 0.42499995, y: 0.78000003, z: 0.4249999}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 634
+    rawTriangles: 634
+  - kit: apartment
+    name: crown_pier_corner_02
+    family: crown
+    mesh: {fileID: 4300000, guid: d573298de299645ce9c8020add3cf175, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 33be6d7d70a5a4ad7906a0a6c8b08000, type: 2}
+    slots:
+    - trim_02
+    size: {x: 0.63000304, y: 0.83499956, z: 0.63000166}
+    boundsMin: {x: -0.10000247, y: -0.055000305, z: -0.099999174}
+    boundsMax: {x: 0.53000057, y: 0.77999926, z: 0.5300025}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 680
+    rawTriangles: 680
+  - kit: apartment
+    name: dado_end_02
+    family: dado
+    mesh: {fileID: 4300000, guid: 7a673273e02324141952d755e8b06d49, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.14000009, y: 0.49999997, z: 0.08000028}
+    boundsMin: {x: -0.13999851, y: 0.000000014901161, z: -0.039999977}
+    boundsMax: {x: 0.0000015795231, y: 0.5, z: 0.040000305}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 40
+    rawTriangles: 40
+  - kit: apartment
+    name: dado_end_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 92f859f50ff9247c6b706fd990e4aab8, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.1400003, y: 0.49999997, z: 0.08000003}
+    boundsMin: {x: 0, y: 0.000000014901161, z: -0.03999999}
+    boundsMax: {x: 0.1400003, y: 0.5, z: 0.040000036}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 40
+    rawTriangles: 40
+  - kit: apartment
+    name: dado_standard_standard_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 218770f41e9c94457b56a8b34eb0e8ba, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3, y: 0.49999997, z: 0.040000033}
+    boundsMin: {x: -1.5, y: 0.000000014901161, z: 0}
+    boundsMax: {x: 1.5, y: 0.5, z: 0.040000033}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 8
+  - kit: apartment
+    name: dado_standard_corner_large_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 7b82002efa6e8460f86fc336d2835074, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0400004, y: 0.49999997, z: 3.04}
+    boundsMin: {x: -1.5, y: 0.000000014901161, z: -3}
+    boundsMax: {x: 1.5400004, y: 0.5, z: 0.03999996}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 40
+    rawTriangles: 40
+  - kit: apartment
+    name: dado_standard_corner_large_02
+    family: dado
+    mesh: {fileID: 4300000, guid: 94b9ea82724854f128c18e3e3670ec60, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3, y: 0.49999997, z: 3.0000002}
+    boundsMin: {x: -1.5, y: 0.000000014901161, z: -3.0000002}
+    boundsMax: {x: 1.5, y: 0.5, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 40
+    rawTriangles: 40
+  - kit: apartment
+    name: dado_pier_pedestal_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 55dbd1e20dc364fd496d049a0e109028, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.39999935, y: 0.53999996, z: 0.12999995}
+    boundsMin: {x: -0.19999968, y: 0, z: 0.00000047683716}
+    boundsMax: {x: 0.19999968, y: 0.53999996, z: 0.13000043}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 50
+    rawTriangles: 50
+  - kit: apartment
+    name: dado_pier_corner_01
+    family: dado
+    mesh: {fileID: 4300000, guid: b69aa2570b50946aea07dcb94e79a798, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.41000003, y: 0.53999996, z: 0.4099998}
+    boundsMin: {x: -0.28000006, y: 0, z: -0.2799991}
+    boundsMax: {x: 0.12999997, y: 0.53999996, z: 0.13000068}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 68
+    rawTriangles: 68
+  - kit: apartment
+    name: dado_pier_corner_02
+    family: dado
+    mesh: {fileID: 4300000, guid: b53250f72c8964ab99af68abdc2b5d0b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.3799997, y: 0.5399999, z: 0.37999853}
+    boundsMin: {x: -0.0000006854534, y: 0, z: 0.0000014305115}
+    boundsMax: {x: 0.379999, y: 0.5399999, z: 0.37999997}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 122
+    rawTriangles: 122
+  - kit: apartment
+    name: wall_window_centered_large_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 114417c67348a4caea2d30b88be6ea8b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_large_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.95
+      y: 0.46000004
+      width: 1.9000001
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 2944
+  - kit: apartment
+    name: wall_window_centered_large_02
+    family: wall
+    mesh: {fileID: 4300000, guid: abeaa7a0911cf4ec98a0ce54a64c3701, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_large_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.95
+      y: 0.46000004
+      width: 1.9000001
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 2944
+  - kit: apartment
+    name: wall_window_centered_large_03
+    family: wall
+    mesh: {fileID: 4300000, guid: fe788e1afd2224371a0300b184df5cb0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0.18000013}
+    boundsMin: {x: -1.5, y: 0, z: -0.18000013}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_large_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.8512555
+      y: 0.46028203
+      width: 1.7018752
+      height: 1.6476703
+    ownReveals: 1
+    panes: []
+    triangles: 992
+    rawTriangles: 4608
+  - kit: apartment
+    name: wall_window_centered_double_03
+    family: wall
+    mesh: {fileID: 4300000, guid: 0186ecdd3790b44c2b6dd4c602ccbf7b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0.18000014}
+    boundsMin: {x: -1.5, y: 0, z: -0.18000014}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_double_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.3500005
+      y: 0.46028203
+      width: 0.7999996
+      height: 1.6476703
+    - serializedVersion: 2
+      x: -1.1499997
+      y: 0.46028203
+      width: 0.7999997
+      height: 1.6476703
+    ownReveals: 1
+    panes: []
+    triangles: 1470
+    rawTriangles: 5504
+  - kit: apartment
+    name: wall_window_centered_double_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 4d6f087d53b4d4c5d848d7a5c7204f56, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_double_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.25
+      y: 0.37499973
+      width: 1.0000001
+      height: 1.8750007
+    - serializedVersion: 2
+      x: 0.25000024
+      y: 0.37499973
+      width: 1
+      height: 1.8750007
+    ownReveals: 0
+    panes: []
+    triangles: 22
+    rawTriangles: 2944
+  - kit: apartment
+    name: wall_window_centered_double_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 2fe9daecddef04b6e9e7964ffebf6513, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_double_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.25
+      y: 0.46000004
+      width: 1.0000001
+      height: 1.69
+    - serializedVersion: 2
+      x: 0.25000024
+      y: 0.46000004
+      width: 1
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 14
+    rawTriangles: 2944
+  - kit: apartment
+    name: wall_window_centered_small_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 097f259edbced409aa54bcb6edfe3142, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_small_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.49999988
+      y: 0.46000004
+      width: 1.0000001
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 3776
+  - kit: apartment
+    name: wall_window_centered_small_03
+    family: wall
+    mesh: {fileID: 4300000, guid: f1e0d0338e9ca4d87839da82dec741ba, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0.18000013}
+    boundsMin: {x: -1.5, y: 0, z: -0.18000013}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_small_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.39999962
+      y: 0.46028203
+      width: 0.7999997
+      height: 1.6476703
+    ownReveals: 1
+    panes: []
+    triangles: 736
+    rawTriangles: 5056
+  - kit: apartment
+    name: wall_window_centered_small_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 10d7f32aaa9b0448f860e4150bf3a460, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_centered_small_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.49999988
+      y: 0.46000004
+      width: 1.0000001
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 3776
+  - kit: apartment
+    name: wall_window_offset_small_05
+    family: wall
+    mesh: {fileID: 4300000, guid: 77aec070ef9a5437ab285a0e7419bb86, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0.18000014}
+    boundsMin: {x: -1.5, y: 0, z: -0.18000014}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_offset_small_05
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1499997
+      y: 0.46028203
+      width: 0.7999997
+      height: 1.6476703
+    ownReveals: 1
+    panes: []
+    triangles: 736
+    rawTriangles: 5056
+  - kit: apartment
+    name: wall_window_offset_small_03
+    family: wall
+    mesh: {fileID: 4300000, guid: c3ac9b8314f2e4ca5b8e1f96f1cc6de0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_offset_small_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.25
+      y: 0.37499973
+      width: 1.0000001
+      height: 1.8750007
+    ownReveals: 0
+    panes: []
+    triangles: 12
+    rawTriangles: 3776
+  - kit: apartment
+    name: wall_window_offset_small_01
+    family: wall
+    mesh: {fileID: 4300000, guid: f5714a1216fcb45db9e596898bffffa9, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_offset_small_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.25
+      y: 0.46000004
+      width: 1.0000001
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 3776
+  - kit: apartment
+    name: wall_window_offset_small_06
+    family: wall
+    mesh: {fileID: 4300000, guid: 7682e4510646b442c9393b288b3ce16d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0.18000014}
+    boundsMin: {x: -1.5, y: 0, z: -0.18000014}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_offset_small_06
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.3500005
+      y: 0.46028203
+      width: 0.7999996
+      height: 1.6476703
+    ownReveals: 1
+    panes: []
+    triangles: 736
+    rawTriangles: 5056
+  - kit: apartment
+    name: wall_window_offset_small_04
+    family: wall
+    mesh: {fileID: 4300000, guid: e0457276c74814e7b9e7255e60973064, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_offset_small_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.25000024
+      y: 0.37499973
+      width: 1
+      height: 1.8750007
+    ownReveals: 0
+    panes: []
+    triangles: 12
+    rawTriangles: 3776
+  - kit: apartment
+    name: wall_window_offset_small_02
+    family: wall
+    mesh: {fileID: 4300000, guid: c5df09d28e47344358b385ac1532238d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_offset_small_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.25000024
+      y: 0.46000004
+      width: 1
+      height: 1.69
+    ownReveals: 0
+    panes: []
+    triangles: 8
+    rawTriangles: 3776
+  - kit: apartment
+    name: wall_standard_standard_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 6bfedc574d8bf420fa5d7a56a4728919, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 2
+    rawTriangles: 4608
+  - kit: apartment
+    name: wall_standard_corner_large_01
+    family: corner
+    mesh: {fileID: 4300000, guid: 8089992602114406ebc66c6d3c8ef52d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000005, y: 3.0000005, z: 3.0000007}
+    boundsMin: {x: -1.5, y: 0, z: -3.0000005}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0.00000023841858}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 4
+    rawTriangles: 9216
+  - kit: apartment
+    name: wall_standard_corner_large_02
+    family: corner
+    mesh: {fileID: 4300000, guid: 1f78cf39897b54767b67ebf2d8611004, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 3.0000014, y: 3.0000005, z: 3.0000005}
+    boundsMin: {x: -1.500001, y: 0, z: -3.0000005}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 4
+    rawTriangles: 9216
+  - kit: apartment
+    name: wall_pier_corner_01
+    family: pier
+    mesh: {fileID: 4300000, guid: 6e3a72e1c882d4ce99a2d50103061e1c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 0.25, y: 3, z: 0.24999976}
+    boundsMin: {x: -0.20000005, y: 0, z: -0.1999991}
+    boundsMax: {x: 0.049999952, y: 3, z: 0.050000668}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 20
+    rawTriangles: 576
+  - kit: apartment
+    name: wall_pier_corner_02
+    family: pier
+    mesh: {fileID: 4300000, guid: 7a95d8ee9eb0b434097412ea94e1966f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 0.2999997, y: 2.9999998, z: 0.29999852}
+    boundsMin: {x: -0.00000071525574, y: 0, z: 0.0000014305115}
+    boundsMax: {x: 0.299999, y: 2.9999998, z: 0.29999995}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 20
+    rawTriangles: 576
+  - kit: apartment
+    name: wall_pier_standard_01
+    family: pier
+    mesh: {fileID: 4300000, guid: 7052ce9f7e360484a93b480970825354, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 796e5a3d4bbb94051bd88533cffd1754, type: 2}
+    slots:
+    - plaster
+    size: {x: 0.24999979, y: 3, z: 0.049999952}
+    boundsMin: {x: -0.12500013, y: 0, z: 0}
+    boundsMax: {x: 0.12499966, y: 3, z: 0.049999952}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 14
+    rawTriangles: 384
+  - kit: apartment
+    name: window_centered_large_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 344d0560307f7405a84fe03b38544ed7, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 2.120019, y: 1.9999996, z: 0.3900075}
+    boundsMin: {x: -1.0600095, y: 0.29999977, z: -0.24000001}
+    boundsMax: {x: 1.0600095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.00013065338, y: 1.297617, z: -0.13440011}
+      size: {x: 1.630003, y: 1.4597306}
+    triangles: 1236
+    rawTriangles: 1264
+  - kit: apartment
+    name: window_centered_large_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 91a78374598184da9a8962c5a3b03ee2, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 2.120019, y: 2.2999997, z: 0.3900075}
+    boundsMin: {x: -1.0600095, y: -0.00000023841858, z: -0.24000001}
+    boundsMax: {x: 1.0600095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.00013065338, y: 1.297617, z: -0.13440011}
+      size: {x: 1.630003, y: 1.4597306}
+    triangles: 1380
+    rawTriangles: 1408
+  - kit: apartment
+    name: window_centered_large_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 9bee1d03df8ad40d08dcf7fbead4ac84, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    slots:
+    - objects
+    - trim_01
+    size: {x: 1.74, y: 1.6846383, z: 0.20487438}
+    boundsMin: {x: -0.8699999, y: 0.45300007, z: -0.16440012}
+    boundsMax: {x: 0.8700001, y: 2.1376383, z: 0.040474266}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.00028944016, y: 1.297617, z: -0.13440011}
+      size: {x: 1.5309381, y: 1.4597306}
+    triangles: 702
+    rawTriangles: 730
+  - kit: apartment
+    name: window_centered_double_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 35bc1b34ea21f47d9874a409f238120c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 2.620019, y: 1.9999996, z: 0.3900075}
+    boundsMin: {x: -1.3100095, y: 0.29999977, z: -0.24000001}
+    boundsMax: {x: 1.3100095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    - centre: {x: 0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 1586
+    rawTriangles: 1614
+  - kit: apartment
+    name: window_centered_double_01
+    family: insert
+    mesh: {fileID: 4300000, guid: cf456f2e115b14344a33f1602e069dc0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 2.620019, y: 2.2999997, z: 0.3900075}
+    boundsMin: {x: -1.3100095, y: -0.00000023841858, z: -0.24000001}
+    boundsMax: {x: 1.3100095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    - centre: {x: 0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 1666
+    rawTriangles: 1694
+  - kit: apartment
+    name: window_centered_double_03
+    family: insert
+    mesh: {fileID: 4300000, guid: dea9aa0a250864bdfbafe4727ddbbb37, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - trim_01
+    - objects
+    size: {x: 2.3400002, y: 1.6846383, z: 0.25487438}
+    boundsMin: {x: -1.1700001, y: 0.45300007, z: -0.21440011}
+    boundsMax: {x: 1.1700001, y: 2.1376383, z: 0.040474266}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.75, y: 1.2976166, z: -0.18440011}
+      size: {x: 0.64000034, y: 1.459729}
+    - centre: {x: -0.75, y: 1.2976166, z: -0.18440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 782
+    rawTriangles: 810
+  - kit: apartment
+    name: window_offset_small_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 9ebeed14316274625b91a26240a317f7, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 1.1200192, y: 1.9999996, z: 0.3900075}
+    boundsMin: {x: -1.3100096, y: 0.29999977, z: -0.24000001}
+    boundsMax: {x: -0.1899904, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 793
+    rawTriangles: 807
+  - kit: apartment
+    name: window_offset_small_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 55b81c5b2ea7143ba896ade8a6de6d51, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 1.1200192, y: 2.2999997, z: 0.3900075}
+    boundsMin: {x: -1.3100096, y: -0.00000023841858, z: -0.24000001}
+    boundsMax: {x: -0.1899904, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 833
+    rawTriangles: 847
+  - kit: apartment
+    name: window_offset_small_05
+    family: insert
+    mesh: {fileID: 4300000, guid: bef9003d234ac466ca42d8286d647fec, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - trim_01
+    - objects
+    size: {x: 0.84000015, y: 1.6846383, z: 0.25487438}
+    boundsMin: {x: -1.1700001, y: 0.45300007, z: -0.21440011}
+    boundsMax: {x: -0.32999992, y: 2.1376383, z: 0.040474266}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75, y: 1.2976166, z: -0.18440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 391
+    rawTriangles: 405
+  - kit: apartment
+    name: window_offset_small_04
+    family: insert
+    mesh: {fileID: 4300000, guid: dbb301bd388bc4a70a7deab32c186801, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 1.1200191, y: 1.9999996, z: 0.3900075}
+    boundsMin: {x: 0.1899904, y: 0.29999977, z: -0.24000001}
+    boundsMax: {x: 1.3100095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 793
+    rawTriangles: 807
+  - kit: apartment
+    name: window_offset_small_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 3aec384889cb946248f57f315b952a0f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 1.1200191, y: 2.2999997, z: 0.3900075}
+    boundsMin: {x: 0.1899904, y: -0.00000023841858, z: -0.24000001}
+    boundsMax: {x: 1.3100095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.75, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 833
+    rawTriangles: 847
+  - kit: apartment
+    name: window_offset_small_06
+    family: insert
+    mesh: {fileID: 4300000, guid: 7744b8acc10424d66818fb9c7858fde8, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - trim_01
+    - objects
+    size: {x: 0.84000015, y: 1.6846383, z: 0.2548744}
+    boundsMin: {x: 0.32999992, y: 0.45300007, z: -0.21440011}
+    boundsMax: {x: 1.1700001, y: 2.1376383, z: 0.040474296}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.75, y: 1.2976166, z: -0.18440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 391
+    rawTriangles: 405
+  - kit: apartment
+    name: window_centered_small_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 3e5b16657e4e1478caf1aeb6b504162d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 1.1200191, y: 1.9999996, z: 0.3900075}
+    boundsMin: {x: -0.5600096, y: 0.29999977, z: -0.24000001}
+    boundsMax: {x: 0.5600095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 793
+    rawTriangles: 807
+  - kit: apartment
+    name: window_centered_small_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 528a3004cd4f8486fadf95f0099ceb03, type: 2}
+    materials:
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - objects
+    size: {x: 1.1200191, y: 2.2999997, z: 0.3900075}
+    boundsMin: {x: -0.5600096, y: -0.00000023841858, z: -0.24000001}
+    boundsMax: {x: 0.5600095, y: 2.2999995, z: 0.15000749}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0, y: 1.2976166, z: -0.13440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 833
+    rawTriangles: 847
+  - kit: apartment
+    name: window_centered_small_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 90fc19335c8a541609067eee43d2259b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b22c3cd49eb544c649b9a2bd048454d6, type: 2}
+    - {fileID: 2100000, guid: ebf37dd933b404c9799f6c10dc3b28e3, type: 2}
+    slots:
+    - trim_01
+    - objects
+    size: {x: 0.84000015, y: 1.6846383, z: 0.25487438}
+    boundsMin: {x: -0.42000008, y: 0.45300007, z: -0.21440011}
+    boundsMax: {x: 0.42000008, y: 2.1376383, z: 0.040474266}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0, y: 1.2976166, z: -0.18440011}
+      size: {x: 0.64000034, y: 1.459729}
+    triangles: 391
+    rawTriangles: 405
+  - kit: factory
+    name: cornice02_standard_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 4d92179ca10804411a97ceeff5669dee, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0000014, y: 0.16000018, z: 0.1731237}
+    boundsMin: {x: -1.5000007, y: 0.0000002682209, z: -0.116249576}
+    boundsMax: {x: 1.5000007, y: 0.16000044, z: 0.056874126}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 28
+    rawTriangles: 28
+  - kit: factory
+    name: cornice02_end_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: a237b816fe8a4453b90fa4897c4f737c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.17312962, y: 0.16000009, z: 0.25687322}
+    boundsMin: {x: -0.0000011324883, y: 0.0000002682209, z: -0.19999908}
+    boundsMax: {x: 0.17312849, y: 0.16000035, z: 0.05687414}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 68
+    rawTriangles: 68
+  - kit: factory
+    name: cornice02_end_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: 615db669db55343f2bd5c4da12ebeb58, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.17312962, y: 0.16000009, z: 0.25687322}
+    boundsMin: {x: -0.17312849, y: 0.0000002682209, z: -0.19999908}
+    boundsMax: {x: 0.0000011324883, y: 0.16000035, z: 0.05687414}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 68
+    rawTriangles: 68
+  - kit: factory
+    name: cornice02_standard_corner_large_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 4bb1997f44cae4e2b803978680b00693, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0568748, y: 0.16000009, z: 3.0568745}
+    boundsMin: {x: -1.5000007, y: 0.0000002682209, z: -3.0000005}
+    boundsMax: {x: 1.556874, y: 0.16000035, z: 0.056874037}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 70
+    rawTriangles: 70
+  - kit: factory
+    name: cornice02_standard_corner_large_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: c059c1c32b7a244eeaa2f1b2de29fe49, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.116251, y: 0.16000009, z: 3.1162503}
+    boundsMin: {x: -1.616251, y: 0.00000023841858, z: -3.1162496}
+    boundsMax: {x: 1.5, y: 0.16000032, z: 0.00000071525574}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 70
+    rawTriangles: 70
+  - kit: factory
+    name: cornice02_pier_corner_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: b86a8faf924b14bdbb75467466a7f706, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.36943913, y: 0.19521523, z: 0.36943215}
+    boundsMin: {x: -0.25471637, y: -0.017607689, z: -0.25471035}
+    boundsMax: {x: 0.114722766, y: 0.17760754, z: 0.1147218}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 504
+    rawTriangles: 504
+  - kit: factory
+    name: cornice02_pier_corner_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: f3bf98677e2174c179923e7f73c00baa, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.4147101, y: 0.19521523, z: 0.4147225}
+    boundsMin: {x: -0.09999567, y: -0.017607689, z: -0.10000038}
+    boundsMax: {x: 0.31471443, y: 0.17760754, z: 0.31472212}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 372
+    rawTriangles: 372
+  - kit: factory
+    name: cornice02_pier_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 34388f2c1da2045bb958a2007214c223, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.36943272, y: 0.19521524, z: 0.21471596}
+    boundsMin: {x: -0.18471636, y: -0.017607689, z: -0.099999994}
+    boundsMax: {x: 0.18471636, y: 0.17760755, z: 0.11471596}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 308
+    rawTriangles: 308
+  - kit: factory
+    name: window_centered_medium_03
+    family: insert
+    mesh: {fileID: 4300000, guid: f2d1c37ded68b40208a68a6018c53979, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 1.5599966, y: 1.0146937, z: 0.21666667}
+    boundsMin: {x: -0.7799983, y: 1.3403063, z: -0.18666667}
+    boundsMax: {x: 0.7799983, y: 2.355, z: 0.030000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.000008106232, y: 1.8524995, z: -0.16766667}
+      size: {x: 1.2766675, y: 0.6850003}
+    triangles: 470
+    rawTriangles: 494
+  - kit: factory
+    name: window_centered_medium_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 2abc7c2873acf4f49b946289b6b2e30c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 1.3999944, y: 1.6245847, z: 0.21669728}
+    boundsMin: {x: -0.7000067, y: 0.4753065, z: -0.18669735}
+    boundsMax: {x: 0.69998765, y: 2.0998912, z: 0.029999927}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.0000011920929, y: 1.3544366, z: -0.16766669}
+      size: {x: 1.2766689, y: 1.4188741}
+    triangles: 628
+    rawTriangles: 682
+  - kit: factory
+    name: window_centered_large_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 73e8645a79d94433d811afa1043b797f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.0999951, y: 1.6246989, z: 0.2166667}
+    boundsMin: {x: -1.0499976, y: 0.4753065, z: -0.18666671}
+    boundsMax: {x: 1.0499976, y: 2.1000054, z: 0.029999986}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.00000166893, y: 1.3549976, z: -0.15666668}
+      size: {x: 1.9300027, y: 1.4199799}
+    triangles: 862
+    rawTriangles: 947
+  - kit: factory
+    name: window_centered_large_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 823449f9cad3a40d996486f609d4030e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.2199965, y: 1.0146937, z: 0.21666667}
+    boundsMin: {x: -1.1099982, y: 1.3403063, z: -0.18666667}
+    boundsMax: {x: 1.1099982, y: 2.355, z: 0.030000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.00000166893, y: 1.8525009, z: -0.16766667}
+      size: {x: 1.9300027, y: 0.6850003}
+    triangles: 598
+    rawTriangles: 638
+  - kit: factory
+    name: window_centered_medium_04
+    family: insert
+    mesh: {fileID: 4300000, guid: b2bb9c432420b435f8284b1828d4aa66, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 1.3999944, y: 0.879585, z: 0.21669728}
+    boundsMin: {x: -0.6999991, y: 1.2203064, z: -0.18669733}
+    boundsMax: {x: 0.6999953, y: 2.0998914, z: 0.029999942}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.000008821487, y: 1.7219368, z: -0.16766667}
+      size: {x: 1.2766689, y: 0.6838739}
+    triangles: 424
+    rawTriangles: 454
+  - kit: factory
+    name: window_centered_large_04
+    family: insert
+    mesh: {fileID: 4300000, guid: 79e6a0e2072034bafb2f481eeacfc969, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.0999951, y: 0.87969947, z: 0.2166667}
+    boundsMin: {x: -1.0499976, y: 1.2203064, z: -0.1866667}
+    boundsMax: {x: 1.0499976, y: 2.1000059, z: 0.030000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.00000166893, y: 1.7224978, z: -0.15666667}
+      size: {x: 1.9300027, y: 0.6849797}
+    triangles: 556
+    rawTriangles: 605
+  - kit: factory
+    name: window_tall_large_01
+    family: insert
+    mesh: {fileID: 4300000, guid: a1b3643685f44435f8cd4468285aaa7a, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - windows
+    - trim_01
+    size: {x: 2.8355722, y: 2.0197382, z: 0.26778674}
+    boundsMin: {x: -1.417788, y: 0.9802623, z: -0.1999999}
+    boundsMax: {x: 1.4177842, y: 3.0000005, z: 0.06778685}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.0000017881393, y: 2.0673745, z: -0.16766667}
+      size: {x: 1.9300029, y: 1.7947489}
+    triangles: 1172
+    rawTriangles: 1272
+  - kit: factory
+    name: window_tall_small_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 8c20a1fe6d657428fb71fde302aa18d4, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - windows
+    - trim_01
+    size: {x: 2.0355768, y: 2.0197382, z: 0.26778677}
+    boundsMin: {x: -1.0177903, y: 0.9802623, z: -0.1999999}
+    boundsMax: {x: 1.0177865, y: 3.0000005, z: 0.06778687}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.000008821487, y: 2.0673735, z: -0.16766667}
+      size: {x: 1.2766727, y: 1.7947489}
+    triangles: 704
+    rawTriangles: 764
+  - kit: factory
+    name: window_centered_small_03
+    family: insert
+    mesh: {fileID: 4300000, guid: ad2901510a83847ca966d71864d94279, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.0146928, z: 0.21666677}
+    boundsMin: {x: -0.44999826, y: 1.3403063, z: -0.18666667}
+    boundsMax: {x: 0.45999837, y: 2.354999, z: 0.030000106}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.000002861023, y: 1.8525004, z: -0.16766667}
+      size: {x: 0.62333846, y: 0.6850003}
+    triangles: 364
+    rawTriangles: 380
+  - kit: factory
+    name: window_centered_small_04
+    family: insert
+    mesh: {fileID: 4300000, guid: 82dfe67baafb443179efc9eb09476947, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 0.65719366, z: 0.21666677}
+    boundsMin: {x: -0.44999826, y: 1.6978064, z: -0.18666667}
+    boundsMax: {x: 0.45999837, y: 2.355, z: 0.030000106}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.000002861023, y: 2.0312495, z: -0.16766667}
+      size: {x: 0.62333834, y: 0.32750022}
+    triangles: 308
+    rawTriangles: 316
+  - kit: factory
+    name: window_centered_small_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 322a9275d96fc45359bc4476632b1e3b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.7446928, z: 0.21666677}
+    boundsMin: {x: -0.44999826, y: 0.5903063, z: -0.18666668}
+    boundsMax: {x: 0.45999837, y: 2.334999, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.000002861023, y: 1.4699998, z: -0.16766669}
+      size: {x: 0.62333846, y: 1.4200007}
+    triangles: 492
+    rawTriangles: 524
+  - kit: factory
+    name: window_centered_medium_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 1485ffd5201d84d5fa486499c5c42eaf, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 1.5599966, y: 1.7446928, z: 0.21666667}
+    boundsMin: {x: -0.78000593, y: 0.5903063, z: -0.18666668}
+    boundsMax: {x: 0.7799907, y: 2.334999, z: 0.029999986}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.0000011920929, y: 1.4699993, z: -0.16766669}
+      size: {x: 1.2766689, y: 1.4200007}
+    triangles: 686
+    rawTriangles: 734
+  - kit: factory
+    name: window_centered_large_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 056ecc10a13524fc48a5101002e61af7, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.2199965, y: 1.7446933, z: 0.21666667}
+    boundsMin: {x: -1.1099982, y: 0.5903058, z: -0.18666668}
+    boundsMax: {x: 1.1099982, y: 2.334999, z: 0.029999986}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.00000166893, y: 1.4700003, z: -0.16766669}
+      size: {x: 1.9300027, y: 1.4200007}
+    triangles: 942
+    rawTriangles: 1022
+  - kit: factory
+    name: window_centered_small_02
+    family: insert
+    mesh: {fileID: 4300000, guid: ef4413e27c09c431fad0f88e2357e1b4, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.3771939, z: 0.21666677}
+    boundsMin: {x: -0.44999826, y: 0.95780563, z: -0.18666668}
+    boundsMax: {x: 0.45999837, y: 2.3349996, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.000002861023, y: 1.6587493, z: -0.16766669}
+      size: {x: 0.62333846, y: 1.0625004}
+    triangles: 428
+    rawTriangles: 452
+  - kit: factory
+    name: window_tall_large_05
+    family: insert
+    mesh: {fileID: 4300000, guid: 9e76d042618744515bf6f24083b30fad, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - trim_01
+    - windows
+    size: {x: 3.0000014, y: 2.6249962, z: 0.17312372}
+    boundsMin: {x: -1.5000007, y: -0.00000023841858, z: -0.25249916}
+    boundsMax: {x: 1.5000007, y: 2.624996, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.0000010728836, y: 1.6876044, z: -0.16766669}
+      size: {x: 1.9296453, y: 1.8037887}
+    triangles: 4902
+    rawTriangles: 5775
+  - kit: factory
+    name: window_tall_large_010
+    family: insert
+    mesh: {fileID: 4300000, guid: 46e6c820ea1c040d5a3c32a3920c2a94, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0000014, y: 0.7500019, z: 0.17312372}
+    boundsMin: {x: -1.5000007, y: -0.00000011920929, z: -0.25249916}
+    boundsMax: {x: 1.5000007, y: 0.7500018, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 90
+    rawTriangles: 90
+  - kit: factory
+    name: window_tall_large_08
+    family: insert
+    mesh: {fileID: 4300000, guid: 645d3bd97dd4443649db884345b4a336, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0000014, y: 0.7500019, z: 0.17312372}
+    boundsMin: {x: -1.5000007, y: -0.00000011920929, z: -0.25249916}
+    boundsMax: {x: 1.5000007, y: 0.7500018, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 90
+    rawTriangles: 90
+  - kit: factory
+    name: window_tall_large_03
+    family: insert
+    mesh: {fileID: 4300000, guid: e9ec14e73e2f04b85b1b6324e6e630d9, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - trim_01
+    - windows
+    size: {x: 3.0000014, y: 3.0000005, z: 0.17312372}
+    boundsMin: {x: -1.5000007, y: 0, z: -0.25249916}
+    boundsMax: {x: 1.5000007, y: 3.0000005, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.0000017881393, y: 1.875063, z: -0.16766669}
+      size: {x: 1.9290512, y: 2.1787114}
+    triangles: 5626
+    rawTriangles: 6634
+  - kit: factory
+    name: window_tall_large_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 7e65ea994df5c4d4a98b2b014c9c75c6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.0000033, y: 3.0000005, z: 0.06666668}
+    boundsMin: {x: -0.9999995, y: 0, z: -0.18666667}
+    boundsMax: {x: 1.0000038, y: 3.0000005, z: -0.12}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.0000019073486, y: 1.4999919, z: -0.16766669}
+      size: {x: 1.9300028, y: 2.929514}
+    triangles: 1472
+    rawTriangles: 1632
+  - kit: factory
+    name: window_tall_large_04
+    family: insert
+    mesh: {fileID: 4300000, guid: 6027a2ab857184cb9bc5b01549866ebb, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.0000048, y: 2.624996, z: 0.06666671}
+    boundsMin: {x: -1.000001, y: 0, z: -0.18666673}
+    boundsMax: {x: 1.0000038, y: 2.624996, z: -0.12000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.00000166893, y: 1.312365, z: -0.16766669}
+      size: {x: 1.9300033, y: 2.5552263}
+    triangles: 1406
+    rawTriangles: 1557
+  - kit: factory
+    name: window_tall_large_06
+    family: insert
+    mesh: {fileID: 4300000, guid: 88f0d43f5887d4d8785986143ef24a4c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 2.8355722, y: 0.15198636, z: 0.26778674}
+    boundsMin: {x: -1.417788, y: 0.9802623, z: -0.1999999}
+    boundsMax: {x: 1.4177842, y: 1.1322486, z: 0.06778685}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 248
+    rawTriangles: 248
+  - kit: factory
+    name: window_tall_small_05
+    family: insert
+    mesh: {fileID: 4300000, guid: c54cdc8f31cbc4b38a2c4fe7107f6144, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - trim_01
+    - windows
+    size: {x: 2.000001, y: 2.6248908, z: 0.17312372}
+    boundsMin: {x: -1.0000026, y: 0, z: -0.25249916}
+    boundsMax: {x: 0.99999833, y: 2.6248908, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.000010728836, y: 1.6870537, z: -0.16766669}
+      size: {x: 1.2766689, y: 1.8036404}
+    triangles: 722
+    rawTriangles: 788
+  - kit: factory
+    name: window_tall_small_010
+    family: insert
+    mesh: {fileID: 4300000, guid: cb2f62b5d4ee240fd9d0201a24dfcdad, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 2.000001, y: 0.7500018, z: 0.17312372}
+    boundsMin: {x: -1.0000026, y: -0.00000011920929, z: -0.25249916}
+    boundsMax: {x: 0.99999833, y: 0.75000167, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 58
+    rawTriangles: 58
+  - kit: factory
+    name: window_tall_small_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 79c619a76222342fba4f6da355432617, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - trim_01
+    - windows
+    size: {x: 2.000001, y: 2.9999995, z: 0.17312372}
+    boundsMin: {x: -1.0000026, y: 0, z: -0.25249916}
+    boundsMax: {x: 0.99999833, y: 2.9999995, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.000010728836, y: 1.8750653, z: -0.16766669}
+      size: {x: 1.2766689, y: 2.1796637}
+    triangles: 770
+    rawTriangles: 842
+  - kit: factory
+    name: window_tall_small_08
+    family: insert
+    mesh: {fileID: 4300000, guid: 4d84aa1f6e3594ffdbabc1f33b89d6f0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 2.000001, y: 0.7500018, z: 0.17312372}
+    boundsMin: {x: -1.0000026, y: -0.00000011920929, z: -0.25249916}
+    boundsMax: {x: 0.99999833, y: 0.75000167, z: -0.079375446}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 58
+    rawTriangles: 58
+  - kit: factory
+    name: window_tall_small_02
+    family: insert
+    mesh: {fileID: 4300000, guid: 288cea372c5624825963657feecdd867, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 1.3466637, y: 3.000001, z: 0.06666668}
+    boundsMin: {x: -0.67333746, y: -0.0000009536743, z: -0.18666667}
+    boundsMax: {x: 0.67332625, y: 3, z: -0.12}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.000004529953, y: 1.4999905, z: -0.16766667}
+      size: {x: 1.2766689, y: 2.929514}
+    triangles: 928
+    rawTriangles: 1024
+  - kit: factory
+    name: window_tall_small_04
+    family: insert
+    mesh: {fileID: 4300000, guid: 4f80b2eb7404f48cfab1665bff19dfb1, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 1.3466663, y: 2.6248918, z: 0.066697344}
+    boundsMin: {x: -0.67333984, y: 0, z: -0.18669736}
+    boundsMax: {x: 0.6733265, y: 2.6248918, z: -0.12000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.000004529953, y: 1.3118129, z: -0.16766669}
+      size: {x: 1.2766689, y: 2.5541239}
+    triangles: 912
+    rawTriangles: 1002
+  - kit: factory
+    name: window_tall_small_06
+    family: insert
+    mesh: {fileID: 4300000, guid: f5fbf58223e724dc4a797554e781c9dd, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 2.0355768, y: 0.15198636, z: 0.26778677}
+    boundsMin: {x: -1.0177903, y: 0.9802623, z: -0.1999999}
+    boundsMax: {x: 1.0177865, y: 1.1322486, z: 0.06778687}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 116
+    rawTriangles: 116
+  - kit: factory
+    name: window_centered_double_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 2e6310386e0c84ffca9af74cc7912aac, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.4099965, y: 1.0146928, z: 0.21666677}
+    boundsMin: {x: -1.1999981, y: 1.3403063, z: -0.18666667}
+    boundsMax: {x: 1.2099984, y: 2.354999, z: 0.030000106}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75000286, y: 1.8525004, z: -0.16766667}
+      size: {x: 0.62333846, y: 0.6850003}
+    - centre: {x: 0.74999714, y: 1.8525004, z: -0.16766667}
+      size: {x: 0.6233387, y: 0.6850003}
+    triangles: 728
+    rawTriangles: 760
+  - kit: factory
+    name: window_centered_double_04
+    family: insert
+    mesh: {fileID: 4300000, guid: 5cf6e2103f9cf4aa3ab2917c78ec4e23, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.4099965, y: 0.65719366, z: 0.21666677}
+    boundsMin: {x: -1.1999981, y: 1.6978064, z: -0.18666667}
+    boundsMax: {x: 1.2099984, y: 2.355, z: 0.030000106}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.7500028, y: 2.0312495, z: -0.16766667}
+      size: {x: 0.62333834, y: 0.32750022}
+    - centre: {x: 0.74999714, y: 2.0312495, z: -0.16766667}
+      size: {x: 0.62333846, y: 0.32750022}
+    triangles: 616
+    rawTriangles: 632
+  - kit: factory
+    name: window_centered_double_01
+    family: insert
+    mesh: {fileID: 4300000, guid: 58dff89723c254c55b65cfd46c4104cb, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.4099965, y: 1.7446928, z: 0.21666677}
+    boundsMin: {x: -1.1999981, y: 0.5903063, z: -0.18666668}
+    boundsMax: {x: 1.2099984, y: 2.334999, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75000286, y: 1.4699998, z: -0.16766669}
+      size: {x: 0.62333846, y: 1.4200007}
+    - centre: {x: 0.74999714, y: 1.4699998, z: -0.16766669}
+      size: {x: 0.6233387, y: 1.4200007}
+    triangles: 984
+    rawTriangles: 1048
+  - kit: factory
+    name: window_centered_double_02
+    family: insert
+    mesh: {fileID: 4300000, guid: be89ba7514a2947f6a350beb347e47ae, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.4099965, y: 1.3771939, z: 0.21666677}
+    boundsMin: {x: -1.1999981, y: 0.95780563, z: -0.18666668}
+    boundsMax: {x: 1.2099984, y: 2.3349996, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75000286, y: 1.6587493, z: -0.16766669}
+      size: {x: 0.62333846, y: 1.0625004}
+    - centre: {x: 0.74999714, y: 1.6587493, z: -0.16766669}
+      size: {x: 0.6233387, y: 1.0625004}
+    triangles: 856
+    rawTriangles: 904
+  - kit: factory
+    name: window_offset_small_06
+    family: insert
+    mesh: {fileID: 4300000, guid: 49ed0cd2b26ec4679bf3c1b2afc5ea9d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.0146928, z: 0.21666677}
+    boundsMin: {x: 0.30000174, y: 1.3403063, z: -0.18666668}
+    boundsMax: {x: 1.2099984, y: 2.354999, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.74999714, y: 1.8525004, z: -0.16766669}
+      size: {x: 0.6233386, y: 0.6850003}
+    triangles: 364
+    rawTriangles: 380
+  - kit: factory
+    name: window_offset_small_08
+    family: insert
+    mesh: {fileID: 4300000, guid: 757b7c17d444f41ac85a6429f82018e1, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 0.65719366, z: 0.21666677}
+    boundsMin: {x: 0.30000174, y: 1.6978064, z: -0.18666668}
+    boundsMax: {x: 1.2099984, y: 2.355, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.74999714, y: 2.0312495, z: -0.16766669}
+      size: {x: 0.62333846, y: 0.32750022}
+    triangles: 308
+    rawTriangles: 316
+  - kit: factory
+    name: window_offset_small_02
+    family: insert
+    mesh: {fileID: 4300000, guid: ea08b7d8f269841bba523f13638208af, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.7446928, z: 0.21666677}
+    boundsMin: {x: 0.30000174, y: 0.5903063, z: -0.18666668}
+    boundsMax: {x: 1.2099984, y: 2.334999, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.74999714, y: 1.4699998, z: -0.16766669}
+      size: {x: 0.6233386, y: 1.4200007}
+    triangles: 492
+    rawTriangles: 524
+  - kit: factory
+    name: window_offset_small_04
+    family: insert
+    mesh: {fileID: 4300000, guid: 47bf7e2e135f244999ce7427bc9d17b0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.3771939, z: 0.21666677}
+    boundsMin: {x: 0.30000174, y: 0.95780563, z: -0.18666668}
+    boundsMax: {x: 1.2099984, y: 2.3349996, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: 0.74999714, y: 1.6587493, z: -0.16766669}
+      size: {x: 0.6233386, y: 1.0625004}
+    triangles: 428
+    rawTriangles: 452
+  - kit: factory
+    name: window_offset_small_05
+    family: insert
+    mesh: {fileID: 4300000, guid: 62effb89471884f0ea5305c221037576, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.0146928, z: 0.21666677}
+    boundsMin: {x: -1.1999983, y: 1.3403063, z: -0.18666668}
+    boundsMax: {x: -0.29000163, y: 2.354999, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75000286, y: 1.8525004, z: -0.16766669}
+      size: {x: 0.62333846, y: 0.6850003}
+    triangles: 364
+    rawTriangles: 380
+  - kit: factory
+    name: window_offset_small_07
+    family: insert
+    mesh: {fileID: 4300000, guid: e2499f1aca3cf443994809acc199fda0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 0.65719366, z: 0.21666677}
+    boundsMin: {x: -1.1999983, y: 1.6978064, z: -0.18666668}
+    boundsMax: {x: -0.29000163, y: 2.355, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.7500028, y: 2.0312495, z: -0.16766669}
+      size: {x: 0.62333834, y: 0.32750022}
+    triangles: 308
+    rawTriangles: 316
+  - kit: factory
+    name: window_offset_small_01
+    family: insert
+    mesh: {fileID: 4300000, guid: f5107215f0a574a7aab1fa4ee92d3200, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.7446928, z: 0.21666677}
+    boundsMin: {x: -1.1999983, y: 0.5903063, z: -0.18666668}
+    boundsMax: {x: -0.29000163, y: 2.334999, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75000286, y: 1.4699998, z: -0.16766669}
+      size: {x: 0.62333846, y: 1.4200007}
+    triangles: 492
+    rawTriangles: 524
+  - kit: factory
+    name: window_offset_small_03
+    family: insert
+    mesh: {fileID: 4300000, guid: 63f0aa2983b654b06b6dcbb7b4586b2e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 0.9099966, y: 1.3771939, z: 0.21666677}
+    boundsMin: {x: -1.1999983, y: 0.95780563, z: -0.18666668}
+    boundsMax: {x: -0.29000163, y: 2.3349996, z: 0.03000009}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes:
+    - centre: {x: -0.75000286, y: 1.6587493, z: -0.16766669}
+      size: {x: 0.62333846, y: 1.0625004}
+    triangles: 428
+    rawTriangles: 452
+  - kit: factory
+    name: dado_standard_corner_large_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 5b64eb37987424283b57d19b51db516d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - garage
+    size: {x: 3.1000032, y: 0.54999995, z: 3.1000028}
+    boundsMin: {x: -1.5000024, y: 0, z: -3.0000029}
+    boundsMax: {x: 1.6000009, y: 0.54999995, z: 0.099999905}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 30
+    rawTriangles: 30
+  - kit: factory
+    name: dado_end_02
+    family: dado
+    mesh: {fileID: 4300000, guid: 3ac1b8d0deee844d0b4d9bce8ef50728, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - garage
+    size: {x: 0.0999946, y: 0.55, z: 0.46000004}
+    boundsMin: {x: -0.09999785, y: -0.00000017881393, z: -0.36000013}
+    boundsMax: {x: -0.0000032484531, y: 0.54999983, z: 0.099999905}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 23
+    rawTriangles: 23
+  - kit: factory
+    name: dado_end_01
+    family: dado
+    mesh: {fileID: 4300000, guid: ab76ed12709114550af838473a539c5f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - garage
+    size: {x: 0.09999713, y: 0.55, z: 0.46000004}
+    boundsMin: {x: 0.0000015795231, y: -0.00000011920929, z: -0.36000013}
+    boundsMax: {x: 0.09999871, y: 0.5499999, z: 0.099999905}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 23
+    rawTriangles: 23
+  - kit: factory
+    name: dado_standard_standard_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 0b85b7490818346bbb2bc6b5c90f4bb8, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - garage
+    size: {x: 3.000001, y: 0.54999995, z: 0.10000049}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.00000055879354}
+    boundsMax: {x: 1.5000005, y: 0.54999995, z: 0.099999934}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 6
+    rawTriangles: 6
+  - kit: factory
+    name: dado_standard_corner_large_02
+    family: dado
+    mesh: {fileID: 4300000, guid: 8f7b63b4c4ffc45c58074361219c2a84, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - garage
+    size: {x: 3.0000024, y: 0.54999995, z: 3.0000057}
+    boundsMin: {x: -1.499996, y: 0.000000059604645, z: -3.0000036}
+    boundsMax: {x: 1.5000064, y: 0.55, z: 0.0000021457672}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 30
+    rawTriangles: 30
+  - kit: factory
+    name: dado_pier_corner_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 72a97a16baab94d9fbf52e5128e00579, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.4000063, y: 0.75000006, z: 0.3999998}
+    boundsMin: {x: -0.26999995, y: 0, z: -0.26999393}
+    boundsMax: {x: 0.13000634, y: 0.75000006, z: 0.13000587}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 222
+    rawTriangles: 222
+  - kit: factory
+    name: dado_pier_corner_02
+    family: dado
+    mesh: {fileID: 4300000, guid: 0099f9967579c4b90a901c2db396f204, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.4299937, y: 0.75000006, z: 0.4300061}
+    boundsMin: {x: -0.09999949, y: 0, z: -0.10000038}
+    boundsMax: {x: 0.3299942, y: 0.75000006, z: 0.3300057}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 209
+    rawTriangles: 209
+  - kit: factory
+    name: dado_pier_pedestal_01
+    family: dado
+    mesh: {fileID: 4300000, guid: 646d22e1f643749f9a6de30fcdd1096e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.3999999, y: 0.75, z: 0.23000002}
+    boundsMin: {x: -0.19999994, y: 0, z: -0.099999994}
+    boundsMax: {x: 0.19999994, y: 0.75, z: 0.13000003}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 134
+    rawTriangles: 134
+  - kit: factory
+    name: cornice03_standard_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: b4c7a890c948b48b191027a70f40b3a2, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 2.9999967, y: 0.1246927, z: 0.17624958}
+    boundsMin: {x: -1.4999983, y: -0.024692707, z: -0.14624958}
+    boundsMax: {x: 1.4999983, y: 0.099999994, z: 0.030000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 144
+    rawTriangles: 144
+  - kit: factory
+    name: cornice03_standard_corner_large_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 1cd92411a68b84cb89e21506ab5123b6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 3.0299983, y: 0.12469269, z: 3.0299983}
+    boundsMin: {x: -1.4999983, y: -0.0246927, z: -2.9999983}
+    boundsMax: {x: 1.53, y: 0.099999994, z: 0.029999971}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 198
+    rawTriangles: 198
+  - kit: factory
+    name: cornice03_standard_corner_large_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: 1d7abf8a7a06843608fdaebb1ad2de97, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 726142a32589546d495b56e1e5794647, type: 2}
+    slots:
+    - windows
+    size: {x: 3.176248, y: 0.1246927, z: 3.1462479}
+    boundsMin: {x: -1.6762497, y: -0.024692707, z: -3.1462495}
+    boundsMax: {x: 1.4999983, y: 0.099999994, z: -0.00000166893}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 198
+    rawTriangles: 198
+  - kit: factory
+    name: cornice01_standard_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 5bee6f99ff1a64e338a01c31b4507bc0, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0000072, y: 0.15198554, z: 0.16819985}
+    boundsMin: {x: -1.5000036, y: 0.00026220083, z: -0.10041344}
+    boundsMax: {x: 1.5000036, y: 0.15224774, z: 0.06778641}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 48
+    rawTriangles: 48
+  - kit: factory
+    name: cornice01_standard_corner_large_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: f9b9d08039b7149c8a2ee67e9d73f829, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0677876, y: 0.15198553, z: 3.06779}
+    boundsMin: {x: -1.5, y: 0.0002631545, z: -3}
+    boundsMax: {x: 1.5677876, y: 0.15224868, z: 0.06779003}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 144
+    rawTriangles: 144
+  - kit: factory
+    name: cornice01_pier_standard_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: e5800506c4d154608af0a64c2ee0bcf1, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.43558154, y: 0.15198553, z: 0.16778812}
+    boundsMin: {x: -0.21779458, y: 0.0002631545, z: -0.02000001}
+    boundsMax: {x: 0.21778695, y: 0.15224868, z: 0.1477881}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 188
+    rawTriangles: 188
+  - kit: factory
+    name: cornice01_pier_corner_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: e31968a03223e413280c6acd2018311f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.36779815, y: 0.13874032, z: 0.36778688}
+    boundsMin: {x: -0.020006329, y: 0.0002631545, z: -0.019999892}
+    boundsMax: {x: 0.34779182, y: 0.13900347, z: 0.347787}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 146
+    rawTriangles: 146
+  - kit: factory
+    name: cornice01_end_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: 126df7089f61e48c9978085893cd5708, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.21778321, y: 0.15198553, z: 0.16778812}
+    boundsMin: {x: 0.0000037401915, y: 0.00026363134, z: -0.10041346}
+    boundsMax: {x: 0.21778695, y: 0.15224916, z: 0.06737466}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 94
+    rawTriangles: 94
+  - kit: factory
+    name: cornice01_end_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: 6724e11e0806547f7a4f6d2565dbaa08, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.21780163, y: 0.15198553, z: 0.16778812}
+    boundsMin: {x: -0.21779458, y: 0.0002631545, z: -0.10041346}
+    boundsMax: {x: 0.0000070482492, y: 0.15224868, z: 0.06737466}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 94
+    rawTriangles: 94
+  - kit: factory
+    name: cornice01_pier_corner_01
+    family: cornice
+    mesh: {fileID: 4300000, guid: fb2142afbdf744c7ba2c1720fe50791f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.4355833, y: 0.15198553, z: 0.43557504}
+    boundsMin: {x: -0.2877943, y: 0.0002631545, z: -0.28778693}
+    boundsMax: {x: 0.147789, y: 0.15224868, z: 0.1477881}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 284
+    rawTriangles: 284
+  - kit: factory
+    name: cornice01_standard_corner_large_02
+    family: cornice
+    mesh: {fileID: 4300000, guid: 32ab2ce5fbbe04f21b5d75d946cc655c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0999994, y: 0.15198553, z: 3.1000028}
+    boundsMin: {x: -1.5999994, y: 0.0002631545, z: -3.0999992}
+    boundsMax: {x: 1.5, y: 0.15224868, z: 0.0000035762787}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 144
+    rawTriangles: 144
+  - kit: factory
+    name: crown_standard_standard_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 7d39655c2b3564940b7bd4cdcf7fd1bf, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3, y: 0.3200002, z: 0.13}
+    boundsMin: {x: -1.5, y: -0.0000003874302, z: 0}
+    boundsMax: {x: 1.5, y: 0.3199998, z: 0.13}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 32
+    rawTriangles: 32
+  - kit: factory
+    name: crown_end_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 645c76bd3339b422cbada664dac77304, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.22999996, y: 0.3200002, z: 0.32999998}
+    boundsMin: {x: 0.000000029802322, y: 0.00000008940697, z: -0.19999999}
+    boundsMax: {x: 0.22999999, y: 0.3200003, z: 0.13}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 160
+    rawTriangles: 160
+  - kit: factory
+    name: crown_end_02
+    family: crown
+    mesh: {fileID: 4300000, guid: 123b178f3d3a643c9832a72c087fbb3d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.22999996, y: 0.3200002, z: 0.32999998}
+    boundsMin: {x: -0.23000762, y: -0.0000003874302, z: -0.19999999}
+    boundsMax: {x: -0.000007659197, y: 0.3199998, z: 0.13}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 160
+    rawTriangles: 160
+  - kit: factory
+    name: crown_standard_corner_large_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 91d3590bd74744fbda2612c3ff355f58, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.13, y: 0.3200002, z: 3.13}
+    boundsMin: {x: -1.5, y: -0.0000003874302, z: -3}
+    boundsMax: {x: 1.6300001, y: 0.3199998, z: 0.13000011}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 160
+    rawTriangles: 160
+  - kit: factory
+    name: crown_standard_corner_large_02
+    family: crown
+    mesh: {fileID: 4300000, guid: 4f8eedb44b4714a819f6fa5a36147e09, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 3.0000038, y: 0.3200002, z: 3.0000038}
+    boundsMin: {x: -1.5000038, y: -0.0000003874302, z: -3}
+    boundsMax: {x: 1.5, y: 0.3199998, z: 0.0000038146973}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 160
+    rawTriangles: 160
+  - kit: factory
+    name: crown_pier_corner_01
+    family: crown
+    mesh: {fileID: 4300000, guid: be3821077110a48b086149878c574901, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.5599998, y: 0.32346818, z: 0.55999976}
+    boundsMin: {x: -0.3499998, y: -0.0000003874302, z: -0.3499998}
+    boundsMax: {x: 0.21000002, y: 0.3234678, z: 0.20999998}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 537
+    rawTriangles: 537
+  - kit: factory
+    name: crown_pier_corner_02
+    family: crown
+    mesh: {fileID: 4300000, guid: b13e837f2d8804d0099587491fd2e1e6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.4099962, y: 0.32346818, z: 0.40999973}
+    boundsMin: {x: 0.0000035762787, y: -0.0000003874302, z: 0.000000059604645}
+    boundsMax: {x: 0.4099998, y: 0.3234678, z: 0.4099998}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 405
+    rawTriangles: 405
+  - kit: factory
+    name: crown_pier_pedestal_01
+    family: crown
+    mesh: {fileID: 4300000, guid: 5cb32a657d90449c7b0cf20dd3a41f16, type: 2}
+    materials:
+    - {fileID: 2100000, guid: b2fc5d23635524b96aeb1063dcc9299b, type: 2}
+    slots:
+    - trim_01
+    size: {x: 0.5599996, y: 0.32346818, z: 0.20999989}
+    boundsMin: {x: -0.2799998, y: -0.0000003874302, z: -0.00000044703484}
+    boundsMax: {x: 0.2799998, y: 0.3234678, z: 0.20999944}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 310
+    rawTriangles: 310
+  - kit: factory
+    name: wall_standard_standard_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 03e7c89d0db344c7cabbd946b2f9cb32, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 3, z: 0}
+    boundsMin: {x: -1.5, y: 0, z: 0}
+    boundsMax: {x: 1.5, y: 3, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 2
+    rawTriangles: 1152
+  - kit: factory
+    name: wall_window_tall_large_05
+    family: wall
+    mesh: {fileID: 4300000, guid: 984de47c6a5f544d5a353c6af495f382, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 2.999998, z: 0.30000004}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.28500003}
+    boundsMax: {x: 1.5000005, y: 2.999998, z: 0.0150000155}
+    insert: window_tall_large_05
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.5000007
+      y: 0
+      width: 3.0000014
+      height: 2.6249962
+    ownReveals: 1
+    panes: []
+    triangles: 897
+    rawTriangles: 1924
+  - kit: factory
+    name: wall_window_centered_large_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 43d3b00e6b7684c6f82ce71187f714f2, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000038, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0, z: -0.2}
+    boundsMax: {x: 1.5000038, y: 2.9999995, z: 0}
+    insert: window_centered_large_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0099981
+      y: 0.65499955
+      width: 2.02
+      height: 1.5799999
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1256
+  - kit: factory
+    name: wall_window_centered_medium_01
+    family: wall
+    mesh: {fileID: 4300000, guid: c34ef559659064a219c00142d10af7b2, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.9999914, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.4999995, y: 0, z: -0.2}
+    boundsMax: {x: 1.4999919, y: 2.9999995, z: 0}
+    insert: window_centered_medium_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.68333125
+      y: 0.65499955
+      width: 1.3666549
+      height: 1.5799999
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1316
+  - kit: factory
+    name: wall_window_centered_large_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 27c40bc0912214530ad62da552b845a9, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000038, y: 2.999999, z: 0.25}
+    boundsMin: {x: -1.5, y: 0, z: -0.235}
+    boundsMax: {x: 1.5000038, y: 2.999999, z: 0.015000001}
+    insert: window_centered_large_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.01
+      y: 0.55
+      width: 2.0200038
+      height: 1.5602112
+    ownReveals: 1
+    panes: []
+    triangles: 441
+    rawTriangles: 1540
+  - kit: factory
+    name: wall_window_centered_medium_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 9128e7720630d44a19e77c1631447c8b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000076, y: 2.999999, z: 0.25000048}
+    boundsMin: {x: -1.5000076, y: 0, z: -0.235}
+    boundsMax: {x: 1.5, y: 2.999999, z: 0.015000477}
+    insert: window_centered_medium_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.6833437
+      y: 0.55
+      width: 1.3666797
+      height: 1.5602646
+    ownReveals: 1
+    panes: []
+    triangles: 389
+    rawTriangles: 1584
+  - kit: factory
+    name: wall_window_centered_small_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 3439c9ba1b61f439b8a2d8b6afb4c6e8, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.2}
+    boundsMax: {x: 1.5, y: 3, z: 0}
+    insert: window_centered_small_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.35666633
+      y: 1.0324986
+      width: 0.71333265
+      height: 1.2025013
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1344
+  - kit: factory
+    name: wall_window_centered_small_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 730aee225c4d246869f3dd035d8b61d6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0, z: -0.2}
+    boundsMax: {x: 1.5, y: 2.9999995, z: 0}
+    insert: window_centered_small_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.35666633
+      y: 0.65499955
+      width: 0.7133422
+      height: 1.5799999
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1356
+  - kit: factory
+    name: wall_window_centered_large_05
+    family: wall
+    mesh: {fileID: 4300000, guid: 070d53113e92f4b6e8979d545279f60e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000038, y: 2.999999, z: 0.25}
+    boundsMin: {x: -1.5, y: 0, z: -0.235}
+    boundsMax: {x: 1.5000038, y: 2.999999, z: 0.015000001}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.01
+      y: 0.55
+      width: 2.0200038
+      height: 1.5602112
+    ownReveals: 1
+    panes: []
+    triangles: 443
+    rawTriangles: 2044
+  - kit: factory
+    name: wall_window_centered_medium_05
+    family: wall
+    mesh: {fileID: 4300000, guid: 26dc3df76dfd04ba0b910e3209d4f448, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000076, y: 2.999999, z: 0.25000048}
+    boundsMin: {x: -1.5000076, y: 0.0000009536743, z: -0.235}
+    boundsMax: {x: 1.5, y: 3, z: 0.015000477}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.6833437
+      y: 0.55000097
+      width: 1.3666797
+      height: 1.5602646
+    ownReveals: 1
+    panes: []
+    triangles: 391
+    rawTriangles: 1920
+  - kit: factory
+    name: wall_window_tall_large_06
+    family: wall
+    mesh: {fileID: 4300000, guid: 2f317fca04e1f412ebb28fe0b13f9817, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 3.0000005, z: 0.16999997}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.16999996}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0.000000014901161}
+    insert: window_tall_large_06
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.4177879
+      y: 0.9802623
+      width: 2.8355722
+      height: 0.15198636
+    ownReveals: 1
+    panes: []
+    triangles: 122
+    rawTriangles: 2000
+  - kit: factory
+    name: wall_window_tall_large_010
+    family: wall
+    mesh: {fileID: 4300000, guid: 5206b111fe0334416b00891a2b1caeae, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 2.999998, z: 0.30000004}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.28500003}
+    boundsMax: {x: 1.5000005, y: 2.999998, z: 0.0150000155}
+    insert: window_tall_large_010
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.5000007
+      y: 0
+      width: 3.0000014
+      height: 0.7500018
+    ownReveals: 1
+    panes: []
+    triangles: 927
+    rawTriangles: 2500
+  - kit: factory
+    name: wall_window_tall_large_08
+    family: wall
+    mesh: {fileID: 4300000, guid: 1a665caa74ead49babc386c503fb5876, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 3.0000002, z: 0.16999994}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.16999994}
+    boundsMax: {x: 1.5000005, y: 3.0000002, z: 0}
+    insert: window_tall_large_08
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.5000007
+      y: 0
+      width: 3.0000014
+      height: 0.7500018
+    ownReveals: 1
+    panes: []
+    triangles: 110
+    rawTriangles: 1800
+  - kit: factory
+    name: wall_window_tall_large_07
+    family: wall
+    mesh: {fileID: 4300000, guid: 0b18f0ac5a3bf4285b8d158d65dd8fd2, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 3.0000005, z: 0.16999994}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.16999994}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 56
+    rawTriangles: 2016
+  - kit: factory
+    name: wall_window_tall_large_01
+    family: wall
+    mesh: {fileID: 4300000, guid: cf44c9c8ed31f4c09a56991a9d93ba2d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 3.0000005, z: 0.16999997}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.16999996}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0.000000014901161}
+    insert: window_tall_large_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.4177879
+      y: 0.9802623
+      width: 2.8355722
+      height: 2.0197377
+    ownReveals: 1
+    panes: []
+    triangles: 148
+    rawTriangles: 1352
+  - kit: factory
+    name: wall_window_tall_large_03
+    family: wall
+    mesh: {fileID: 4300000, guid: dd9d5183b61c747d99e2392a063a63c5, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 3.0000014, z: 0.17000003}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.17000003}
+    boundsMax: {x: 1.5000005, y: 3.0000014, z: 0}
+    insert: window_tall_large_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.5000007
+      y: 0
+      width: 3.0000014
+      height: 3
+    ownReveals: 1
+    panes: []
+    triangles: 112
+    rawTriangles: 1152
+  - kit: factory
+    name: wall_window_tall_large_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 5043016edc10a4a0ea87f6e943c518ce, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 3.0000005, z: 0.16999994}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.16999994}
+    boundsMax: {x: 1.5000005, y: 3.0000005, z: 0}
+    insert: window_tall_large_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.9999995
+      y: 0
+      width: 2.0000033
+      height: 3
+    ownReveals: 1
+    panes: []
+    triangles: 60
+    rawTriangles: 1152
+  - kit: factory
+    name: wall_window_tall_large_04
+    family: wall
+    mesh: {fileID: 4300000, guid: 435b37796b62c467881e85d31bcde0ad, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 2.999998, z: 0.30000004}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.28500003}
+    boundsMax: {x: 1.5000005, y: 2.999998, z: 0.0150000155}
+    insert: window_tall_large_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0000011
+      y: 0.00000011920929
+      width: 2.0000048
+      height: 2.6249957
+    ownReveals: 1
+    panes: []
+    triangles: 887
+    rawTriangles: 1924
+  - kit: factory
+    name: wall_window_tall_large_09
+    family: wall
+    mesh: {fileID: 4300000, guid: 4e616ed113ab24ccda2fcbcd8b1b296f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000005, y: 2.999998, z: 0.30000004}
+    boundsMin: {x: -1.5000002, y: 0, z: -0.28500003}
+    boundsMax: {x: 1.5000002, y: 2.999998, z: 0.0150000155}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 895
+    rawTriangles: 2716
+  - kit: factory
+    name: wall_window_tall_small_05
+    family: wall
+    mesh: {fileID: 4300000, guid: 669452cdfe05f4bdcb214f442d7d585d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 2.999998, z: 0.30000052}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.28500003}
+    boundsMax: {x: 1.5000005, y: 2.999998, z: 0.015000492}
+    insert: window_tall_small_05
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0000026
+      y: 0
+      width: 2.000001
+      height: 2.6248908
+    ownReveals: 1
+    panes: []
+    triangles: 1424
+    rawTriangles: 2092
+  - kit: factory
+    name: wall_window_tall_small_010
+    family: wall
+    mesh: {fileID: 4300000, guid: b3a80ff3116dc4594b6881419ccae0d5, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.000001, y: 2.999998, z: 0.30000052}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.28500003}
+    boundsMax: {x: 1.5000005, y: 2.999998, z: 0.015000492}
+    insert: window_tall_small_010
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0000026
+      y: 0
+      width: 2.000001
+      height: 0.75000167
+    ownReveals: 1
+    panes: []
+    triangles: 1428
+    rawTriangles: 2476
+  - kit: factory
+    name: wall_window_tall_small_03
+    family: wall
+    mesh: {fileID: 4300000, guid: 0e2bf0c7302864e38a25ff9bb7351a6e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000005, y: 3.0000014, z: 0.17000002}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.17000002}
+    boundsMax: {x: 1.5, y: 3.0000014, z: 0}
+    insert: window_tall_small_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0000026
+      y: 0
+      width: 2.000001
+      height: 2.9999995
+    ownReveals: 1
+    panes: []
+    triangles: 84
+    rawTriangles: 1440
+  - kit: factory
+    name: wall_window_tall_small_08
+    family: wall
+    mesh: {fileID: 4300000, guid: 359a32a3ad9cd4f4b990ec7de655cb01, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000005, y: 3.0000014, z: 0.17000002}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.17000002}
+    boundsMax: {x: 1.5, y: 3.0000014, z: 0}
+    insert: window_tall_small_08
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0000026
+      y: 0
+      width: 2.000001
+      height: 0.75000167
+    ownReveals: 1
+    panes: []
+    triangles: 84
+    rawTriangles: 1872
+  - kit: factory
+    name: wall_window_tall_small_06
+    family: wall
+    mesh: {fileID: 4300000, guid: 7f00c0c858bd745d7ae89a16d2e4a568, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 3.0000005, z: 0.17}
+    boundsMin: {x: -1.5, y: 0, z: -0.16999999}
+    boundsMax: {x: 1.5, y: 3.0000005, z: 0.000000014901161}
+    insert: window_tall_small_06
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0177902
+      y: 0.9802623
+      width: 2.0355768
+      height: 0.15198636
+    ownReveals: 1
+    panes: []
+    triangles: 139
+    rawTriangles: 1916
+  - kit: factory
+    name: wall_window_tall_small_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 3f77a7e44f7b84b59879ac06062f85d2, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 3.0000005, z: 0.17}
+    boundsMin: {x: -1.5, y: 0, z: -0.16999999}
+    boundsMax: {x: 1.5, y: 3.0000005, z: 0.000000014901161}
+    insert: window_tall_small_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0177902
+      y: 0.9802623
+      width: 2.0355768
+      height: 2.0197377
+    ownReveals: 1
+    panes: []
+    triangles: 144
+    rawTriangles: 1484
+  - kit: factory
+    name: wall_window_tall_small_02
+    family: wall
+    mesh: {fileID: 4300000, guid: e142f9d70bbf04e44ab78cf2082fdea4, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.9999852, y: 3, z: 0.16999997}
+    boundsMin: {x: -1.5000005, y: 0, z: -0.16999996}
+    boundsMax: {x: 1.4999847, y: 3, z: 0.000000014901161}
+    insert: window_tall_small_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.67333746
+      y: 0
+      width: 1.346664
+      height: 3
+    ownReveals: 1
+    panes: []
+    triangles: 62
+    rawTriangles: 1440
+  - kit: factory
+    name: wall_window_tall_small_07
+    family: wall
+    mesh: {fileID: 4300000, guid: 0eab4eaf48c17468fac694892bd3f682, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.9999852, y: 3.0000005, z: 0.16999997}
+    boundsMin: {x: -1.5000005, y: -0.00000047683716, z: -0.16999996}
+    boundsMax: {x: 1.4999847, y: 3, z: 0.000000014901161}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 78
+    rawTriangles: 2016
+  - kit: factory
+    name: wall_window_tall_small_04
+    family: wall
+    mesh: {fileID: 4300000, guid: 0ebaa558438a545a4828226ca82dfde7, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.99999, y: 2.9999986, z: 0.30000052}
+    boundsMin: {x: -1.5000048, y: 0.00000047683716, z: -0.28500003}
+    boundsMax: {x: 1.4999852, y: 2.999999, z: 0.015000492}
+    insert: window_tall_small_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.67333984
+      y: 0
+      width: 1.3466663
+      height: 2.6248918
+    ownReveals: 1
+    panes: []
+    triangles: 1414
+    rawTriangles: 2092
+  - kit: factory
+    name: wall_window_tall_small_09
+    family: wall
+    mesh: {fileID: 4300000, guid: 92c24374c7a3e45bd81fa52d949b37ef, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.99999, y: 3, z: 0.30000052}
+    boundsMin: {x: -1.5000048, y: -0.0000009536743, z: -0.28500003}
+    boundsMax: {x: 1.4999852, y: 2.999999, z: 0.015000492}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 1408
+    rawTriangles: 2620
+  - kit: factory
+    name: wall_window_centered_medium_03
+    family: wall
+    mesh: {fileID: 4300000, guid: 77efd2c53c1dc43bfa822679fd329f52, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_centered_medium_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.6833236
+      y: 1.405
+      width: 1.3666625
+      height: 0.8449998
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1340
+  - kit: factory
+    name: wall_window_centered_large_03
+    family: wall
+    mesh: {fileID: 4300000, guid: c64bb47c25b06422f8a93aad72291675, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_centered_large_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.0099981
+      y: 1.405
+      width: 2.020001
+      height: 0.8449998
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1352
+  - kit: factory
+    name: wall_window_centered_medium_04
+    family: wall
+    mesh: {fileID: 4300000, guid: aa5cd888dd286476bbcfb5a1cb02ed8b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000076, y: 3, z: 0.25000048}
+    boundsMin: {x: -1.5, y: 0, z: -0.23499998}
+    boundsMax: {x: 1.5000076, y: 3, z: 0.015000492}
+    insert: window_centered_medium_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.6999991
+      y: 1.2203064
+      width: 1.3999946
+      height: 0.879585
+    ownReveals: 1
+    panes: []
+    triangles: 1390
+    rawTriangles: 1572
+  - kit: factory
+    name: wall_window_centered_large_04
+    family: wall
+    mesh: {fileID: 4300000, guid: dd05b767dd96f4f4abf9d4a41c741f25, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 3, z: 0.25}
+    boundsMin: {x: -1.5, y: 0, z: -0.23499998}
+    boundsMax: {x: 1.5, y: 3, z: 0.0150000155}
+    insert: window_centered_large_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.01
+      y: 1.3000001
+      width: 2.0200038
+      height: 0.81021106
+    ownReveals: 1
+    panes: []
+    triangles: 411
+    rawTriangles: 1596
+  - kit: factory
+    name: wall_window_centered_medium_06
+    family: wall
+    mesh: {fileID: 4300000, guid: 2e9b40aa6bf9b4192a9f105e7698d096, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000076, y: 3, z: 0.25000048}
+    boundsMin: {x: -1.5, y: 0, z: -0.23499998}
+    boundsMax: {x: 1.5000076, y: 3, z: 0.015000492}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 1392
+    rawTriangles: 1764
+  - kit: factory
+    name: wall_window_centered_large_06
+    family: wall
+    mesh: {fileID: 4300000, guid: c1e99846af6ce490097b111f46a8ce2e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 3, z: 0.25}
+    boundsMin: {x: -1.5, y: 0, z: -0.23499998}
+    boundsMax: {x: 1.5, y: 3, z: 0.0150000155}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.01
+      y: 1.3000001
+      width: 2.0200038
+      height: 0.81021106
+    ownReveals: 1
+    panes: []
+    triangles: 413
+    rawTriangles: 1884
+  - kit: factory
+    name: wall_window_centered_small_04
+    family: wall
+    mesh: {fileID: 4300000, guid: 780e8ec33467c4d3ea6270144423ebb3, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_centered_small_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.35666633
+      y: 1.7724998
+      width: 0.7133422
+      height: 0.47749996
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1320
+  - kit: factory
+    name: wall_window_centered_small_03
+    family: wall
+    mesh: {fileID: 4300000, guid: 901df877971ca4786924bbc09d6b4a13, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_centered_small_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -0.35666633
+      y: 1.405
+      width: 0.7133422
+      height: 0.8449998
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1332
+  - kit: factory
+    name: wall_window_centered_double_02
+    family: wall
+    mesh: {fileID: 4300000, guid: f9974c1ad96d34893898ce103eaaa9e8, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.2}
+    boundsMax: {x: 1.5, y: 3, z: 0}
+    insert: window_centered_double_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 1.0324986
+      width: 0.71333265
+      height: 1.2025013
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 1.0324986
+      width: 0.71333265
+      height: 1.2025013
+    ownReveals: 1
+    panes: []
+    triangles: 142
+    rawTriangles: 1536
+  - kit: factory
+    name: wall_window_centered_double_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 9f68e4ae34bf546b1885a7d1df7b09a1, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.9999998, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.4999998, y: 0, z: -0.2}
+    boundsMax: {x: 1.5, y: 2.9999995, z: 0}
+    insert: window_centered_double_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 0.65499955
+      width: 0.7133422
+      height: 1.5799999
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 0.65499955
+      width: 0.7133422
+      height: 1.5799999
+    ownReveals: 1
+    panes: []
+    triangles: 142
+    rawTriangles: 1560
+  - kit: factory
+    name: wall_window_centered_double_04
+    family: wall
+    mesh: {fileID: 4300000, guid: 3f0975473c09e4c4880eb4fe9faf8f4a, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_centered_double_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 1.7724998
+      width: 0.7133422
+      height: 0.47749996
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 1.7724998
+      width: 0.7133422
+      height: 0.47749996
+    ownReveals: 1
+    panes: []
+    triangles: 142
+    rawTriangles: 1488
+  - kit: factory
+    name: wall_window_centered_double_03
+    family: wall
+    mesh: {fileID: 4300000, guid: 400a09dd448264814aa2440f7242ccb6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_centered_double_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 1.405
+      width: 0.7133422
+      height: 0.8449998
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 1.405
+      width: 0.7133422
+      height: 0.8449998
+    ownReveals: 1
+    panes: []
+    triangles: 142
+    rawTriangles: 1509
+  - kit: factory
+    name: wall_window_offset_small_02
+    family: wall
+    mesh: {fileID: 4300000, guid: 8b71ab49bae9d4ff2acfa0f581af9f87, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 2.9999995, z: 0.000000014901161}
+    insert: window_offset_small_02
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 0.65499955
+      width: 0.7133422
+      height: 1.5799999
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1356
+  - kit: factory
+    name: wall_window_offset_small_04
+    family: wall
+    mesh: {fileID: 4300000, guid: 5124edc0329854bca93a8ad857693abf, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_offset_small_04
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 1.0324986
+      width: 0.71333265
+      height: 1.2025013
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1344
+  - kit: factory
+    name: wall_window_offset_small_06
+    family: wall
+    mesh: {fileID: 4300000, guid: fd976631543f64177a957fbe06621df6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_offset_small_06
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 1.405
+      width: 0.7133422
+      height: 0.8449998
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1332
+  - kit: factory
+    name: wall_window_offset_small_08
+    family: wall
+    mesh: {fileID: 4300000, guid: 08b767d6f6c984fe1ae9dae8d726c497, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_offset_small_08
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: 0.39333367
+      y: 1.7724998
+      width: 0.7133422
+      height: 0.47749996
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1320
+  - kit: factory
+    name: wall_window_offset_small_03
+    family: wall
+    mesh: {fileID: 4300000, guid: 36b8e8974e34d48c49b0b896d3278afc, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.2}
+    boundsMax: {x: 1.5, y: 3, z: 0}
+    insert: window_offset_small_03
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 1.0324986
+      width: 0.71333265
+      height: 1.2025013
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1344
+  - kit: factory
+    name: wall_window_offset_small_01
+    family: wall
+    mesh: {fileID: 4300000, guid: 1cdf4da779cc642798d07be033469006, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 2.9999998, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.4999998, y: 0, z: -0.2}
+    boundsMax: {x: 1.5, y: 2.9999995, z: 0}
+    insert: window_offset_small_01
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 0.65499955
+      width: 0.7133422
+      height: 1.5799999
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1356
+  - kit: factory
+    name: wall_window_offset_small_07
+    family: wall
+    mesh: {fileID: 4300000, guid: 49ad473452fb74c07a3f216e837547cb, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_offset_small_07
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 1.7724998
+      width: 0.7133422
+      height: 0.47749996
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1320
+  - kit: factory
+    name: wall_window_offset_small_05
+    family: wall
+    mesh: {fileID: 4300000, guid: da6e745a8e98a4615ac3e18628ea33ca, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 2.9999995, z: 0.2}
+    boundsMin: {x: -1.5, y: 0.00000047683716, z: -0.19999999}
+    boundsMax: {x: 1.5, y: 3, z: 0.000000014901161}
+    insert: window_offset_small_05
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings:
+    - serializedVersion: 2
+      x: -1.1066663
+      y: 1.405
+      width: 0.7133422
+      height: 0.8449998
+    ownReveals: 1
+    panes: []
+    triangles: 72
+    rawTriangles: 1332
+  - kit: factory
+    name: wall_standard_corner_large_01
+    family: corner
+    mesh: {fileID: 4300000, guid: bbb19b5eadc31486385b59a2236a45de, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3, y: 3, z: 3}
+    boundsMin: {x: -1.5, y: 0, z: -3}
+    boundsMax: {x: 1.5, y: 3, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 8
+    rawTriangles: 2400
+  - kit: factory
+    name: wall_standard_corner_large_02
+    family: corner
+    mesh: {fileID: 4300000, guid: 753f598a7a2124844a5bb67676dfe12c, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 3.0000002, y: 3, z: 3}
+    boundsMin: {x: -1.5, y: 0, z: -3}
+    boundsMax: {x: 1.5000002, y: 3, z: 0}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 8
+    rawTriangles: 2400
+  - kit: factory
+    name: wall_pier_corner_01
+    family: pier
+    mesh: {fileID: 4300000, guid: 3e5c5b88452aa4d21b187ede831a70a6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 0.30000138, y: 3, z: 0.29999644}
+    boundsMin: {x: -0.22000127, y: 0, z: -0.21999691}
+    boundsMax: {x: 0.08000012, y: 3, z: 0.07999952}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 1
+    panes: []
+    triangles: 20
+    rawTriangles: 576
+  - kit: factory
+    name: wall_pier_corner_02
+    family: pier
+    mesh: {fileID: 4300000, guid: adaae8e0afff54ce9ba6a93921f09710, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 0.27999657, y: 3, z: 0.2800015}
+    boundsMin: {x: 0.00000035762787, y: 0, z: 0}
+    boundsMax: {x: 0.27999693, y: 3, z: 0.2800015}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 28
+    rawTriangles: 480
+  - kit: factory
+    name: wall_pier_standard_01
+    family: pier
+    mesh: {fileID: 4300000, guid: de9d5d656f9764f04a3a0f2ffc9bc303, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 21cf6deea88b8430b9ef5c617c05d847, type: 2}
+    slots:
+    - brick
+    size: {x: 0.30000126, y: 3, z: 0.08000012}
+    boundsMin: {x: -0.1500009, y: 0, z: 0}
+    boundsMax: {x: 0.15000036, y: 3, z: 0.08000012}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 14
+    rawTriangles: 384
+  - kit: gutter
+    name: modular_metal_gutter_outlet
+    family: gutter
+    mesh: {fileID: 4300000, guid: 18016460b7a814ac2b35f2a02dc3b760, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.15329275, y: 0.40381908, z: 0.26134056}
+    boundsMin: {x: -0.07659139, y: -0.27217346, z: -0.16736215}
+    boundsMax: {x: 0.07670136, y: 0.13164562, z: 0.093978405}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1404
+    rawTriangles: 1404
+  - kit: gutter
+    name: modular_metal_gutter_coupler
+    family: gutter
+    mesh: {fileID: 4300000, guid: c79d5ef3cfb94419d8599eff1dd606c4, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.15749171, y: 0.15432101, z: 0.15849349}
+    boundsMin: {x: -0.078745864, y: 0.00037442148, z: -0.079925045}
+    boundsMax: {x: 0.07874585, y: 0.15469544, z: 0.07856844}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 728
+    rawTriangles: 728
+  - kit: gutter
+    name: modular_metal_gutter_funnel
+    family: gutter
+    mesh: {fileID: 4300000, guid: 58eb317a4a94e4dd6afdf03911974a2f, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.34297585, y: 0.36319837, z: 0.34382296}
+    boundsMin: {x: -0.17191178, y: -0.000054448843, z: -0.1719116}
+    boundsMax: {x: 0.17106408, y: 0.36314392, z: 0.17191136}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1856
+    rawTriangles: 1856
+  - kit: gutter
+    name: modular_metal_gutter_bend
+    family: gutter
+    mesh: {fileID: 4300000, guid: e9d450f7a88ee498391a22f7f147c7fc, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.15817422, y: 0.34071612, z: 0.3463138}
+    boundsMin: {x: -0.07783082, y: -0.25922495, z: -0.000025093555}
+    boundsMax: {x: 0.080343395, y: 0.08149117, z: 0.3462887}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1508
+    rawTriangles: 1508
+  - kit: gutter
+    name: modular_metal_gutter_bracing
+    family: gutter
+    mesh: {fileID: 4300000, guid: 568731c5fa5a94fed80ba7f6191311dd, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.19827056, y: 0.10046052, z: 0.28251335}
+    boundsMin: {x: -0.09931758, y: -0.05037141, z: 0.000073730946}
+    boundsMax: {x: 0.09895298, y: 0.050089113, z: 0.28258708}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 2568
+    rawTriangles: 2568
+  - kit: gutter
+    name: modular_metal_gutter_gutter_plug
+    family: gutter
+    mesh: {fileID: 4300000, guid: 937b088a0b1dc4b9eb7518d29de09ffc, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.012334375, y: 0.14452092, z: 0.39432463}
+    boundsMin: {x: -0.00012557674, y: -0.06439391, z: -0.19716232}
+    boundsMax: {x: 0.012208798, y: 0.080127016, z: 0.19716232}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 536
+    rawTriangles: 536
+  - kit: gutter
+    name: modular_metal_gutter
+    family: gutter
+    mesh: {fileID: 4300000, guid: e3d047a3a79f84761bc2f9da59ad141d, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 1.5109203, y: 0.13739349, z: 0.38912982}
+    boundsMin: {x: -1.509901, y: -0.06013362, z: -0.19456491}
+    boundsMax: {x: 0.0010192394, y: 0.07725987, z: 0.19456491}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 740
+    rawTriangles: 740
+  - kit: gutter
+    name: modular_metal_gutter_gutter_bracing
+    family: gutter
+    mesh: {fileID: 4300000, guid: 4eb5b3e5ee2c341ceb958bf6909d499a, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.035718217, y: 0.47971714, z: 0.40299237}
+    boundsMin: {x: -0.017859586, y: -0.08765116, z: -0.20611799}
+    boundsMax: {x: 0.017858632, y: 0.39206597, z: 0.19687438}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 722
+    rawTriangles: 722
+  - kit: gutter
+    name: modular_metal_gutter_corner
+    family: gutter
+    mesh: {fileID: 4300000, guid: efd5a93be88e74c1cbadff160fa76bda, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 1.508445, y: 0.13742332, z: 1.5147015}
+    boundsMin: {x: -1.508833, y: -0.06122472, z: -1.3201367}
+    boundsMax: {x: -0.00038802624, y: 0.0761986, z: 0.19456482}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 864
+    rawTriangles: 864
+  - kit: gutter
+    name: modular_metal_gutter_shower_receiver
+    family: gutter
+    mesh: {fileID: 4300000, guid: 11db52457d20b478ca61bee3bcbe493b, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.42428046, y: 0.31040347, z: 0.38912976}
+    boundsMin: {x: -0.20828012, y: -0.000135988, z: -0.19445738}
+    boundsMax: {x: 0.21600035, y: 0.31026748, z: 0.19467238}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 3182
+    rawTriangles: 3182
+  - kit: gutter
+    name: modular_metal_gutter_gutter_coupler
+    family: gutter
+    mesh: {fileID: 4300000, guid: cdb84fb149b1846d0919f3e7c9587b09, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.029845249, y: 0.14652751, z: 0.393744}
+    boundsMin: {x: -0.014922816, y: -0.09204829, z: -0.19702128}
+    boundsMax: {x: 0.014922433, y: 0.054479226, z: 0.19672272}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1488
+    rawTriangles: 1488
+  - kit: gutter
+    name: modular_metal_gutter_section
+    family: gutter
+    mesh: {fileID: 4300000, guid: 4a1c499c817e34f61bb6b7bca804cb1e, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.1573237, y: 0.9999269, z: 0.1610322}
+    boundsMin: {x: -0.07866185, y: 0.0006477833, z: -0.08236301}
+    boundsMax: {x: 0.07866185, y: 1.0005747, z: 0.07866919}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 894
+    rawTriangles: 894
+  - kit: fireescape
+    name: modular_fire_escape_railing_middle
+    family: fire escape
+    mesh: {fileID: 4300000, guid: 01bcb8d0c67d843f9bf92a925c906ac3, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 8ff74388b4f7d47309b84261da0837d3, type: 2}
+    slots:
+    - modular_fire_escape_01
+    size: {x: 4.7113013, y: 0.9841317, z: 1.3866746}
+    boundsMin: {x: -2.3577862, y: -0.63507235, z: -1.1123706}
+    boundsMax: {x: 2.3535151, y: 0.34905934, z: 0.27430406}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 932
+    rawTriangles: 932
+  - kit: fireescape
+    name: modular_fire_escape_platform_railing
+    family: fire escape
+    mesh: {fileID: 4300000, guid: efe4b4dde16ed44d290a9d30c05f4b47, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 8ff74388b4f7d47309b84261da0837d3, type: 2}
+    slots:
+    - modular_fire_escape_01
+    size: {x: 2.2339792, y: 0.98571515, z: 0.73037934}
+    boundsMin: {x: -1.5480709, y: -0.9039343, z: -0.25030226}
+    boundsMax: {x: 0.68590826, y: 0.08178085, z: 0.4800771}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 712
+    rawTriangles: 712
+  - kit: fireescape
+    name: modular_fire_escape_platform_middle
+    family: fire escape
+    mesh: {fileID: 4300000, guid: 00b4849ec48e645799ffab2da6c7a412, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 0109ba80e4ab4473fb2dfe7fbbd26785, type: 2}
+    slots:
+    - modular_fire_escape_02
+    size: {x: 4.793094, y: 0.77241945, z: 1.3644321}
+    boundsMin: {x: -2.4739249, y: -0.7002281, z: -0.85012805}
+    boundsMax: {x: 2.3191693, y: 0.07219136, z: 0.51430404}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1244
+    rawTriangles: 1244
+  - kit: fireescape
+    name: modular_fire_escape_stairs
+    family: fire escape
+    mesh: {fileID: 4300000, guid: dca5dfab93da0403ca728b3429f538bc, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 8ff74388b4f7d47309b84261da0837d3, type: 2}
+    slots:
+    - modular_fire_escape_01
+    size: {x: 2.994639, y: 4.005525, z: 1.3715578}
+    boundsMin: {x: -1.3329527, y: -2.4026947, z: -1.1422229}
+    boundsMax: {x: 1.6616862, y: 1.6028304, z: 0.22933495}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 5810
+    rawTriangles: 5810
+  - kit: fireescape
+    name: modular_fire_escape_ladder_bottom
+    family: fire escape
+    mesh: {fileID: 4300000, guid: 2ac297deb379f4f3eacbfa8a6b23fd26, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 8ff74388b4f7d47309b84261da0837d3, type: 2}
+    slots:
+    - modular_fire_escape_01
+    size: {x: 0.7749733, y: 6.465872, z: 0.06441384}
+    boundsMin: {x: -0.3882277, y: -3.5648847, z: -0.038739763}
+    boundsMax: {x: 0.38674557, y: 2.9009871, z: 0.025674075}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 632
+    rawTriangles: 632
+  - kit: fireescape
+    name: modular_fire_escape_railing_bottom
+    family: fire escape
+    mesh: {fileID: 4300000, guid: d01298a812d1740b296901659c5d0ac6, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 8ff74388b4f7d47309b84261da0837d3, type: 2}
+    slots:
+    - modular_fire_escape_01
+    size: {x: 4.711301, y: 0.9841318, z: 1.4077429}
+    boundsMin: {x: -2.3304472, y: -0.6889701, z: -1.1257813}
+    boundsMax: {x: 2.3808537, y: 0.29516172, z: 0.28196156}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 1036
+    rawTriangles: 1036
+  - kit: fireescape
+    name: modular_fire_escape_platform_bottom
+    family: fire escape
+    mesh: {fileID: 4300000, guid: 6ab4cffcb3e034e199b597db89ea2aae, type: 2}
+    materials:
+    - {fileID: 2100000, guid: 0109ba80e4ab4473fb2dfe7fbbd26785, type: 2}
+    slots:
+    - modular_fire_escape_02
+    size: {x: 4.793094, y: 0.77241945, z: 1.3644321}
+    boundsMin: {x: -2.5134702, y: -0.6949884, z: -0.8921895}
+    boundsMax: {x: 2.279624, y: 0.07743102, z: 0.4722426}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 956
+    rawTriangles: 956
+  - kit: gutter
+    name: pipe_lite
+    family: gutter
+    mesh: {fileID: 4300000, guid: 8a284debed09d4312b336c172605cc58, type: 2}
+    materials:
+    - {fileID: 2100000, guid: f7608a226783740559dbc0f80b1b4834, type: 2}
+    slots:
+    - modular_metal_gutter
+    size: {x: 0.1573237, y: 1, z: 0.1573237}
+    boundsMin: {x: -0.07866185, y: 0, z: -0.07866185}
+    boundsMax: {x: 0.07866185, y: 1, z: 0.07866185}
+    insert: 
+    insertOffset: {x: 0, y: 0, z: 0}
+    openings: []
+    ownReveals: 0
+    panes: []
+    triangles: 16
+    rawTriangles: 894

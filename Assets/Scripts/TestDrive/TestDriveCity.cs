@@ -54,6 +54,87 @@ public static class TestDriveCity
 
     public static readonly List<ShopBuilding> Shops = new List<ShopBuilding>();
 
+    // ------------------------------------------------------------------ the block registry (other city parts build on it)
+    /// <summary>What a building is built as: rendered walls, the facade kit's apartment or brick modules, a glass office,
+    /// a one- or two-storey pavilion, or a plain backdrop block (back rows, skyline, no shops and no window boxes).</summary>
+    public enum Typology { Render, KitApartment, KitBrick, OfficeGlass, Pavilion, Backdrop }
+
+    /// <summary>
+    /// One building of the city. Its local frame: x across the front, y up, the street face at local z = +depth/2,
+    /// 'Facade Mass' centred at (0, height/2, 0). exposedLeft / exposedRight: the side face at local -x / +x can be
+    /// seen (a gap of 1 m or more, or a street corner); a party wall is not exposed. groundFloor and storey in metres.
+    /// generated: built here (false for the scene's own buildings).
+    /// </summary>
+    public sealed class BlockInfo
+    {
+        public Transform root;
+        public float width, depth, height;
+        public int floors;
+        public float groundFloor, storey;
+        public string kind;
+        public Typology typology;
+        public int seed;
+        public bool exposedLeft, exposedRight, generated;
+    }
+
+    /// <summary>Every building, scene and generated, filled before <see cref="PreBatch"/> is raised.</summary>
+    public static readonly List<BlockInfo> Blocks = new List<BlockInfo>();
+    /// <summary>The facade kit's module grid: bay width, storey height and ground-floor height of the kit typologies.</summary>
+    public const float KitBay = 3.0f, KitStorey = 3.0f, KitGroundFloor = 4.2f;
+    /// <summary>Milliseconds of the last <see cref="Install"/> (the whole city) and of its new blocks and skyline.</summary>
+    public static double LastInstallMs { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetRegistry()
+    {
+        Blocks.Clear();
+        LastInstallMs = 0;
+        ResetLayoutStatics();
+        ResetBenchStatics();
+    }
+
+    private static int PositionSeed(Vector3 p)
+    {
+        unchecked
+        {
+            int h = Mathf.RoundToInt(p.x * 10f) * 73856093 ^ Mathf.RoundToInt(p.z * 10f) * 19349663 ^ 0x2C2;
+            return h & 0x7fffffff;
+        }
+    }
+
+    /// <summary>The scene's buildings (every 'Facade Mass' under 'Exterior Environment', its parent being the building)
+    /// into <see cref="Blocks"/>.</summary>
+    private static void RegisterSceneBlocks()
+    {
+        GameObject exterior = GameObject.Find("Exterior Environment");
+        if (exterior == null) return;
+        int count = 0;
+        var seen = new HashSet<Transform>();
+        foreach (Transform mass in exterior.GetComponentsInChildren<Transform>(true))
+        {
+            if (mass.name != "Facade Mass" || mass.parent == null) continue;
+            Transform b = mass.parent;
+            if (!seen.Add(b)) continue;
+            Vector3 size = mass.localScale;
+            int reveals = 0;
+            foreach (Transform child in b) if (child.name == "Continuous Floor Reveal") reveals++;
+            int floors = reveals > 0 ? reveals + 1 : Mathf.Max(1, Mathf.RoundToInt(size.y / 3.6f));
+            Renderer r = mass.GetComponent<Renderer>();
+            string material = r != null && r.sharedMaterial != null ? r.sharedMaterial.name : string.Empty;
+            Typology typology = b.name.Contains("Office") ? Typology.OfficeGlass
+                : material.Contains("Facade_Warm_Brick") || material.Contains("Facade_Graphite") ? Typology.KitBrick
+                : Typology.KitApartment;
+            Blocks.Add(new BlockInfo
+            {
+                root = b, width = size.x, height = size.y, depth = size.z, floors = floors,
+                groundFloor = size.y / floors, storey = size.y / floors, kind = KindFor(b.name), typology = typology,
+                seed = PositionSeed(b.position), exposedLeft = true, exposedRight = true, generated = false
+            });
+            count++;
+        }
+        Debug.Log("[Test Drive] Block registry: " + count + " scene buildings.");
+    }
+
     // ------------------------------------------------------------------ hooks for the other city parts
     /// <summary>Raised in <see cref="Install"/> once the city root exists, before the scene's materials are looked up by
     /// name (so a handler can swap the scene's materials and the new streets and blocks pick them up).</summary>
@@ -116,6 +197,7 @@ public static class TestDriveCity
     public static void Install()
     {
         if (installed) return;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         installed = true;
         quest = QualitySettings.GetQualityLevel() <= 1 || Application.platform == RuntimePlatform.Android;
         if (GameObject.Find("Rolling City Ground") == null && GameObject.Find("East West Asphalt") == null) return; // no exterior in this scene
@@ -124,17 +206,29 @@ public static class TestDriveCity
         FindMaterials();
         RegisterExistingStreets();
         ShopWindowsInExistingBuildings();
+        SceneSurfaces();
 
+        RegisterSceneBlocks();
         BuildStreets();
         BuildGround();
+        double blocksStart = clock.Elapsed.TotalMilliseconds;
         BuildBlocks();
+        double blocksMs = clock.Elapsed.TotalMilliseconds - blocksStart;
         BuildBeach();
+        SceneBenches();
         BuildParks();
         BuildLots();
         Physics.SyncTransforms();
         CollectWalkLines();
+        double furnitureStart = clock.Elapsed.TotalMilliseconds;
         StreetFurniture();
+        double furnitureMs = clock.Elapsed.TotalMilliseconds - furnitureStart;
         SceneRoadRuns();
+        // Back rows, landmark towers, the skyline ring and the horizon (TestDriveSkyline), registered in Blocks.
+        double skylineStart = clock.Elapsed.TotalMilliseconds;
+        try { TestDriveSkyline.Build(root, quest); }
+        catch (System.Exception e) { Debug.LogException(e); }
+        double skylineMs = clock.Elapsed.TotalMilliseconds - skylineStart;
         Raise(PreBatch, root);
         Batch(root);
         // Sky and sun for the sea and the shop glass before the time of day takes over.
@@ -153,6 +247,10 @@ public static class TestDriveCity
         TestDriveLaneGuard.CollectSolids();
         Debug.Log("[Test Drive] City expansion: " + Streets.Count + " streets, " + ShopDoors.Count + " shop doors, " + TestDriveLaneGuard.SolidCount + " solids for the lane guard.");
         Raise(Installed, root);
+        clock.Stop();
+        LastInstallMs = clock.Elapsed.TotalMilliseconds;
+        Debug.Log("[Test Drive] City load: " + LastInstallMs.ToString("0") + " ms in TestDriveCity.Install (new blocks " + blocksMs.ToString("0") +
+                  " ms, skyline and backdrop " + skylineMs.ToString("0") + " ms, street furniture and lanterns " + furnitureMs.ToString("0") + " ms); " + Blocks.Count + " blocks in the registry.");
     }
 
     // ------------------------------------------------------------------ materials
@@ -241,6 +339,7 @@ public static class TestDriveCity
         if (n.Contains("showroom block")) return "furniture";
         if (n.Contains("office") || n.Contains("hotel")) return n.Contains("hotel") ? "cafe" : "office";
         if (n.Contains("south apartments")) return "guns";
+        if (n.Contains("east apartments")) return "cafe";
         return "clothing";
     }
 
@@ -301,7 +400,22 @@ public static class TestDriveCity
                 Transform door = building.Find("Shop Entrance Glass");
                 Vector3 p = door != null ? door.position : building.TransformPoint(new Vector3(0f, 1.4f, 9f));
                 ShopDoors.Add(new ShopDoor { position = new Vector3(p.x, 0f, p.z) + building.forward * 1.3f, inward = -building.forward, kind = kind });
+                // East Apartments' ground floor is a cafe (KindFor): its fascia names the cafe, not the flats.
+                if (kind == "cafe" && building.name == "East Apartments") RenameSign(building, "PARKSIDE CAFE");
             }
+        }
+    }
+
+    /// <summary>The building's own fascia (its 'Sign Text - ...' TextMesh children) reads <paramref name="text"/>.</summary>
+    private static void RenameSign(Transform building, string text)
+    {
+        foreach (Transform child in building)
+        {
+            if (!child.name.StartsWith("Sign Text - ", System.StringComparison.Ordinal)) continue;
+            TextMesh sign = child.GetComponent<TextMesh>();
+            if (sign == null) continue;
+            sign.text = text;
+            child.name = "Sign Text - " + text;
         }
     }
 
@@ -449,6 +563,289 @@ public static class TestDriveCity
         return list.ToArray();
     }
 
+    // ------------------------------------------------------------------ the scene's own street surfaces
+
+    /// <summary>
+    /// The scene's street surfaces that lay one on another at the same height (two materials fighting for the same
+    /// pixels: a jagged patch that changes as the view moves), or carried a stray piece, put right at load. The scene's
+    /// renderers are static-batched, so a changed slab is hidden and drawn again under 'Scene Surface Fixes'; its
+    /// collider stays unless said. Each fix acts only where its fault is found, so a scene rebuilt without the faults
+    /// (ExteriorEnvironmentBuilder) passes through untouched.
+    /// - The dealership crossing's south 'Accessible Ramp' (sidewalk concrete) lay on the forecourt's 'Arrival Plaza
+    ///   Paved Apron' (limestone pavers) with both tops at 0.025 m: drawn again from the sidewalk's edge to the kerb
+    ///   line, 15 mm proud of the apron, with its own collider at that height.
+    /// - The 'Tactile Paving Warning Band', a 9.2 x 0.75 m slab of the dealership's champagne metal lying half on the
+    ///   sidewalk (0.5 mm under its top) and half on the ramp, read as a loose brown plank: it goes, and a tactile strip
+    ///   in the kerb concrete lies along the ramp's kerb edge, 6 mm proud of it.
+    /// - The apron ran 0.1 m under the avenue's asphalt, 2 mm below its top: drawn again to the road's edge.
+    /// - The forecourt's painted 'Entry Paver Joint's crossed the 'Warm Stone Entry Walk' 1.5 mm above it: drawn either
+    ///   side of the walk.
+    /// - The avenue's cycle track lay 0.5 mm over the zebra stripes of the dealership crossing and of the crossings at
+    ///   x = +-96: the green stops at each crossing, across the carriageway it crosses (the stripes lie on the asphalt,
+    ///   as painted). The tracks keep their colliders.
+    /// - The cycle track connectors over the avenue lay on the north track (one material, one top): they stop at the
+    ///   long tracks. Lane markings 2-3 mm under the green (at the connectors, and where the north track crosses the
+    ///   x = +-96 streets) stop at it.
+    /// - Cycle arrows whose spot is no longer on the green (under a sidewalk, or on a crossing) go, and so do drain
+    ///   grates sunk 3 mm into a sidewalk or floating 8 cm over the verge (TestDriveSurfaceFx lays gully grates at the
+    ///   kerbs).
+    /// </summary>
+    private static void SceneSurfaces()
+    {
+        GameObject exterior = GameObject.Find("Exterior Environment");
+        if (exterior == null) return;
+        // Every flat box of the scene by name, with its bounds as it stands (a hidden one keeps them here).
+        var byName = new Dictionary<string, List<MeshRenderer>>();
+        var box = new Dictionary<MeshRenderer, Bounds>();
+        foreach (MeshRenderer r in exterior.GetComponentsInChildren<MeshRenderer>(false))
+        {
+            if (!r.enabled || !FlatSceneBox(r)) continue;
+            if (!byName.TryGetValue(r.name, out List<MeshRenderer> list)) byName[r.name] = list = new List<MeshRenderer>();
+            list.Add(r);
+            box[r] = r.bounds;
+        }
+        var none = new List<MeshRenderer>();
+        List<MeshRenderer> Named(string n) => byName.TryGetValue(n, out List<MeshRenderer> l) ? l : none;
+        Transform group = null;
+        Transform Fixes() => group != null ? group : group = Group("Scene Surface Fixes");
+        int redrawn = 0, hidden = 0;
+        var log = new System.Text.StringBuilder();
+
+        // The ramp on the apron, and the stray band.
+        foreach (MeshRenderer ramp in Named("Accessible Ramp"))
+        {
+            Bounds rb = box[ramp];
+            float apronTop = float.NaN;
+            foreach (MeshRenderer a in Named("Arrival Plaza Paved Apron")) if (Coplanar(rb, box[a])) apronTop = box[a].max.y;
+            if (float.IsNaN(apronTop)) continue;
+            // The kerb line it drops to: the near edge of an east-west carriageway (inward: from the kerb into the ramp).
+            float kerb = float.NaN, inward = 0f;
+            foreach (Street s in Streets)
+                if (s.eastWest && rb.center.x > s.from && rb.center.x < s.to)
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        float edge = s.centre + side * HalfRoad;
+                        if (Mathf.Abs((side < 0 ? rb.max.z : rb.min.z) - edge) < 0.3f) { kerb = edge; inward = side; }
+                    }
+            float z0 = rb.min.z, z1 = rb.max.z;
+            if (!float.IsNaN(kerb))
+            {
+                // From the kerb out to the sidewalk behind it when that is within 0.6 m (the band lay over the strip
+                // between them).
+                float far = inward < 0f ? rb.min.z : rb.max.z;
+                foreach (MeshRenderer walk in Named("Concrete Sidewalk"))
+                {
+                    Bounds w = box[walk];
+                    if (w.max.x < rb.min.x || w.min.x > rb.max.x) continue;
+                    float edge = inward < 0f ? w.max.z : w.min.z;
+                    if (Mathf.Abs(edge - far) < 0.6f) far = edge;
+                }
+                z0 = Mathf.Min(kerb, far);
+                z1 = Mathf.Max(kerb, far);
+            }
+            float top = apronTop + 0.015f;
+            Redraw(ramp, new List<Rect> { Rect.MinMaxRect(rb.min.x, z0, rb.max.x, z1) }, apronTop - 0.02f, top, true, Fixes());
+            redrawn++;
+            log.Append(" ramp at (").Append(rb.center.x.ToString("0.0")).Append(", ").Append(rb.center.z.ToString("0.0")).Append(") z ")
+               .Append(z0.ToString("0.00")).Append("..").Append(z1.ToString("0.00")).Append(" top ").Append(top.ToString("0.000"));
+            if (float.IsNaN(kerb)) continue;
+            // A tactile strip along the kerb edge: 0.6 m deep, 0.15 m in from the ramp's sides, 6 mm proud.
+            float back = kerb + inward * 0.6f;
+            Box(Fixes(), "Tactile Paving Warning Band", new Vector3(rb.center.x, top + 0.001f, (kerb + back) * 0.5f), new Vector3(rb.size.x - 0.3f, 0.01f, 0.6f), curb, false);
+        }
+        foreach (MeshRenderer band in Named("Tactile Paving Warning Band"))
+        {
+            string m = band.sharedMaterial != null ? band.sharedMaterial.name : string.Empty;
+            if (!m.Contains("Metal") && !m.Contains("Champagne") && !m.Contains("Gold") && !m.Contains("Brass")) continue;
+            band.enabled = false;
+            hidden++;
+            log.Append(" band of ").Append(m);
+        }
+
+        // The apron under the asphalt: back to the road's edge.
+        foreach (MeshRenderer apron in Named("Arrival Plaza Paved Apron"))
+        {
+            Bounds ab = box[apron];
+            Rect plan = Plan(ab);
+            bool cut = false;
+            foreach (string road in new[] { "East West Asphalt", "North South Asphalt" })
+                foreach (MeshRenderer r in Named(road))
+                {
+                    if (!Coplanar(ab, box[r])) continue;
+                    Rect rp = Plan(box[r]);
+                    if (rp.yMin > plan.center.y) plan.yMax = Mathf.Min(plan.yMax, rp.yMin);
+                    else if (rp.yMax < plan.center.y) plan.yMin = Mathf.Max(plan.yMin, rp.yMax);
+                    else if (rp.xMin > plan.center.x) plan.xMax = Mathf.Min(plan.xMax, rp.xMin);
+                    else plan.xMin = Mathf.Max(plan.xMin, rp.xMax);
+                    cut = true;
+                }
+            if (!cut) continue;
+            Redraw(apron, new List<Rect> { plan }, ab.min.y, ab.max.y, false, Fixes());
+            redrawn++;
+            log.Append(" apron to z ").Append(plan.yMax.ToString("0.00"));
+        }
+
+        // Painted joints over the entry walk.
+        foreach (MeshRenderer walk in Named("Warm Stone Entry Walk"))
+            foreach (MeshRenderer joint in Named("Entry Paver Joint"))
+            {
+                if (!joint.enabled || !Coplanar(box[joint], box[walk])) continue;
+                Bounds jb = box[joint];
+                Redraw(joint, Subtract(Plan(jb), new List<Rect> { Plan(box[walk]) }), jb.min.y, jb.max.y, false, Fixes());
+                redrawn++;
+            }
+
+        // The cycle tracks: stopped at the zebra crossings on them, the connectors at the long tracks.
+        var tracks = new List<MeshRenderer>();
+        foreach (string n in new[] { "Cycle Track Along Avenue", "North Side Cycle Track", "West Cycle Track Connector", "East Cycle Track Connector" })
+            tracks.AddRange(Named(n));
+        var crossings = new List<Rect>();
+        var green = new List<(Rect plan, float top)>();
+        foreach (MeshRenderer track in tracks)
+        {
+            Bounds tb = box[track];
+            Rect plan = Plan(tb);
+            bool alongX = plan.width >= plan.height;
+            var cuts = new List<Rect>();
+            foreach (MeshRenderer stripe in Named("Raised Zebra Crossing Stripe"))
+            {
+                if (!Coplanar(tb, box[stripe])) continue;
+                Rect s = Plan(box[stripe]);
+                Rect c = alongX ? Rect.MinMaxRect(s.xMin - 0.15f, plan.yMin, s.xMax + 0.15f, plan.yMax) : Rect.MinMaxRect(plan.xMin, s.yMin - 0.15f, plan.xMax, s.yMax + 0.15f);
+                int k = cuts.FindIndex(o => alongX ? o.xMin - 1f < c.xMax && c.xMin < o.xMax + 1f : o.yMin - 1f < c.yMax && c.yMin < o.yMax + 1f);
+                if (k < 0) cuts.Add(c);
+                else cuts[k] = Rect.MinMaxRect(Mathf.Min(cuts[k].xMin, c.xMin), Mathf.Min(cuts[k].yMin, c.yMin), Mathf.Max(cuts[k].xMax, c.xMax), Mathf.Max(cuts[k].yMax, c.yMax));
+            }
+            // A cut at a junction takes the whole carriageway the track crosses there.
+            for (int k = 0; k < cuts.Count; k++)
+                foreach (Street s in Streets)
+                {
+                    if (s.eastWest == alongX) continue;
+                    Rect c = cuts[k];
+                    if (Mathf.Abs((alongX ? c.center.x : c.center.y) - s.centre) > HalfRoad + 1f) continue;
+                    cuts[k] = alongX ? Rect.MinMaxRect(Mathf.Min(c.xMin, s.centre - HalfRoad), c.yMin, Mathf.Max(c.xMax, s.centre + HalfRoad), c.yMax)
+                                     : Rect.MinMaxRect(c.xMin, Mathf.Min(c.yMin, s.centre - HalfRoad), c.xMax, Mathf.Max(c.yMax, s.centre + HalfRoad));
+                }
+            crossings.AddRange(cuts);
+            var all = new List<Rect>(cuts);
+            if (track.name.Contains("Connector"))
+                foreach (MeshRenderer other in tracks)
+                    if (other != track && !other.name.Contains("Connector") && Plan(box[other]).Overlaps(plan)) all.Add(Plan(box[other]));
+            if (all.Count == 0) { green.Add((plan, tb.max.y)); continue; }
+            List<Rect> parts = Subtract(plan, all);
+            Redraw(track, parts, tb.min.y, tb.max.y, false, Fixes());
+            foreach (Rect p in parts) green.Add((p, tb.max.y));
+            redrawn++;
+            log.Append(' ').Append(track.name).Append(" in ").Append(parts.Count).Append(" pieces");
+        }
+
+        // Lane markings under the green, within 6 mm of its top: they stop at it.
+        foreach (string n in new[] { "Lane Dash", "Broken Center Line", "Approach Stop Line" })
+            foreach (MeshRenderer mark in Named(n))
+            {
+                Bounds mb = box[mark];
+                Rect mp = Plan(mb);
+                var cuts = new List<Rect>();
+                foreach ((Rect plan, float top) g in green)
+                    if (g.plan.Overlaps(mp) && mb.max.y < g.top + SameLevel && mb.max.y > g.top - 0.006f) cuts.Add(g.plan);
+                if (cuts.Count == 0) continue;
+                Redraw(mark, Subtract(mp, cuts), mb.min.y, mb.max.y, false, Fixes());
+                redrawn++;
+            }
+
+        // Arrows off the green: on a crossing, or under a sidewalk.
+        int arrows = 0;
+        foreach (Transform arrow in exterior.GetComponentsInChildren<Transform>(false))
+        {
+            if (arrow.name != "Directional Road Arrow") continue;
+            Vector2 p = new Vector2(arrow.position.x, arrow.position.z);
+            bool lost = crossings.Exists(c => c.Contains(p));
+            if (!lost)
+                foreach (MeshRenderer walk in Named("Concrete Sidewalk"))
+                    if (walk.enabled && Plan(box[walk]).Contains(p) && box[walk].max.y > arrow.position.y - 0.01f) { lost = true; break; }
+            if (!lost) continue;
+            arrows++;
+            foreach (Renderer r in arrow.GetComponentsInChildren<Renderer>())
+                if (r.enabled) { r.enabled = false; hidden++; }
+        }
+        if (arrows > 0) log.Append(' ').Append(arrows).Append(" arrows off the green");
+
+        // Drain grates sunk in a sidewalk or floating over the ground.
+        Physics.SyncTransforms();
+        foreach (MeshRenderer grate in Named("Stormwater Drain Grate"))
+        {
+            Bounds gb = box[grate];
+            float under = float.NegativeInfinity;
+            foreach (RaycastHit hit in Physics.RaycastAll(new Vector3(gb.center.x, 2f, gb.center.z), Vector3.down, 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                string n = hit.collider.name;
+                if (n.Contains("Sidewalk") || n.Contains("Ground") || n.Contains("Asphalt") || n.Contains("Plaza") || n.Contains("Curb") || n.Contains("Ramp") || n.Contains("Cycle"))
+                    under = Mathf.Max(under, hit.point.y);
+            }
+            if (float.IsNegativeInfinity(under) || (under <= gb.max.y - SameLevel && under >= gb.min.y - 0.02f)) continue;
+            grate.enabled = false;
+            hidden++;
+            log.Append(" grate at (").Append(gb.center.x.ToString("0")).Append(", ").Append(gb.center.z.ToString("0")).Append(')');
+        }
+        if (redrawn + hidden > 0)
+            Debug.Log("[Test Drive] Scene surfaces: " + redrawn + " slabs drawn again, " + hidden + " renderers hidden:" + log + ".");
+    }
+
+    private const float SameLevel = 0.003f;
+
+    private static Rect Plan(Bounds b) => Rect.MinMaxRect(b.min.x, b.min.z, b.max.x, b.max.z);
+
+    /// <summary>Tops less than 3 mm apart and plans that overlap (not only touch).</summary>
+    private static bool Coplanar(Bounds a, Bounds b) => Mathf.Abs(a.max.y - b.max.y) < SameLevel && Plan(a).Overlaps(Plan(b));
+
+    /// <summary>A box of the scene turned only about the vertical, by a multiple of 90 degrees, under 0.4 m tall: its
+    /// world bounds are the box.</summary>
+    private static bool FlatSceneBox(MeshRenderer r)
+    {
+        Transform t = r.transform;
+        Vector3 e = t.rotation.eulerAngles;
+        if (Mathf.Abs(Mathf.DeltaAngle(e.x, 0f)) > 0.01f || Mathf.Abs(Mathf.DeltaAngle(e.z, 0f)) > 0.01f) return false;
+        float yaw = Mathf.Repeat(e.y + 0.05f, 90f);
+        if (yaw > 0.1f) return false;
+        bool quarter = Mathf.Abs(Mathf.DeltaAngle(e.y, 90f)) < 0.1f || Mathf.Abs(Mathf.DeltaAngle(e.y, 270f)) < 0.1f;
+        Vector3 s = t.lossyScale, b = r.bounds.size;
+        float sx = Mathf.Abs(quarter ? s.z : s.x), sz = Mathf.Abs(quarter ? s.x : s.z);
+        return b.y < 0.4f && Mathf.Abs(b.x - sx) < 0.005f && Mathf.Abs(b.y - Mathf.Abs(s.y)) < 0.005f && Mathf.Abs(b.z - sz) < 0.005f;
+    }
+
+    /// <summary>The parts of a plan outside every hole (up to four per hole).</summary>
+    private static List<Rect> Subtract(Rect a, List<Rect> holes)
+    {
+        var parts = new List<Rect> { a };
+        foreach (Rect h in holes)
+        {
+            var next = new List<Rect>();
+            foreach (Rect p in parts)
+            {
+                if (!p.Overlaps(h)) { next.Add(p); continue; }
+                float x0 = Mathf.Max(p.xMin, h.xMin), x1 = Mathf.Min(p.xMax, h.xMax);
+                if (h.xMin > p.xMin) next.Add(Rect.MinMaxRect(p.xMin, p.yMin, h.xMin, p.yMax));
+                if (h.xMax < p.xMax) next.Add(Rect.MinMaxRect(h.xMax, p.yMin, p.xMax, p.yMax));
+                if (h.yMin > p.yMin) next.Add(Rect.MinMaxRect(x0, p.yMin, x1, h.yMin));
+                if (h.yMax < p.yMax) next.Add(Rect.MinMaxRect(x0, h.yMax, x1, p.yMax));
+            }
+            parts = next;
+        }
+        parts.RemoveAll(p => p.width < 0.02f || p.height < 0.02f);
+        return parts;
+    }
+
+    /// <summary>A scene slab hidden and drawn again as <paramref name="parts"/> (same name and material, the given
+    /// heights) under <paramref name="group"/>; with colliders when <paramref name="collider"/> (the scene's own
+    /// collider is then switched off).</summary>
+    private static void Redraw(MeshRenderer r, List<Rect> parts, float bottom, float top, bool collider, Transform group)
+    {
+        r.enabled = false;
+        if (collider) foreach (Collider c in r.GetComponents<Collider>()) c.enabled = false;
+        foreach (Rect p in parts)
+            Box(group, r.name, new Vector3(p.center.x, (bottom + top) * 0.5f, p.center.y), new Vector3(p.width, top - bottom, p.height), r.sharedMaterial, collider);
+    }
+
     /// <summary>
     /// The scene's own road slabs: its north-south asphalt lay across the east-west asphalt at the same height (six
     /// coplanar squares at the old junctions), so it is drawn again in runs between the crossings and the long slab only
@@ -568,86 +965,392 @@ public static class TestDriveCity
 
     // ------------------------------------------------------------------ blocks
 
+    private enum RowKind { Ocean, Avenue, South }
+    private enum GroundUse { Shop, Home, Service, Lobby }
+    private enum SignStyle { Band, Letters, Lightbox, Awning, Roof }
+
+    // Layout draws (typology, gap, ground floor, sign) come from their own random, seeded 4242.
+    private static System.Random layout;
+    private static readonly int[] typologyMix = new int[6], useMix = new int[4], signMix = new int[5];
+    private static int partyWalls, passages, alleys, bladeSigns, rowBuildings;
+    private static readonly Dictionary<string, Material> litCache = new Dictionary<string, Material>();
+    private static Mesh unitCube;
+    private static Material shutterDoor, shutterWindow;
+    private static Mesh shutterDoorMesh, shutterWindowMesh;
+    private static Material[] awningMaterials;
+
+    private static readonly Color[] BandColours =
+    {
+        new Color(0.08f, 0.08f, 0.09f), new Color(0.015f, 0.015f, 0.018f), new Color(0.05f, 0.08f, 0.18f),
+        new Color(0.25f, 0.05f, 0.07f), new Color(0.85f, 0.85f, 0.82f), new Color(0.05f, 0.15f, 0.09f),
+    };
+    private static readonly Color Brass = new Color(0.78f, 0.6f, 0.3f);
+    private static readonly Color[] DoorPaints = { new Color(0.04f, 0.16f, 0.09f), new Color(0.02f, 0.02f, 0.022f), new Color(0.24f, 0.05f, 0.04f) };
+
+    private static void ResetLayoutStatics()
+    {
+        layout = null;
+        System.Array.Clear(typologyMix, 0, typologyMix.Length);
+        System.Array.Clear(useMix, 0, useMix.Length);
+        System.Array.Clear(signMix, 0, signMix.Length);
+        partyWalls = passages = alleys = bladeSigns = rowBuildings = 0;
+        litCache.Clear();
+        unitCube = null;
+        shutterDoor = shutterWindow = null;
+        shutterDoorMesh = shutterWindowMesh = null;
+        awningMaterials = null;
+    }
+
+    /// <summary>One URP Lit per colour and finish, shared by every building (fewer materials, fewer batches).</summary>
+    private static Material LitShared(Color colour, float metallic, float smoothness, float emission = 0f)
+    {
+        string key = ColorUtility.ToHtmlStringRGB(colour) + metallic.ToString("0.00") + smoothness.ToString("0.00") + emission.ToString("0.00");
+        if (litCache.TryGetValue(key, out Material m) && m != null) return m;
+        m = Lit(colour, metallic, smoothness);
+        if (emission > 0f)
+        {
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", colour * emission);
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            m.name += " Glow";
+        }
+        litCache[key] = m;
+        return m;
+    }
+
     private static void BuildBlocks()
     {
         var group = Group("New Blocks");
         var random = new System.Random(2026);
+        layout = new System.Random(4242);
         int kindIndex = 0, made = 0;
         // Ocean Drive's north side faces the sea (yaw 180: front towards -z).
         // The east part starts at x 84 (no street at x 96 down to the sea); its houses stand 5 m clear of South Apartments.
         foreach (Vector2 span in new[] { new Vector2(-306f, -112f), new Vector2(-80f, 80f), new Vector2(84f, 306f) })
-            made += Row(group, span, OceanZ + HalfRoad + 5.5f, 180f, random, ref kindIndex, true);
+            made += Row(group, span, OceanZ + HalfRoad + 5.5f, 180f, random, ref kindIndex, RowKind.Ocean);
+        foreach (float side in new[] { 1f, -1f })
         {
-            foreach (float side in new[] { 1f, -1f })
+            Vector2 span = side > 0 ? new Vector2(150f, 306f) : new Vector2(-306f, -150f);
+            made += Row(group, span, 60f + HalfRoad + 5.5f, 180f, random, ref kindIndex, RowKind.Avenue);   // avenue, north side
+            made += Row(group, span, 60f - HalfRoad - 5.5f, 0f, random, ref kindIndex, RowKind.Avenue);     // avenue, south side
+            if (!quest)
             {
-                Vector2 span = side > 0 ? new Vector2(150f, 306f) : new Vector2(-306f, -150f);
-                made += Row(group, span, 60f + HalfRoad + 5.5f, 180f, random, ref kindIndex, false);   // avenue, north side
-                made += Row(group, span, 60f - HalfRoad - 5.5f, 0f, random, ref kindIndex, false);     // avenue, south side
-                if (!quest)
-                {
-                    made += Row(group, span, -47f + HalfRoad + 5.5f, 180f, random, ref kindIndex, false);
-                    made += Row(group, span, -47f - HalfRoad - 5.5f, 0f, random, ref kindIndex, false);
-                }
+                made += Row(group, span, -47f + HalfRoad + 5.5f, 180f, random, ref kindIndex, RowKind.South);
+                made += Row(group, span, -47f - HalfRoad - 5.5f, 0f, random, ref kindIndex, RowKind.South);
             }
+        }
+        int gaps = partyWalls + passages + alleys;
+        Debug.Log("[Test Drive] Blocks: " + made + " buildings (" + (quest ? "Quest" : "PC") + "); typologies Render " + typologyMix[0] + ", KitApartment " + typologyMix[1] +
+                  ", KitBrick " + typologyMix[2] + ", OfficeGlass " + typologyMix[3] + ", Pavilion " + typologyMix[4] + "; gaps " + gaps + ": party walls " + partyWalls +
+                  " (" + (gaps > 0 ? (100 * partyWalls / gaps) : 0) + " %), passages " + passages + ", alleys " + alleys + "; ground floors shop " + useMix[0] + ", home " +
+                  useMix[1] + ", service " + useMix[2] + ", lobby " + useMix[3] + "; signs band " + signMix[0] + ", letters " + signMix[1] + ", lightbox " + signMix[2] +
+                  ", awning " + signMix[3] + ", roof letters " + signMix[4] + ", blade " + bladeSigns + ".");
+    }
+
+    private static Typology PickTypology(RowKind row)
+    {
+        double r = layout.NextDouble();
+        switch (row)
+        {
+            case RowKind.Ocean: return r < 0.40 ? Typology.KitApartment : r < 0.70 ? Typology.Render : r < 0.90 ? Typology.Pavilion : Typology.KitBrick;
+            case RowKind.Avenue: return r < 0.30 ? Typology.KitApartment : r < 0.55 ? Typology.KitBrick : r < 0.75 ? Typology.OfficeGlass : r < 0.90 ? Typology.Render : Typology.Pavilion;
+            default: return r < 0.35 ? Typology.KitBrick : r < 0.65 ? Typology.KitApartment : r < 0.90 ? Typology.Render : Typology.Pavilion;
         }
     }
 
-    /// <summary>Buildings side by side along x, their street faces on the line <paramref name="frontZ"/>.</summary>
-    private static int Row(Transform parent, Vector2 span, float frontZ, float yaw, System.Random random, ref int kindIndex, bool seaside)
+    /// <summary>
+    /// Buildings side by side along x, their street faces on the line <paramref name="frontZ"/>: a continuous street wall
+    /// (70 % party walls), with a gated passage (18 %) or an open alley (12 %) now and then.
+    /// </summary>
+    private static int Row(Transform parent, Vector2 span, float frontZ, float yaw, System.Random random, ref int kindIndex, RowKind row)
     {
+        bool seaside = row == RowKind.Ocean;
         int count = 0;
         float x = span.x;
+        bool lowOpen = true;   // the side towards -x: the start of the span is a corner
+        float back = yaw > 90f ? 1f : -1f;   // the row extends from the front line towards +z (north side of a street) or -z
         while (x < span.y - 14f)
         {
-            float width = Mathf.Min(span.y - x, 16f + (float)random.NextDouble() * 14f);
+            Typology typology = PickTypology(row);
+            float rest = span.y - x;
             float depth = 16f + (float)random.NextDouble() * 4f;
-            int floors = 2 + random.Next(seaside ? 5 : 7);
-            float height = floors * (3.3f + (float)random.NextDouble() * 0.4f) + 0.6f;
+            float width, groundFloor, storey, height;
+            int floors;
+            switch (typology)
+            {
+                case Typology.KitApartment:
+                case Typology.KitBrick:
+                {
+                    int bays = Mathf.Min(5 + layout.Next(6), Mathf.FloorToInt(rest / KitBay));
+                    width = bays * KitBay;
+                    floors = seaside ? 2 + layout.Next(4) : 3 + layout.Next(4);
+                    groundFloor = KitGroundFloor;
+                    storey = KitStorey;
+                    height = KitGroundFloor + KitStorey * (floors - 1);
+                    break;
+                }
+                case Typology.OfficeGlass:
+                    width = Mathf.Min(rest, 16f + (float)layout.NextDouble() * 14f);
+                    floors = 5 + layout.Next(5);
+                    groundFloor = 4.5f;
+                    storey = 3.6f;
+                    height = groundFloor + storey * (floors - 1);
+                    break;
+                case Typology.Pavilion:
+                {
+                    width = Mathf.Min(rest, 16f + (float)layout.NextDouble() * 14f);
+                    bool two = layout.NextDouble() < 0.5;
+                    floors = two ? 2 : 1;
+                    groundFloor = two ? 4.2f : 5.0f;
+                    storey = two ? 3.4f : 5.0f;
+                    height = two ? 7.6f : 5.0f;
+                    break;
+                }
+                default:
+                    width = Mathf.Min(rest, 16f + (float)layout.NextDouble() * 14f);
+                    floors = 2 + layout.Next(seaside ? 5 : 7);
+                    height = floors * (3.3f + (float)layout.NextDouble() * 0.4f) + 0.6f;
+                    groundFloor = storey = height / floors;
+                    break;
+            }
+            double g = layout.NextDouble();
+            int gapKind = g < 0.70 ? 0 : g < 0.88 ? 1 : 2;
+            float gap = gapKind == 0 ? 0f : gapKind == 1 ? 1.2f + (float)layout.NextDouble() * 0.6f : 6f + (float)layout.NextDouble() * 2f;
+            bool last = x + width + gap >= span.y - 14f;
+            bool highOpen = last || gap >= 1f;
+
             string kind = seaside && random.NextDouble() < 0.45 ? (random.NextDouble() < 0.5 ? "surf" : "cafe") : Kinds[kindIndex++ % Kinds.Length];
             string[] names = SignNames[kind];
             string sign = names[random.Next(names.Length)];
             Material wall = FacadePalette != null && FacadePalette.Length > 0
                 ? FacadePalette[random.Next(FacadePalette.Length)]
                 : new[] { wallCream, wallBlue, wallWarm, wallGraphite }[random.Next(4)];
-            float centreZ = frontZ + (yaw > 90f ? depth * 0.5f : -depth * 0.5f);
-            Building(parent, sign, new Vector3(x + width * 0.5f, 0f, centreZ), yaw, width, depth, height, floors, wall, kind, sign);
+            float centreZ = frontZ + back * depth * 0.5f;
+            // Local -x is world -x on a south-side row (yaw 0) and world +x on a north-side row (yaw 180).
+            bool exposedLeft = yaw > 90f ? highOpen : lowOpen, exposedRight = yaw > 90f ? lowOpen : highOpen;
+            int alleySide = !last && gapKind == 2 ? (yaw > 90f ? -1 : 1) : 0;
+            Building(parent, sign, new Vector3(x + width * 0.5f, 0f, centreZ), yaw, width, depth, height, floors, wall, kind, sign,
+                typology, groundFloor, storey, exposedLeft, exposedRight, alleySide);
+            typologyMix[(int)typology]++;
+            rowBuildings++;
             count++;
-            x += width + 2.5f + (float)random.NextDouble() * 3f;
+            if (!last)
+            {
+                float gx = x + width + gap * 0.5f;
+                if (gapKind == 0) partyWalls++;
+                else if (gapKind == 1)
+                {
+                    passages++;
+                    Gate(parent, "Passage Gate", new Vector3(gx, 0f, frontZ + back * 0.05f), yaw, gap, 2.6f);
+                }
+                else
+                {
+                    alleys++;
+                    float edge = frontZ - back * (SidewalkOffset + 2f - HalfRoad - 5.5f);   // the sidewalk's outer edge
+                    float far = frontZ + back * 20.5f;
+                    Box(parent, "Alley Asphalt", new Vector3(gx, 0.012f, (edge + far) * 0.5f), new Vector3(gap, 0.03f, Mathf.Abs(far - edge)), asphalt, false);
+                    Gate(parent, "Alley Gate", new Vector3(gx, 0f, frontZ + back * 6f), yaw, gap, 2.0f);
+                }
+            }
+            lowOpen = gap >= 1f;
+            x += width + gap;
         }
         return count;
     }
 
+    /// <summary>A steel gate across a gap: two posts, top and bottom rails, 3 cm bars every 12 cm; merged into one mesh.</summary>
+    private static void Gate(Transform parent, string name, Vector3 position, float yaw, float width, float height)
+    {
+        if (unitCube == null)
+        {
+            GameObject probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            unitCube = probe.GetComponent<MeshFilter>().sharedMesh;
+            Object.Destroy(probe);
+        }
+        var parts = new List<CombineInstance>();
+        void Part(Vector3 c, Vector3 s) => parts.Add(new CombineInstance { mesh = unitCube, transform = Matrix4x4.TRS(c, Quaternion.identity, s) });
+        float half = width * 0.5f;
+        Part(new Vector3(-half + 0.05f, height * 0.5f, 0f), new Vector3(0.1f, height, 0.1f));
+        Part(new Vector3(half - 0.05f, height * 0.5f, 0f), new Vector3(0.1f, height, 0.1f));
+        Part(new Vector3(0f, height - 0.05f, 0f), new Vector3(width - 0.2f, 0.06f, 0.05f));
+        Part(new Vector3(0f, 0.12f, 0f), new Vector3(width - 0.2f, 0.06f, 0.05f));
+        for (float bx = -half + 0.16f; bx < half - 0.12f; bx += 0.12f) Part(new Vector3(bx, height * 0.5f, 0f), new Vector3(0.03f, height - 0.1f, 0.03f));
+        var mesh = new Mesh { name = name };
+        mesh.CombineMeshes(parts.ToArray(), true, true);
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = position;
+        go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = metal;
+        BoxCollider c = go.AddComponent<BoxCollider>();
+        c.center = new Vector3(0f, height * 0.5f, 0f);
+        c.size = new Vector3(width, height, 0.1f);
+        go.isStatic = true;
+    }
+
+    /// <summary>A box spanning the building's width plus an overhang on its exposed sides only (party walls stay flush,
+    /// so neighbours' plinths, reveals and parapets never overlap).</summary>
+    private static GameObject Band(Transform b, string name, float y, float z, float width, float overhang, float height, float depth,
+        bool exposedLeft, bool exposedRight, Material m, bool collider)
+    {
+        float l = exposedLeft ? overhang : 0f, r = exposedRight ? overhang : 0f;
+        return Box(b, name, new Vector3((r - l) * 0.5f, y, z), new Vector3(width + l + r, height, depth), m, collider);
+    }
+
     private static void Building(Transform parent, string name, Vector3 position, float yaw, float width, float depth, float height, int floors,
-        Material wall, string kind, string sign)
+        Material wall, string kind, string sign, Typology typology, float groundFloor, float storey, bool exposedLeft, bool exposedRight, int alleySide)
     {
         Transform b = new GameObject(name).transform;
         b.SetParent(parent, false);
         b.localPosition = position;
         b.localRotation = Quaternion.Euler(0f, yaw, 0f);
-        BuildingKinds[b] = kind;
         float front = depth * 0.5f;
+
+        // Ground-floor use.
+        double u = layout.NextDouble();
+        GroundUse use = typology == Typology.Pavilion ? GroundUse.Shop
+            : typology == Typology.OfficeGlass ? (u < 0.7 ? GroundUse.Lobby : GroundUse.Shop)
+            : u < 0.65 ? GroundUse.Shop : u < 0.80 ? GroundUse.Home : u < 0.90 ? GroundUse.Service : GroundUse.Lobby;
+        useMix[(int)use]++;
+        string blockKind = use == GroundUse.Shop ? kind : use == GroundUse.Home ? "home" : use == GroundUse.Service ? "service" : "lobby";
+        BuildingKinds[b] = blockKind;
+        Blocks.Add(new BlockInfo
+        {
+            root = b, width = width, depth = depth, height = height, floors = floors, groundFloor = groundFloor, storey = storey,
+            kind = blockKind, typology = typology, seed = PositionSeed(b.position), exposedLeft = exposedLeft, exposedRight = exposedRight, generated = true
+        });
+
         Box(b, "Facade Mass", new Vector3(0f, height * 0.5f, 0f), new Vector3(width, height, depth), wall, true);
-        Box(b, "Ground Floor Plinth", new Vector3(0f, 0.24f, 0f), new Vector3(width + 0.25f, 0.48f, depth + 0.2f), plinth, false);
-        Box(b, "Roof Parapet", new Vector3(0f, height + 0.4f, 0f), new Vector3(width + 0.5f, 0.8f, depth + 0.45f), plinth, false);
-        Box(b, "Street Side Canopy", new Vector3(0f, 3.72f, front + 0.48f), new Vector3(width - 0.4f, 0.18f, 1.05f), metal, false);
-        int bays = Mathf.Max(3, Mathf.FloorToInt(width / 3.4f));
+        Band(b, "Ground Floor Plinth", 0.24f, 0f, width, 0.125f, 0.48f, depth + 0.2f, exposedLeft, exposedRight, plinth, false);
+        Band(b, "Roof Parapet", height + 0.4f, 0f, width, 0.25f, 0.8f, depth + 0.45f, exposedLeft, exposedRight, plinth, false);
+
+        bool kit = typology == Typology.KitApartment || typology == Typology.KitBrick;
+        int bays = kit ? Mathf.Max(1, Mathf.RoundToInt(width / KitBay)) : Mathf.Max(3, Mathf.FloorToInt(width / 3.4f));
         float bay = width / bays;
+        int doorBay = bays / 2;
+        float doorX = -width * 0.5f + bay * (doorBay + 0.5f);
+
+        switch (use)
+        {
+            case GroundUse.Shop: ShopFront(b, width, depth, height, kind, sign, wall, typology, bays, bay, doorX, exposedLeft, exposedRight); break;
+            case GroundUse.Home: HomeLobby(b, width, front, bays, bay, doorX, doorBay); break;
+            case GroundUse.Service: ServiceDoor(b, width, front, bays, bay, doorX); break;
+            default: OfficeLobby(b, width, front, groundFloor, bays, bay, doorX, doorBay); break;
+        }
+
+        // Upper floors: the windows follow the typology's grid; side windows only where the side can be seen.
+        bool curtain = typology == Typology.OfficeGlass;
+        for (int floor = 1; floor < floors; floor++)
+        {
+            float level = groundFloor + storey * (floor - 1);
+            Band(b, "Continuous Floor Reveal", level, 0f, width, 0.05f, 0.1f, depth + 0.1f, exposedLeft, exposedRight, metal, false);
+            float h = Mathf.Min(1.75f, storey * 0.54f);
+            for (int i = 0; i < bays; i++)
+            {
+                float x = -width * 0.5f + bay * (i + 0.5f);
+                if (curtain) Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.5f, front + 0.045f), new Vector3(bay - 0.12f, storey - 0.55f, 0.08f), glass, false);
+                else if (kit) Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.53f, front + 0.045f), new Vector3(1.5f, h, 0.08f), glass, false);
+                else Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.53f, front + 0.045f), new Vector3(bay * 0.69f, h, 0.08f), glass, false);
+            }
+            float step = kit ? KitBay : 3.4f;
+            for (float z = -depth * 0.5f + 2f; z < depth * 0.5f - 1.5f; z += step)
+            {
+                if (exposedRight) Box(b, "Upper Floor Window", new Vector3(width * 0.5f + 0.045f, level + storey * 0.53f, z), new Vector3(0.08f, h, kit ? 1.5f : 2.2f), glass, false);
+                if (exposedLeft) Box(b, "Upper Floor Window", new Vector3(-width * 0.5f - 0.045f, level + storey * 0.53f, z), new Vector3(0.08f, h, kit ? 1.5f : 2.2f), glass, false);
+            }
+        }
+        Box(b, "Roof Mechanical Screen", new Vector3(-width * 0.23f, height + 1.3f, 0f), new Vector3(width * 0.28f, 1f, depth * 0.52f), plinth, false);
+        // A dumpster in the alley beside the building, as behind any American shop.
+        if (alleySide != 0) Dumpster(b, new Vector3(alleySide * (width * 0.5f + 1.3f), 0f, -depth * 0.25f), Quaternion.Euler(0f, 90f, 0f));
+    }
+
+    // ------------------------------------------------------------------ ground floors
+
+    private static void ShopFront(Transform b, float width, float depth, float height, string kind, string sign, Material wall, Typology typology,
+        int bays, float bay, float doorX, bool exposedLeft, bool exposedRight)
+    {
+        float front = depth * 0.5f;
+        bool pavilion = typology == Typology.Pavilion;
+        SignStyle style;
+        if (pavilion) style = SignStyle.Roof;
+        else
+        {
+            double s = layout.NextDouble();
+            style = s < 0.35 ? SignStyle.Band : s < 0.60 ? SignStyle.Letters : s < 0.80 ? SignStyle.Lightbox : SignStyle.Awning;
+        }
+        signMix[(int)style]++;
+        Color colour = BandColours[layout.Next(BandColours.Length)];
+        Color ink = kind == "guns" ? new Color(1f, 0.45f, 0.3f) : colour.grayscale > 0.5f ? new Color(0.08f, 0.08f, 0.1f) : new Color(0.93f, 0.81f, 0.61f);
+
+        // Windows (a pavilion's run up to 4 m), mullions and the door.
         Material shop = ShopMaterial(kind);
+        float paneBottom = 0.545f, paneTop = pavilion ? 4.0f : 3.095f;
         for (int i = 0; i < bays; i++)
         {
             float x = -width * 0.5f + bay * (i + 0.5f);
-            if (i == bays / 2) continue; // the entrance
-            GameObject pane = Box(b, "Storefront Reflective Glazing", new Vector3(x, 1.82f, front + 0.045f), new Vector3(Mathf.Max(1.25f, bay - 0.22f), 2.55f, 0.08f), shop, false);
+            if (Mathf.Abs(x - doorX) < 0.01f) continue; // the entrance
+            GameObject pane = Box(b, "Storefront Reflective Glazing", new Vector3(x, (paneBottom + paneTop) * 0.5f, front + 0.045f),
+                new Vector3(Mathf.Max(1.25f, bay - 0.22f), paneTop - paneBottom, 0.08f), shop, false);
             pane.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            Box(b, "Storefront Mullion", new Vector3(x - bay * 0.5f + 0.04f, 1.83f, front + 0.11f), new Vector3(0.11f, 2.72f, 0.12f), metal, false);
+            Box(b, "Storefront Mullion", new Vector3(x - bay * 0.5f + 0.04f, (paneBottom + paneTop) * 0.5f + 0.01f, front + 0.11f), new Vector3(0.11f, paneTop - paneBottom + 0.17f, 0.12f), metal, false);
         }
-        Box(b, "Storefront Header Band", new Vector3(0f, 3.23f, front + 0.11f), new Vector3(width - 0.18f, 0.78f, 0.18f), signFace, false);
-        Text(b, sign, new Vector3(0f, 3.24f, front + 0.215f), width - 1.2f, 0.5f, kind == "guns" ? new Color(1f, 0.45f, 0.3f) : new Color(0.93f, 0.81f, 0.61f));
-        // The door: a pane of the shop's own room, so you see into the shop through it too.
-        float doorX = -width * 0.5f + bay * (bays / 2 + 0.5f);
         GameObject door = Box(b, "Shop Entrance Glass", new Vector3(doorX, 1.42f, front + 0.12f), new Vector3(1.55f, 2.72f, 0.07f), shop, false);
         door.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         Box(b, "Entrance Door Pull", new Vector3(doorX + 0.56f, 1.45f, front + 0.2f), new Vector3(0.055f, 0.7f, 0.05f), gold, false);
+
+        // The sign.
+        bool canopy = style == SignStyle.Band || style == SignStyle.Letters || style == SignStyle.Lightbox;
+        if (canopy) Box(b, "Street Side Canopy", new Vector3(0f, 3.72f, front + 0.48f), new Vector3(width - 0.4f, 0.18f, 1.05f), metal, false);
+        switch (style)
+        {
+            case SignStyle.Band:
+                Box(b, "Storefront Header Band", new Vector3(0f, 3.23f, front + 0.11f), new Vector3(width - 0.18f, 0.78f, 0.18f), LitShared(colour, 0.2f, 0.45f), false);
+                Text(b, sign, new Vector3(0f, 3.24f, front + 0.215f), width - 1.2f, 0.5f, ink);
+                break;
+            case SignStyle.Letters:
+            {
+                float h = 0.45f + (float)layout.NextDouble() * 0.15f;
+                Color letters = layout.NextDouble() < 0.4 ? Brass : (colour.grayscale < 0.03f ? new Color(0.05f, 0.05f, 0.06f) : colour);
+                Text(b, sign, new Vector3(0f, 3.37f, front + 0.03f), Mathf.Min(width - 3f, sign.Length * h * 0.85f), h, letters);
+                break;
+            }
+            case SignStyle.Lightbox:
+            {
+                Color face = layout.NextDouble() < 0.5 ? new Color(0.92f, 0.9f, 0.84f) : colour;
+                float w = Mathf.Min(width * 0.6f, sign.Length * 0.38f + 1.2f);
+                Box(b, "Shop Lightbox", new Vector3(0f, 3.25f, front + 0.095f), new Vector3(w, 0.6f, 0.15f), LitShared(face, 0f, 0.5f, 1.5f), false);
+                Text(b, sign, new Vector3(0f, 3.25f, front + 0.175f), w - 0.4f, 0.42f, face.grayscale > 0.5f ? new Color(0.1f, 0.1f, 0.12f) : new Color(0.98f, 0.95f, 0.88f));
+                break;
+            }
+            case SignStyle.Awning:
+                Awning(b, width - 0.4f, front, sign);
+                break;
+            default:
+            {
+                // Pavilion: letters on the roof edge.
+                // Standing on the parapet's front edge (its top is at height + 0.8), so the parapet does not hide them.
+                float h = 1.0f;
+                Text(b, sign, new Vector3(0f, height + 0.82f + h * 0.5f, front + 0.12f), Mathf.Min(width - 2f, sign.Length * h * 0.8f), h, layout.NextDouble() < 0.5 ? Brass : new Color(0.95f, 0.94f, 0.9f));
+                break;
+            }
+        }
+        // A blade sign on 30 % of the shops (not over an awning or a pavilion's tall glass).
+        if (!pavilion && style != SignStyle.Awning && layout.NextDouble() < 0.3)
+        {
+            bladeSigns++;
+            float bx = (layout.NextDouble() < 0.5 ? -1f : 1f) * (width * 0.5f - 0.45f);
+            float y = 3.0f + (float)layout.NextDouble() * 0.0f + 0.3f;
+            Box(b, "Blade Sign Bracket", new Vector3(bx, y + 0.33f, front + 0.6f), new Vector3(0.04f, 0.04f, 1.0f), metal, false);
+            Box(b, "Blade Sign", new Vector3(bx, y, front + 0.75f), new Vector3(0.08f, 0.6f, 0.9f), LitShared(colour, 0.2f, 0.45f), false);
+            string shortName = sign.Length > 12 ? sign.Substring(0, sign.IndexOf(' ') > 0 ? sign.IndexOf(' ') : 12) : sign;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var t = TextGo(b, shortName, new Vector3(bx + s * 0.045f, y, front + 0.75f), 0.82f, 0.4f, ink);
+                t.transform.localRotation = Quaternion.Euler(0f, s > 0 ? -90f : 90f, 0f);
+            }
+        }
+
         Vector3 doorWorld = b.TransformPoint(new Vector3(doorX, 0f, front + 1.3f));
         var shopBuilding = new ShopBuilding { root = b, width = width, depth = depth, height = height, kind = kind, wall = wall, door = door.transform, doorX = doorX };
         Transform massT = b.Find("Facade Mass");
@@ -659,34 +1362,170 @@ public static class TestDriveCity
         if (pullT != null) shopBuilding.doorPull = pullT.GetComponent<Renderer>();
         Shops.Add(shopBuilding);
         ShopDoors.Add(new ShopDoor { position = new Vector3(doorWorld.x, 0f, doorWorld.z), inward = -b.forward, kind = kind });
-        // Upper floors.
-        for (int floor = 1; floor < floors; floor++)
+    }
+
+    /// <summary>A fabric awning over the shop front: a slab 1.3 m deep sloping down at 20 degrees from 3.65 m, and a
+    /// 0.25 m valance with the shop's name. u runs in metres / 0.6 (the stripe textures repeat every 0.6 m).</summary>
+    private static void Awning(Transform b, float width, float front, string sign)
+    {
+        if (awningMaterials == null)
         {
-            float level = floor * (height / floors);
-            Box(b, "Continuous Floor Reveal", new Vector3(0f, level, 0f), new Vector3(width + 0.1f, 0.1f, depth + 0.1f), metal, false);
-            float h = Mathf.Min(1.75f, height / floors * 0.54f);
-            // Office towers (5 floors and up) get a curtain wall: the front windows fill the bays edge to edge.
-            bool curtain = kind == "office" && floors >= 5;
-            float storey = height / floors;
-            for (int i = 0; i < bays; i++)
-            {
-                float x = -width * 0.5f + bay * (i + 0.5f);
-                if (curtain) Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.5f, front + 0.045f), new Vector3(bay - 0.12f, storey - 0.55f, 0.08f), glass, false);
-                else Box(b, "Upper Floor Window", new Vector3(x, level + storey * 0.53f, front + 0.045f), new Vector3(bay * 0.69f, h, 0.08f), glass, false);
-            }
-            // The side facing the next street gets windows too, on the corner buildings' long faces.
-            for (float z = -depth * 0.5f + 2f; z < depth * 0.5f - 1.5f; z += 3.4f)
-            {
-                Box(b, "Upper Floor Window", new Vector3(width * 0.5f + 0.045f, level + (height / floors) * 0.53f, z), new Vector3(0.08f, h, 2.2f), glass, false);
-                Box(b, "Upper Floor Window", new Vector3(-width * 0.5f - 0.045f, level + (height / floors) * 0.53f, z), new Vector3(0.08f, h, 2.2f), glass, false);
-            }
+            var list = new List<Material>();
+            for (int i = 0; i < 8; i++) { Material m = Resources.Load<Material>("TestDrive/Skyline/Awnings/Awning_" + i); if (m != null) list.Add(m); }
+            for (int i = 0; i < 3; i++) { Material m = Resources.Load<Material>("TestDrive/Skyline/Awnings/Awning_Stripe_" + i); if (m != null) list.Add(m); }
+            if (list.Count == 0)
+                foreach (Color c in new[] { new Color(0.55f, 0.08f, 0.07f), new Color(0.06f, 0.2f, 0.12f), new Color(0.07f, 0.1f, 0.25f), new Color(0.12f, 0.12f, 0.12f) })
+                    list.Add(LitShared(c, 0f, 0.15f));
+            awningMaterials = list.ToArray();
         }
-        Box(b, "Roof Mechanical Screen", new Vector3(-width * 0.23f, height + 1.3f, 0f), new Vector3(width * 0.28f, 1f, depth * 0.52f), plinth, false);
-        // Dumpster round the side, as behind any American shop.
-        if (width > 18f) Dumpster(b, new Vector3(width * 0.5f + 1.3f, 0f, -depth * 0.25f), Quaternion.Euler(0f, 90f, 0f));
+        Material fabric = awningMaterials[layout.Next(awningMaterials.Length)];
+        const float Depth = 1.3f, Top = 3.65f, Valance = 0.25f;
+        float angle = 20f * Mathf.Deg2Rad, dz = Depth * Mathf.Cos(angle), dy = Depth * Mathf.Sin(angle);
+        float half = width * 0.5f, z0 = front + 0.02f, z1 = z0 + dz, y1 = Top - dy;
+        var v = new List<Vector3>();
+        var uv = new List<Vector2>();
+        var tri = new List<int>();
+        void Quad(Vector3 a, Vector3 bb, Vector3 c, Vector3 d, float u0, float u1, float v0, float v1)
+        {
+            int k = v.Count;
+            v.Add(a); v.Add(bb); v.Add(c); v.Add(d);
+            uv.Add(new Vector2(u0, v0)); uv.Add(new Vector2(u1, v0)); uv.Add(new Vector2(u1, v1)); uv.Add(new Vector2(u0, v1));
+            tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); tri.Add(k); tri.Add(k + 3); tri.Add(k + 2);
+        }
+        float uL = -half / 0.6f, uR = half / 0.6f;
+        // Top (seen from the street and above), underside, valance front and back.
+        Quad(new Vector3(half, y1, z1), new Vector3(-half, y1, z1), new Vector3(-half, Top, z0), new Vector3(half, Top, z0), uR, uL, 0f, 1f);
+        Quad(new Vector3(-half, y1 - 0.01f, z1), new Vector3(half, y1 - 0.01f, z1), new Vector3(half, Top - 0.01f, z0), new Vector3(-half, Top - 0.01f, z0), uL, uR, 0f, 1f);
+        Quad(new Vector3(half, y1 - Valance, z1), new Vector3(-half, y1 - Valance, z1), new Vector3(-half, y1, z1), new Vector3(half, y1, z1), uR, uL, 0f, 0.2f);
+        Quad(new Vector3(-half, y1 - Valance, z1 - 0.01f), new Vector3(half, y1 - Valance, z1 - 0.01f), new Vector3(half, y1, z1 - 0.01f), new Vector3(-half, y1, z1 - 0.01f), uL, uR, 0f, 0.2f);
+        // The side cheeks (triangles under the slope).
+        foreach (float sx in new[] { -half, half })
+        {
+            int k = v.Count;
+            v.Add(new Vector3(sx, Top, z0)); v.Add(new Vector3(sx, y1, z1)); v.Add(new Vector3(sx, y1 - Valance, z1));
+            uv.Add(new Vector2(0f, 1f)); uv.Add(new Vector2(Depth / 0.6f, 0.2f)); uv.Add(new Vector2(Depth / 0.6f, 0f));
+            if (sx > 0) { tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); } else { tri.Add(k); tri.Add(k + 1); tri.Add(k + 2); }
+            k = v.Count;
+            v.Add(new Vector3(sx, Top, z0)); v.Add(new Vector3(sx, y1, z1)); v.Add(new Vector3(sx, y1 - Valance, z1));
+            uv.Add(new Vector2(0f, 1f)); uv.Add(new Vector2(Depth / 0.6f, 0.2f)); uv.Add(new Vector2(Depth / 0.6f, 0f));
+            if (sx > 0) { tri.Add(k); tri.Add(k + 1); tri.Add(k + 2); } else { tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); }
+        }
+        var mesh = new Mesh { name = "Shop Awning" };
+        mesh.SetVertices(v);
+        mesh.SetUVs(0, uv);
+        mesh.SetTriangles(tri, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+        var go = new GameObject("Shop Awning");
+        go.transform.SetParent(b, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = fabric;
+        go.isStatic = true;
+        Color ink = fabric.HasProperty("_BaseColor") && fabric.GetColor("_BaseColor").grayscale > 0.9f ? new Color(0.1f, 0.1f, 0.1f) : new Color(0.96f, 0.94f, 0.88f);
+        Text(b, sign, new Vector3(0f, y1 - Valance * 0.5f, z1 + 0.012f), Mathf.Min(width - 1f, sign.Length * 0.2f), 0.19f, ink);
+    }
+
+    /// <summary>A residential entrance: a door portal 0.4 m deep with a painted door and a glass light over it, two steps,
+    /// a wall lamp, a house number and an intercom; two windows into the ground-floor rooms; the rest solid wall.</summary>
+    private static void HomeLobby(Transform b, float width, float front, int bays, float bay, float doorX, int doorBay)
+    {
+        Material paint = LitShared(DoorPaints[layout.Next(DoorPaints.Length)], 0f, 0.6f);
+        Material frame = TestDriveCityLook.Load("Trim_Stone");
+        if (frame == null) frame = plinth;
+        Box(b, "Entrance Jamb", new Vector3(doorX - 0.75f, 1.89f, front + 0.2f), new Vector3(0.2f, 2.82f, 0.4f), frame, false);
+        Box(b, "Entrance Jamb", new Vector3(doorX + 0.75f, 1.89f, front + 0.2f), new Vector3(0.2f, 2.82f, 0.4f), frame, false);
+        Box(b, "Entrance Head", new Vector3(doorX, 3.4f, front + 0.2f), new Vector3(1.7f, 0.2f, 0.4f), frame, false);
+        Box(b, "Front Door", new Vector3(doorX, 1.63f, front + 0.03f), new Vector3(1.3f, 2.3f, 0.06f), paint, false);
+        Box(b, "Door Glass Light", new Vector3(doorX, 3.04f, front + 0.03f), new Vector3(1.3f, 0.44f, 0.05f), glass, false);
+        Box(b, "Entrance Step", new Vector3(doorX, 0.16f, front + 0.25f), new Vector3(1.7f, 0.32f, 0.3f), frame, false);
+        Box(b, "Entrance Step", new Vector3(doorX, 0.08f, front + 0.55f), new Vector3(1.7f, 0.16f, 0.3f), frame, false);
+        Box(b, "Entrance Wall Lamp", new Vector3(doorX + 1.05f, 2.4f, front + 0.06f), new Vector3(0.14f, 0.24f, 0.12f), LitShared(new Color(1f, 0.78f, 0.48f), 0f, 0.5f, 2f), false);
+        Box(b, "Intercom Plate", new Vector3(doorX - 1.0f, 1.45f, front + 0.015f), new Vector3(0.12f, 0.2f, 0.03f), metal, false);
+        Text(b, (10 + Mathf.Abs(PositionSeed(b.position)) % 190).ToString(), new Vector3(doorX, 3.4f, front + 0.405f), 0.8f, 0.25f, new Color(0.08f, 0.08f, 0.08f));
+        // Two windows into the ground-floor rooms, at 1.0-2.6 m, as far from the door as the frontage allows.
+        float left = -width * 0.25f, right = width * 0.25f;
+        foreach (float x in new[] { left, right })
+        {
+            if (Mathf.Abs(x - doorX) < 2f) continue;
+            Box(b, "Upper Floor Window", new Vector3(x, 1.8f, front + 0.045f), new Vector3(1.4f, 1.6f, 0.08f), glass, false);
+        }
+    }
+
+    /// <summary>A service entrance: Poly Haven roller shutters (a door, and a window shutter on a wide front) in a plain
+    /// wall, with a NO PARKING plate.</summary>
+    private static void ServiceDoor(Transform b, float width, float front, int bays, float bay, float doorX)
+    {
+        if (shutterDoorMesh == null)
+        {
+            shutterDoorMesh = Resources.Load<Mesh>("TestDrive/Skyline/Shutter_Door_Mesh");
+            shutterWindowMesh = Resources.Load<Mesh>("TestDrive/Skyline/Shutter_Window_Mesh");
+            shutterDoor = Resources.Load<Material>("TestDrive/Skyline/Shutter_Door");
+            shutterWindow = Resources.Load<Material>("TestDrive/Skyline/Shutter_Window");
+        }
+        // Two door shutters side by side make a 2.2 m service opening.
+        foreach (float dx in new[] { -0.55f, 0.55f })
+            Shutter(b, "Service Shutter", shutterDoorMesh, shutterDoor, new Vector3(doorX + dx, 0.48f, front), new Vector3(1.08f, 2.4f, 0.3f));
+        Box(b, "Service Opening Head", new Vector3(doorX, 2.98f, front + 0.05f), new Vector3(2.5f, 0.16f, 0.1f), metal, false);
+        if (width >= 15f)
+        {
+            float wx = doorX + (doorX <= 0f ? 4.2f : -4.2f);
+            Shutter(b, "Window Shutter", shutterWindowMesh, shutterWindow, new Vector3(wx, 0.6f, front), new Vector3(2.1f, 1.85f, 0.3f));
+        }
+        float px = doorX + 1.75f;
+        Box(b, "No Parking Plate", new Vector3(px, 1.7f, front + 0.015f), new Vector3(0.5f, 0.36f, 0.03f), LitShared(new Color(0.9f, 0.9f, 0.88f), 0f, 0.5f), false);
+        Text(b, "NO PARKING", new Vector3(px, 1.7f, front + 0.032f), 0.44f, 0.16f, new Color(0.7f, 0.06f, 0.05f));
+    }
+
+    private static void Shutter(Transform b, string name, Mesh mesh, Material material, Vector3 local, Vector3 fallbackSize)
+    {
+        if (mesh != null && material != null)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(b, false);
+            go.transform.localPosition = local;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            go.isStatic = true;
+            return;
+        }
+        Box(b, name, local + new Vector3(0f, fallbackSize.y * 0.5f, 0.05f), new Vector3(fallbackSize.x, fallbackSize.y, 0.1f), LitShared(new Color(0.55f, 0.56f, 0.57f), 0.7f, 0.35f), false);
+    }
+
+    /// <summary>An office lobby: full-height glazing with the office room behind it, a pair of glass doors and a stone
+    /// surround.</summary>
+    private static void OfficeLobby(Transform b, float width, float front, float groundFloor, int bays, float bay, float doorX, int doorBay)
+    {
+        Material office = ShopMaterial("office");
+        Material stone = TestDriveCityLook.Load("Trim_Stone");
+        if (stone == null) stone = plinth;
+        float top = Mathf.Min(groundFloor - 0.35f, 4.1f), bottom = 0.5f;
+        for (int i = 0; i < bays; i++)
+        {
+            float x = -width * 0.5f + bay * (i + 0.5f);
+            if (i == doorBay) continue;
+            GameObject pane = Box(b, "Storefront Reflective Glazing", new Vector3(x, (bottom + top) * 0.5f, front + 0.045f), new Vector3(bay - 0.16f, top - bottom, 0.08f), office, false);
+            pane.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Box(b, "Storefront Mullion", new Vector3(x - bay * 0.5f + 0.04f, (bottom + top) * 0.5f, front + 0.11f), new Vector3(0.09f, top - bottom, 0.12f), metal, false);
+        }
+        foreach (float dx in new[] { -0.47f, 0.47f })
+        {
+            GameObject leaf = Box(b, "Shop Entrance Glass", new Vector3(doorX + dx, 1.62f, front + 0.12f), new Vector3(0.9f, 2.6f, 0.06f), office, false);
+            leaf.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        Box(b, "Lobby Transom", new Vector3(doorX, (2.95f + top) * 0.5f, front + 0.045f), new Vector3(bay - 0.16f, Mathf.Max(0.1f, top - 2.95f), 0.08f), glass, false);
+        // Stone surround: piers at both ends and a head over the glazing.
+        Box(b, "Lobby Stone Pier", new Vector3(-width * 0.5f + 0.2f, (top + 0.3f) * 0.5f, front + 0.13f), new Vector3(0.4f, top + 0.3f, 0.26f), stone, false);
+        Box(b, "Lobby Stone Pier", new Vector3(width * 0.5f - 0.2f, (top + 0.3f) * 0.5f, front + 0.13f), new Vector3(0.4f, top + 0.3f, 0.26f), stone, false);
+        Box(b, "Lobby Stone Head", new Vector3(0f, top + 0.18f, front + 0.13f), new Vector3(width, 0.36f, 0.26f), stone, false);
     }
 
     private static void Text(Transform parent, string text, Vector3 local, float width, float height, Color colour)
+    {
+        TextGo(parent, text, local, width, height, colour);
+    }
+
+    private static GameObject TextGo(Transform parent, string text, Vector3 local, float width, float height, Color colour)
     {
         var go = new GameObject("Shop Sign");
         go.transform.SetParent(parent, false);
@@ -703,6 +1542,7 @@ public static class TestDriveCity
         tmp.characterSpacing = 6f;
         tmp.color = colour;
         tmp.rectTransform.sizeDelta = new Vector2(width, height);
+        return go;
     }
 
     // ------------------------------------------------------------------ beach and sea
@@ -829,9 +1669,14 @@ public static class TestDriveCity
         Box(park, "Park Lawn", new Vector3(c.x, c.y + 0.03f, c.z), new Vector3(area.width, 0.06f, area.height), lawn, true);
         Box(park, "Park Kerb", new Vector3(c.x, c.y + 0.07f, area.yMin), new Vector3(area.width, 0.14f, 0.2f), border, false);
         Box(park, "Park Kerb", new Vector3(c.x, c.y + 0.07f, area.yMax), new Vector3(area.width, 0.14f, 0.2f), border, false);
-        // Paths: one along the length, one across.
-        Box(park, "Park Path", new Vector3(c.x, c.y + 0.065f, c.z), new Vector3(area.width - 1f, 0.02f, 2.4f), path, false);
-        Box(park, "Park Path", new Vector3(c.x, c.y + 0.066f, c.z), new Vector3(2.4f, 0.02f, area.height - 1f), path, false);
+        // Paths: one along the length, one across it in two halves that meet it edge to edge at the same level (the
+        // across path lay on the long one, 1 mm higher, over their crossing square). With colliders, so feet and wheels
+        // stand on them (not 15 mm down in them on the lawn) and the grass tufts keep off them.
+        Box(park, "Park Path", new Vector3(c.x, c.y + 0.065f, c.z), new Vector3(area.width - 1f, 0.02f, 2.4f), path, true);
+        float across = (area.height - 1f) * 0.5f - 1.2f;
+        if (across > 0.05f)
+            foreach (int end in new[] { -1, 1 })
+                Box(park, "Park Path", new Vector3(c.x, c.y + 0.065f, c.z + end * (1.2f + across * 0.5f)), new Vector3(2.4f, 0.02f, across), path, true);
         // Playground on a rubber pad.
         Vector3 play = new Vector3(c.x - area.width * 0.25f, c.y, c.z + (large ? area.height * 0.22f : 0f));
         Box(park, "Playground Safety Surface", play + new Vector3(0f, 0.075f, 0f), new Vector3(12f, 0.03f, large ? 10f : 7f), rubber, false);
@@ -843,7 +1688,6 @@ public static class TestDriveCity
         }
         // Trees round the edges and benches along the paths.
         List<GameObject> trees = TreeTemplates();
-        GameObject bench = GameObject.Find("Street Bench");
         var random = new System.Random((int)(area.x * 7 + area.y));
         for (float x = area.xMin + 4f; x < area.xMax - 3f; x += large ? 13f : 11f)
             foreach (float z in new[] { area.yMin + 2.2f, area.yMax - 2.2f })
@@ -855,16 +1699,15 @@ public static class TestDriveCity
                 copy.transform.position = new Vector3(p.x, Ground(p.x, p.z), p.z);
                 copy.transform.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
             }
-        if (bench != null)
-            for (float x = area.xMin + 8f; x < area.xMax - 6f; x += large ? 18f : 14f)
-                foreach (int side in new[] { -1, 1 })
-                {
-                    if (Mathf.Abs(x - c.x) < 4f) continue;
-                    GameObject copy = Object.Instantiate(bench, park);
-                    copy.name = "Street Bench";
-                    copy.transform.position = new Vector3(x, Ground(x, c.z) + 0.05f, c.z + side * 2.2f);
-                    copy.transform.rotation = Quaternion.LookRotation(new Vector3(0f, 0f, -side), Vector3.up);
-                }
+        // Benches either side of the long path, facing it, on the lawn (its own height under each bench).
+        for (float x = area.xMin + 8f; x < area.xMax - 6f; x += large ? 18f : 14f)
+            foreach (int side in new[] { -1, 1 })
+            {
+                if (Mathf.Abs(x - c.x) < 4f) continue;
+                float z = c.z + side * 2.2f;
+                BuildBench(park, new Vector3(x, BenchGround(new Vector3(x, 0f, z), c.y + 0.06f), z),
+                    Quaternion.LookRotation(new Vector3(0f, 0f, -side), Vector3.up), large ? "city park bench" : "pocket park bench");
+            }
     }
 
     /// <summary>
@@ -962,10 +1805,13 @@ public static class TestDriveCity
         Box(stop, "Bus Stop Sign", new Vector3(-1.9f, 2.6f, 0.5f), new Vector3(0.5f, 0.5f, 0.04f), Lit(new Color(0.1f, 0.4f, 0.8f), 0f, 0.4f), false);
         Box(stop, "Bus Stop Pole", new Vector3(-1.9f, 1.3f, 0.5f), new Vector3(0.06f, 2.6f, 0.06f), frame, false);
         Label(stop, "BUS", new Vector3(-1.9f, 2.6f, 0.53f), 0.45f, 0.3f, Color.white);
-        var bench = new GameObject("Street Bench").transform;   // the bench sitters use it
-        bench.SetParent(stop, false);
-        bench.localPosition = new Vector3(0f, -0.05f, -0.37f);
-        bench.localRotation = Quaternion.identity;
+        // The shelter bench's seat for the bench sitters (top 0.49 up, 0.4 deep, no back rest; the street dressing
+        // re-registers it when it rebuilds the shelter).
+        Seats.Add(new Seat
+        {
+            back = stop.TransformPoint(new Vector3(0f, 0.49f, -0.55f)), facing = FlatDir(stop.forward), along = FlatDir(stop.right),
+            halfLength = 1.25f, depth = 0.4f, groundY = stop.position.y, backRestLean = -1f, kind = "bus shelter"
+        });
     }
 
     private static void HotDogCart(Transform parent, Vector3 at)
@@ -1186,9 +2032,11 @@ public static class TestDriveCity
     }
 
     /// <summary>
-    /// Every street lit at night: wherever a stretch of any street (the original ones too) has no lantern within
-    /// about 15 m, a lantern goes in, on alternate sides, so the whole city has an even, moderate street lighting
-    /// with pools of light every 25-30 m rather than dark gaps; fewer on the Quest.
+    /// Every street side lit at night: along each side of every street (the original ones, the outer avenue sections
+    /// and both sides of Ocean Drive, whose promenade side has no lamps of its own), a lantern at least every 30 m on a
+    /// PC and every 40 m on the Quest. A sweep along each side keeps the lanterns already there (scene, first pass) and
+    /// adds one as far along as the limit allows wherever the next lantern is too far, kept 11 m off the junctions.
+    /// Logs, per street side, the lanterns within 12 m of its lantern line and the largest gap between them.
     /// </summary>
     private static void LightGaps(Transform parent, GameObject lantern)
     {
@@ -1196,32 +2044,66 @@ public static class TestDriveCity
         var lamps = new List<Vector3>();
         foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             if (t.name.StartsWith("Warm LED Street Lantern", System.StringComparison.Ordinal)) lamps.Add(t.position);
-        float spacing = quest ? 36f : 26f, reach = quest ? 19f : 15f;
-        int added = 0;
+        float maxGap = quest ? 40f : 30f;
+        int added = 0, failed = 0;
+        float worst = 0f;
+        string worstWhere = "none";
+        var log = new System.Text.StringBuilder();
         foreach (Street s in Streets)
-        {
-            int index = 0;
-            for (float a = s.from + 8f; a < s.to - 8f; a += spacing, index++)
+            for (int side = -1; side <= 1; side += 2)
             {
-                int side = index % 2 == 0 ? 1 : -1;
-                if (s.eastWest && Mathf.Approximately(s.centre, OceanZ)) side = 1;      // the promenade side has its own lamps
-                if (NearJunction(s, a, 11f)) continue;
-                Vector3 want = StreetPoint(s, a, side * 7.65f);
-                bool lit = false;
-                foreach (Vector3 l in lamps)
-                    if (new Vector2(l.x - want.x, l.z - want.z).sqrMagnitude < reach * reach) { lit = true; break; }
-                if (lit) continue;
-                foreach (float shift in new[] { 0f, 4f, -4f, 8f, -8f })
+                List<float> on = LanternSide(s, side, lamps);
+                float last = s.from - 6f;
+                int i = 0, guard = 0;
+                while (guard++ < 200)
                 {
-                    if (NearJunction(s, a + shift, 11f)) continue;
-                    if (!Place(lantern, parent, s, a + shift, side, 7.65f, true)) continue;
-                    lamps.Add(StreetPoint(s, a + shift, side * 7.65f));
-                    added++;
-                    break;
+                    while (i < on.Count && on[i] <= last + 0.5f) i++;
+                    float limit = last + maxGap - 3f;
+                    if (i < on.Count && on[i] <= limit) { last = on[i]; continue; }
+                    if (limit >= s.to + 6f - 3f || last >= s.to - 8f) break;
+                    bool placed = false;
+                    for (float c = Mathf.Min(limit, s.to - 8f); c > last + 8f; c -= 2f)
+                    {
+                        if (NearJunction(s, c, 11f)) continue;
+                        if (!Place(lantern, parent, s, c, side, 7.65f, true)) continue;
+                        Vector3 p = StreetPoint(s, c, side * 7.65f);
+                        lamps.Add(p);
+                        on.Add(c);
+                        on.Sort();
+                        added++;
+                        last = c;
+                        placed = true;
+                        break;
+                    }
+                    if (!placed) { failed++; last = limit; }
                 }
+                // The log: lanterns on this side and the largest gap between them (junctions are lit by the cross street).
+                on = LanternSide(s, side, lamps);
+                float gap = 0f;
+                for (int k = 1; k < on.Count; k++) gap = Mathf.Max(gap, on[k] - on[k - 1]);
+                float ends = on.Count > 0 ? Mathf.Max(on[0] - s.from, s.to - on[on.Count - 1]) : s.to - s.from;
+                string where = (s.eastWest ? "z " + s.centre.ToString("0") + " x " : "x " + s.centre.ToString("0") + " z ") + s.from.ToString("0") + ".." + s.to.ToString("0") +
+                               " side " + (s.eastWest ? (side > 0 ? "N" : "S") : (side > 0 ? "E" : "W"));
+                log.Append("\n  ").Append(where).Append(": ").Append(on.Count).Append(" lanterns, largest gap ").Append(gap.ToString("0.0")).Append(" m, ends ").Append(ends.ToString("0.0")).Append(" m");
+                if (gap > worst) { worst = gap; worstWhere = where; }
             }
+        Debug.Log("[Test Drive] Street lighting (" + (quest ? "Quest" : "PC") + ", limit " + maxGap.ToString("0") + " m): " + added + " lanterns added, " + failed +
+                  " stretches without room; largest gap " + worst.ToString("0.0") + " m (" + worstWhere + ")" + (worst > maxGap ? " OVER THE LIMIT" : "") + "." + log);
+    }
+
+    /// <summary>The positions along the street of the lanterns on one side (within 12 m of its lantern line), sorted.</summary>
+    private static List<float> LanternSide(Street s, int side, List<Vector3> lamps)
+    {
+        var on = new List<float>();
+        foreach (Vector3 l in lamps)
+        {
+            float lateral = (s.eastWest ? l.z : l.x) - s.centre, along = s.eastWest ? l.x : l.z;
+            if (Mathf.Abs(lateral - side * 7.65f) > 12f || lateral * side < 1f) continue;
+            if (along < s.from - 2f || along > s.to + 2f) continue;
+            on.Add(along);
         }
-        Debug.Log("[Test Drive] Street lighting: " + added + " lanterns added where streets were dark.");
+        on.Sort();
+        return on;
     }
 
     private static Material binGreenMat, binBlueMat, binBlackMat, binGreyMat, binWhiteMat;
@@ -1368,6 +2250,153 @@ public static class TestDriveCity
             list.Add(r.gameObject);
         }
         if (list.Count > 0) StaticBatchingUtility.Combine(list.ToArray(), top.gameObject);
+    }
+
+    // ------------------------------------------------------------------ benches and seats
+
+    /// <summary>
+    /// A seat people can sit on (<see cref="TestDrivePeople"/>). back: the middle of the seat surface's back edge (world);
+    /// facing: where a sitter looks (horizontal, out from the back rest); along: the seat's length (horizontal, a sitter's
+    /// right); halfLength and depth: the usable seat; groundY: where the feet rest; backRestLean: the back rest's lean
+    /// from the vertical in degrees, or -1 without a back rest.
+    /// </summary>
+    public struct Seat
+    {
+        public Vector3 back, facing, along;
+        public float halfLength, depth, groundY, backRestLean;
+        public string kind;
+        public bool HasBackRest => backRestLean >= 0f;
+    }
+
+    /// <summary>Every seat in the city: the park benches, the forecourt's benches and the bus shelters' benches.</summary>
+    public static readonly List<Seat> Seats = new List<Seat>();
+
+    /// <summary>The park bench, in its own space (origin on the ground under the middle of the seat, +z the way a sitter
+    /// faces): 1.8 m long, the seat surface 0.45 m up from z +0.2 back to z -0.22, the back rest leaning 14 degrees.</summary>
+    public const float BenchLength = 1.8f, BenchSeatHeight = 0.45f, BenchSeatFront = 0.2f, BenchSeatDepth = 0.42f, BenchBackLean = 14f;
+    private const float BenchFrameX = 0.72f;
+    private static Mesh benchWoodMesh, benchFrameMesh;
+    private static Material benchWood, benchFrame;
+
+    private static void ResetBenchStatics()
+    {
+        Seats.Clear();
+        benchWoodMesh = benchFrameMesh = null;
+        benchWood = benchFrame = null;
+    }
+
+    /// <summary>Forgets the seats within <paramref name="radius"/> of p (for a bench another part rebuilds and registers again).</summary>
+    public static void RemoveSeatsNear(Vector3 p, float radius)
+    {
+        Seats.RemoveAll(s => new Vector2(s.back.x - p.x, s.back.z - p.z).sqrMagnitude < radius * radius);
+    }
+
+    private static Vector3 FlatDir(Vector3 v)
+    {
+        v.y = 0f;
+        return v.sqrMagnitude > 1e-8f ? v.normalized : Vector3.forward;
+    }
+
+    /// <summary>The ground under a bench spot: the first surface below 1.5 m above the expected height, if it is within
+    /// 0.4 m of it (else the expected height).</summary>
+    private static float BenchGround(Vector3 p, float expected)
+    {
+        Physics.SyncTransforms();
+        if (Physics.Raycast(new Vector3(p.x, expected + 1.5f, p.z), Vector3.down, out RaycastHit hit, 3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
+            Mathf.Abs(hit.point.y - expected) < 0.4f)
+            return hit.point.y;
+        return expected;
+    }
+
+    /// <summary>
+    /// The scene's own benches were a stack of four slats in two rows (0.44-0.79 m up) with no seat to sit on, and the
+    /// sitters' hips ended up between the slats: each is replaced by the park bench where it stood.
+    /// </summary>
+    private static void SceneBenches()
+    {
+        var old = new List<Transform>();
+        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (t.name == "Street Bench" && t.Find("Oak Bench Slat") != null) old.Add(t);
+        foreach (Transform t in old)
+        {
+            Vector3 p = t.position;
+            Quaternion yaw = Quaternion.Euler(0f, t.eulerAngles.y, 0f);
+            t.gameObject.SetActive(false);
+            BuildBench(t.parent, new Vector3(p.x, BenchGround(p, p.y - 0.05f), p.z), yaw, "forecourt bench");
+        }
+    }
+
+    /// <summary>
+    /// A park bench standing on <paramref name="ground"/>: four seat slats, three back slats on the 14 degree lean, two
+    /// cast side frames (two shared meshes, so every bench is two renderers); one box collider round the whole bench (a
+    /// car hits it, the walkers step round it); and its seat in <see cref="Seats"/>.
+    /// </summary>
+    public static Transform BuildBench(Transform parent, Vector3 ground, Quaternion rotation, string kind)
+    {
+        if (benchWoodMesh == null || benchFrameMesh == null) BenchMeshes();
+        if (benchWood == null) benchWood = Resources.Load<Material>("TestDrive/CitySurfaces/Bench_Wood") ?? Lit(new Color(0.45f, 0.3f, 0.18f), 0f, 0.3f);
+        if (benchFrame == null) benchFrame = Resources.Load<Material>("TestDrive/CitySurfaces/Luminaire_Dark") ?? Lit(new Color(0.08f, 0.09f, 0.1f), 0.6f, 0.45f);
+        var bench = new GameObject("Street Bench").transform;
+        bench.SetParent(parent, false);
+        bench.SetPositionAndRotation(ground, rotation);
+        Vector3 lossy = parent != null ? parent.lossyScale : Vector3.one;
+        if (Mathf.Abs(lossy.x - 1f) > 1e-3f && lossy.x > 1e-4f) bench.localScale = Vector3.one / lossy.x;
+        foreach (bool wood in new[] { true, false })
+        {
+            var go = new GameObject(wood ? "Bench Slats" : "Bench Frame");
+            go.transform.SetParent(bench, false);
+            go.AddComponent<MeshFilter>().sharedMesh = wood ? benchWoodMesh : benchFrameMesh;
+            MeshRenderer r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = wood ? benchWood : benchFrame;
+            r.shadowCastingMode = quest ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+            go.isStatic = true;
+        }
+        BoxCollider c = bench.gameObject.AddComponent<BoxCollider>();
+        c.center = new Vector3(0f, 0.42f, -0.07f);
+        c.size = new Vector3(BenchLength, 0.84f, 0.56f);
+        bench.gameObject.isStatic = true;
+        Seats.Add(new Seat
+        {
+            back = ground + rotation * new Vector3(0f, BenchSeatHeight, BenchSeatFront - BenchSeatDepth),
+            facing = FlatDir(rotation * Vector3.forward), along = FlatDir(rotation * Vector3.right),
+            halfLength = BenchLength * 0.5f - 0.05f, depth = BenchSeatDepth, groundY = ground.y, backRestLean = BenchBackLean, kind = kind
+        });
+        return bench;
+    }
+
+    private static void BenchMeshes()
+    {
+        var wood = new TestDriveMeshBuilder();
+        var frame = new TestDriveMeshBuilder();
+        // Seat: four 35 mm slats with 14 mm gaps, the top at the seat height.
+        const float gap = 0.014f;
+        float slat = (BenchSeatDepth - 3f * gap) / 4f;
+        for (int i = 0; i < 4; i++)
+            wood.Box(new Vector3(0f, BenchSeatHeight - 0.0175f, BenchSeatFront - slat * 0.5f - i * (slat + gap)), new Vector3(BenchLength, 0.035f, slat));
+        // Back rest: three 30 mm slats on the lean, from 6 cm above the seat's back edge; their front face is the rest's surface.
+        Quaternion lean = Quaternion.Euler(-BenchBackLean, 0f, 0f);
+        Vector3 up = lean * Vector3.up, front = lean * Vector3.forward;
+        Vector3 edge = new Vector3(0f, BenchSeatHeight, BenchSeatFront - BenchSeatDepth);
+        for (int j = 0; j < 3; j++)
+        {
+            wood.M = Matrix4x4.TRS(edge + up * (0.1f + j * 0.115f) - front * 0.015f, lean, Vector3.one);
+            wood.Box(Vector3.zero, new Vector3(BenchLength, 0.085f, 0.03f));
+        }
+        // Side frames: front and rear legs, the seat rail, the back support behind the back slats, a foot rail.
+        foreach (float x in new[] { -BenchFrameX, BenchFrameX })
+        {
+            frame.M = Matrix4x4.identity;
+            frame.Box(new Vector3(x, 0.2075f, BenchSeatFront - 0.04f), new Vector3(0.05f, 0.415f, 0.045f));
+            frame.Box(new Vector3(x, 0.2075f, BenchSeatFront - BenchSeatDepth + 0.01f), new Vector3(0.05f, 0.415f, 0.045f));
+            frame.Box(new Vector3(x, 0.395f, BenchSeatFront - BenchSeatDepth * 0.5f), new Vector3(0.05f, 0.04f, BenchSeatDepth + 0.02f));
+            frame.Box(new Vector3(x, 0.012f, BenchSeatFront - BenchSeatDepth * 0.5f), new Vector3(0.06f, 0.024f, BenchSeatDepth + 0.06f));
+            frame.M = Matrix4x4.TRS(new Vector3(x, edge.y, edge.z) + up * 0.21f - front * 0.045f, lean, Vector3.one);
+            frame.Box(Vector3.zero, new Vector3(0.05f, 0.44f, 0.03f));
+        }
+        // The wood's grain along the slats (the box faces run u along their first edge).
+        for (int i = 0; i < wood.Uvs.Count; i++) wood.Uvs[i] = new Vector2(wood.Uvs[i].y, wood.Uvs[i].x);
+        benchWoodMesh = wood.ToMesh("Park Bench Slats");
+        benchFrameMesh = frame.ToMesh("Park Bench Frame");
     }
 
     // ------------------------------------------------------------------ primitives

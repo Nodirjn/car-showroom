@@ -401,7 +401,7 @@ public static class TestDriveBuildingMaterials
 
     private static void OnLog(string condition, string stack, LogType type)
     {
-        if (condition.StartsWith("[Test Drive] Facade kit", StringComparison.Ordinal) || condition.StartsWith("[Test Drive] Buildings", StringComparison.Ordinal)
+        if (condition.StartsWith("[Test Drive] Facade kit", StringComparison.Ordinal) || condition.StartsWith("[Test Drive] Kit facades", StringComparison.Ordinal) || condition.StartsWith("[Test Drive] Buildings", StringComparison.Ordinal)
             || condition.StartsWith("[Test Drive] Grass", StringComparison.Ordinal))
             ShotLine("LOG " + condition);
         if (type == LogType.Exception)
@@ -462,6 +462,16 @@ public static class TestDriveBuildingMaterials
             new KeyValuePair<string, Pose>("s1_shop", (out Vector3 p, out Vector3 l) => { p = new Vector3(108f, 1.7f, 39f); l = new Vector3(124f, 7f, 37f); }),
             new KeyValuePair<string, Pose>("v1_verge", (out Vector3 p, out Vector3 l) => { p = new Vector3(170f, 1.3f, 63.5f); l = new Vector3(186f, 0f, 68.3f); }),
             new KeyValuePair<string, Pose>("v2_junction", (out Vector3 p, out Vector3 l) => { p = new Vector3(84f, 9f, 48f); l = new Vector3(96f, 0f, 60f); }),
+            // Kit facade checks (TestDriveKitFacades): the look shots' seat and street views, a close and a high view.
+            new KeyValuePair<string, Pose>("k01_driver", (out Vector3 p, out Vector3 l) => { p = new Vector3(-109.975f, 1.126f, 58.511f); l = p + new Vector3(1f, -0.002f, 0f); }),
+            new KeyValuePair<string, Pose>("k04_street", (out Vector3 p, out Vector3 l) => { p = new Vector3(128f, 1.65f, 55.6f); l = p + new Vector3(0.939f, 0.107f, 0.328f); }),
+            new KeyValuePair<string, Pose>("k09_avenue", (out Vector3 p, out Vector3 l) => { p = new Vector3(165.2f, 1.13f, 58.5f); l = p + new Vector3(1f, 0f, 0f); }),
+            new KeyValuePair<string, Pose>("k10_facade", (out Vector3 p, out Vector3 l) => { p = new Vector3(176f, 1.7f, 58f); l = new Vector3(196f, 9f, 74f); }),
+            new KeyValuePair<string, Pose>("k11_shopfront", (out Vector3 p, out Vector3 l) => { p = new Vector3(108f, 1.7f, 39f); l = new Vector3(124f, 7f, 37f); }),
+            new KeyValuePair<string, Pose>("k12_roofs", (out Vector3 p, out Vector3 l) => { p = new Vector3(186f, 34f, 34f); l = new Vector3(226f, 14f, 84f); }),
+            new KeyValuePair<string, Pose>("k20_close", KitClosePose),
+            new KeyValuePair<string, Pose>("k21_corner", KitCornerPose),
+            new KeyValuePair<string, Pose>("k22_fire_escape", KitFireEscapePose),
         };
         // The time of day only applies while it runs (a drive switches it on); run it without the drive.
         if (world != null) world.SetRunning(true);
@@ -528,6 +538,66 @@ public static class TestDriveBuildingMaterials
         foreach (string part in views.Split(',', ';', ' '))
             if (part.Trim().Length > 0 && view.StartsWith(part.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
         return false;
+    }
+
+    /// <summary>Close to the front of the first skinned brick building (else any skinned one), slightly from the side.</summary>
+    private static void KitClosePose(out Vector3 position, out Vector3 lookAt) => KitPose(false, out position, out lookAt);
+
+    /// <summary>At the exposed corner of a skinned scene building, from the street.</summary>
+    private static void KitCornerPose(out Vector3 position, out Vector3 lookAt) => KitPose(true, out position, out lookAt);
+
+    /// <summary>Diagonally in front of the side of a building with a kit fire escape (PC only; else the close view).</summary>
+    private static void KitFireEscapePose(out Vector3 position, out Vector3 lookAt)
+    {
+        foreach (KeyValuePair<Transform, TestDriveKitFacades.Skin> pair in TestDriveKitFacades.Skinned)
+        {
+            if (pair.Key == null || pair.Value.fireEscape == 0) continue;
+            Transform m = pair.Key.Find("Facade Mass");
+            if (m == null) continue;
+            float side = pair.Value.fireEscape, w = m.localScale.x, d = m.localScale.z, h = m.localScale.y;
+            Vector3 c = m.localPosition;
+            position = pair.Key.TransformPoint(new Vector3(c.x + side * (w * 0.5f + 9f), 0f, c.z + d * 0.5f + 7f));
+            position.y = pair.Key.position.y + 3.5f;
+            lookAt = pair.Key.TransformPoint(new Vector3(c.x + side * w * 0.5f, h * 0.45f, c.z + d * 0.5f - 2.5f));
+            ShotLine("kit fire escape on " + pair.Key.name + " at " + pair.Key.position + ", side " + side);
+            return;
+        }
+        KitPose(false, out position, out lookAt);
+    }
+
+    private static void KitPose(bool corner, out Vector3 position, out Vector3 lookAt)
+    {
+        Transform best = null;
+        foreach (KeyValuePair<Transform, TestDriveKitFacades.Skin> pair in TestDriveKitFacades.Skinned)
+        {
+            if (pair.Key == null) continue;
+            bool scene = !pair.Key.IsChildOf(GameObject.Find("City Expansion").transform);
+            if (corner ? scene && (pair.Value.left || pair.Value.right) : pair.Value.typology == TestDriveCity.Typology.KitBrick && !scene) { best = pair.Key; break; }
+            if (best == null) best = pair.Key;
+        }
+        if (best == null)
+        {
+            position = new Vector3(176f, 1.7f, 58f);
+            lookAt = new Vector3(196f, 9f, 74f);
+            ShotLine("kit pose: no skinned building");
+            return;
+        }
+        Transform m = best.Find("Facade Mass");
+        float w = m.localScale.x, d = m.localScale.z;
+        Vector3 c = m.localPosition;
+        if (corner)
+        {
+            position = best.TransformPoint(new Vector3(c.x + w * 0.5f + 11f, 0f, c.z + d * 0.5f + 5f));
+            position.y = best.position.y + 1.7f;
+            lookAt = best.TransformPoint(new Vector3(c.x + w * 0.5f, m.localScale.y * 0.5f, c.z + d * 0.5f));
+        }
+        else
+        {
+            position = best.TransformPoint(new Vector3(c.x - w * 0.25f, 0f, c.z + d * 0.5f + 7f));
+            position.y = best.position.y + 1.7f;
+            lookAt = best.TransformPoint(new Vector3(c.x + w * 0.1f, 7f, c.z + d * 0.5f));
+        }
+        ShotLine("kit " + (corner ? "corner" : "close") + " on " + best.name + " at " + best.position);
     }
 
     /// <summary>Across the street from the tallest generated office.</summary>

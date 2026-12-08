@@ -430,7 +430,9 @@ public sealed class TestDriveShopInteriors : MonoBehaviour
         Vector3 local = new Vector3(w * 0.25f, FloorY, -d * 0.5f + 1.35f);
         Vector3 world = parent.TransformPoint(local);
         TestDriveIdlePerson p = TestDriveIdlePerson.Create(walker.gameObject, parent, world, Quaternion.LookRotation(parent.forward, Vector3.up), TestDriveIdlePerson.Mode.Stand, 0.4f);
-        if (p != null) p.Stand();
+        if (p == null) return;
+        p.Stand();
+        p.Indoors = true;
     }
 
     // ------------------------------------------------------------------ fit-outs
@@ -854,6 +856,7 @@ public sealed class TestDriveShopInteriors : MonoBehaviour
             GameObject template = walkers[Mathf.Abs(i * 5 + frame.GetInstanceID()) % walkers.Length].gameObject;
             TestDriveIdlePerson p = TestDriveIdlePerson.Create(template, frame, hips - Vector3.up * 0.9f, facing, TestDriveIdlePerson.Mode.Sit, 0.15f + i * 0.17f);
             if (p == null) continue;
+            p.Indoors = true;
             p.Sit(hips, frame.TransformPoint(new Vector3(0f, FloorY, 0f)).y);
             p.Work(frame.TransformPoint(s.keyboard));
         }

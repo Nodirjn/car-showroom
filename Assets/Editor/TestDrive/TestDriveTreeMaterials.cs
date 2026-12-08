@@ -26,6 +26,17 @@ public static class TestDriveTreeMaterials
     private const string Mask = TextureFolder + "/bark_platanus_mask_1k.png";
     public static readonly Vector2 BarkTiling = new Vector2(1f, 0.2f);
     public const float LeafSmoothness = 0.05f;
+    /// <summary>(hue shift, value scale) of Leaves_A, B and C.</summary>
+    public static readonly Vector2[] LeafVariants = { new Vector2(-0.04f, 0.92f), new Vector2(0f, 1f), new Vector2(0.05f, 1.06f) };
+
+    /// <summary>The colour that turns a typical leaf green into the variant's green when multiplied.</summary>
+    public static Color LeafVariantTint(int i)
+    {
+        var green = new Color(0.3f, 0.42f, 0.16f);
+        Color.RGBToHSV(green, out float h, out float s, out float v);
+        Color shifted = Color.HSVToRGB(Mathf.Repeat(h + LeafVariants[i].x, 1f), s, Mathf.Clamp01(v * LeafVariants[i].y));
+        return new Color(shifted.r / green.r, shifted.g / green.g, shifted.b / green.b, 1f);
+    }
 
     [MenuItem("Aurelle/Realism/Test Drive Tree Materials")]
     private static void FromMenu()
@@ -79,6 +90,19 @@ public static class TestDriveTreeMaterials
         leaves.doubleSidedGI = true;
         leaves.renderQueue = 2450;
         EditorUtility.SetDirty(leaves);
+
+        // Three leaf tints for the street trees' variety (TestDriveTrees.Vary): hue -4 %, 0 and +5 %, value x0.92, 1.0
+        // and 1.06 of a typical leaf green, stored as the multiplier in _BaseColor (the trees multiply their own tint by it).
+        for (int i = 0; i < LeafVariants.Length; i++)
+        {
+            Material variant = LoadOrCreate(MaterialFolder + "/Leaves_" + (char)('A' + i) + ".mat", lit);
+            variant.CopyPropertiesFromMaterial(leaves);
+            variant.shader = lit;
+            variant.renderQueue = leaves.renderQueue;
+            variant.SetOverrideTag("RenderType", "TransparentCutout");
+            variant.SetColor("_BaseColor", LeafVariantTint(i));
+            EditorUtility.SetDirty(variant);
+        }
 
         Material bark = LoadOrCreate(MaterialFolder + "/Bark_Platanus.mat", lit);
         bark.shader = lit;

@@ -1,0 +1,5 @@
+Source: https://polyhaven.com/a/qwantani_dusk_2_puresky (files: https://api.polyhaven.com/files/qwantani_dusk_2_puresky)
+License: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+Downloaded via the Poly Haven public API (dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_dusk_2_puresky_2k.hdr) on 2026-12-07.
+Changes: the 2k HDR converted to half-float EXR (qwantani_dusk_2_puresky_nosun_2k.exr; this key has no sun disc, so no pixels were changed). A 512 x 256 downsampled copy is Assets/Resources/TestDrive/Sky/dusk_2_cube.exr (the city's reflection cubemap).
+Used as a day sky key of the test drive (TestDriveSkySet / TestDriveSkyKeys; sun centre at u = 0.600).

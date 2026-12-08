@@ -1,0 +1,5 @@
+Road detail atlas for TestDriveSurfaceFx (mesh decals on the city's roads), 2048 x 2048:
+- RoadDetails_Albedo.png (sRGB colour, alpha = coverage), RoadDetails_Normal.png (OpenGL tangent normal), RoadDetails_Mask.png (R metal, G AO, A smoothness).
+- Cells: raveling and cracks from ambientCG AsphaltDamageSet001, stains from AsphaltDamageSet002, a manhole cover from ManholeCover009 (all CC0 1.0, https://docs.ambientcg.com/license/, sources in Assets/ThirdParty/ambientCG/<id>/), and generated cells (oil stains, a gully grate, a utility patch, a polished wheel-path strip).
+- Built by a deterministic Python script (numpy, Pillow, scipy; seed 1234): crops, linear re-levelling to a target luminance, partial desaturation, colour bleed outside the alpha. Derived work of CC0 sources: CC0.
+- RoadDetails.mat ('Aurelle/Kit Lit', transparent) is written by TestDriveCityMaterials.Run.

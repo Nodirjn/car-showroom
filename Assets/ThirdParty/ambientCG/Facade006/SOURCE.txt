@@ -1,0 +1,6 @@
+Source: https://ambientcg.com/view?id=Facade006
+Download: https://ambientcg.com/get?file=Facade006_1K-JPG.zip
+License: CC0 1.0 Universal, https://docs.ambientcg.com/license/ ("All ambientCG assets are provided under the Creative Commons CC0 1.0 Universal License.")
+Downloaded from ambientcg.com on 2026-12-07, 1K JPG set (1024 px).
+Used for: office ribbon windows (distant skyline).
+Files kept: Color, NormalGL, Mask (packed). Changes: renamed to <id>_1K_<map>; *_Mask.png packs metallic (R), ambient occlusion (G) and smoothness (A = 1 - roughness) for URP Lit; the other maps of the set are not included.

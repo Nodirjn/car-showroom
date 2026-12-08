@@ -27,21 +27,42 @@ Material:
         m_Texture: {fileID: 2800000, guid: e94e6c86a47f844c09693983764a5596, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _DayTexA:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DayTexB:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _NightTex:
         m_Texture: {fileID: 2800000, guid: debd2ebc7b10f4174a3118d9a897247b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _DayBlend: 0
     - _DayExposure: 1
+    - _DayExposureA: 1
+    - _DayExposureB: 1
+    - _DayKeys: 0
     - _DayRotation: 0
+    - _DayRotationA: 0
+    - _DayRotationB: 0
     - _GlowFalloff: 7
     - _Night: 0
     - _NightExposure: 0.08
     - _NightMax: 16
     - _NightRotation: 0
+    - _SkyLift: 1.3
+    - _StarCut: 0
+    - _SunDiscMax: 60
+    - _SunDiscSize: 0.27
     m_Colors:
     - _DayTint: {r: 0.5, g: 0.5, b: 0.5, a: 0.5}
     - _GlowColor: {r: 0.035, g: 0.022, b: 0.012, a: 0}
+    - _GlowZenith: {r: 0, g: 0, b: 0, a: 0}
+    - _SkyHaze: {r: 0, g: 0, b: 0, a: 0}
+    - _SunDisc: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

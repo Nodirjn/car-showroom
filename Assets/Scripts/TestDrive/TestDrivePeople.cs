@@ -96,7 +96,8 @@ public static class TestDrivePeople
         return list.ToArray();
     }
 
-    /// <summary>People on the loungers under the umbrellas, and small groups chatting at the water's edge.</summary>
+    /// <summary>People sitting sideways on the outer edge of the loungers under the umbrellas (facing away from the
+    /// umbrella, feet on the sand; the lounger's back rest and the umbrella pole stay behind them).</summary>
     private static int AddBeachPeople(List<ExteriorPedestrianAgent> walkers, Transform root, bool quest)
     {
         int made = 0, look = 5, budget = quest ? 8 : 22;
@@ -105,35 +106,51 @@ public static class TestDrivePeople
         {
             if (made >= budget) break;
             if (t.name != "Sun Lounger" || random.NextDouble() > 0.45) continue;
-            Vector3 seat = t.position + Vector3.up * 0.12f + t.forward * 0.15f;
-            Quaternion facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(t.forward, Vector3.up).normalized, Vector3.up);
+            float outward = t.localPosition.x >= 0f ? 1f : -1f;
+            Vector3 facing = Flat(t.right) * outward;
+            float width = t.lossyScale.x, top = t.position.y + t.lossyScale.y * 0.5f;
+            // The lounger's inner long edge is the seat's back edge; along it, the middle of the flat part.
+            Vector3 back = t.position - facing * (width * 0.5f) + Flat(t.forward) * 0.25f;
+            back.y = top;
             GameObject template = walkers[look++ % walkers.Count].gameObject;
-            TestDriveIdlePerson p = TestDriveIdlePerson.Create(template, root, seat - Vector3.up * 0.9f, facing, TestDriveIdlePerson.Mode.Sit, (float)random.NextDouble());
+            TestDriveIdlePerson p = TestDriveIdlePerson.Create(template, root, back, Quaternion.LookRotation(facing, Vector3.up), TestDriveIdlePerson.Mode.Sit, (float)random.NextDouble());
             if (p == null) continue;
-            p.Sit(seat, t.position.y - 0.3f);
+            p.SitOn(back, width, FeetGround(back, facing, width, t.parent != null ? t.parent.position.y : top - 0.32f), -1f);
             Cull(p.gameObject, quest);
             made++;
         }
         return made;
     }
 
+    /// <summary>
+    /// Two people on some benches of <see cref="TestDriveCity.Seats"/>, side by side, each on the seat itself
+    /// (<see cref="TestDriveIdlePerson.SitOn"/>): nobody sits where no bench is. Spread over the kinds of seat (the
+    /// forecourt, the parks, the bus shelters): at most two benches of a kind (one on the Quest), the first of a kind
+    /// always and then every other one by position.
+    /// </summary>
     private static int AddBenchSitters(List<ExteriorPedestrianAgent> walkers, Transform root)
     {
-        int made = 0, look = 1;
-        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        bool quest = QualitySettings.GetQualityLevel() <= 1;
+        int made = 0, look = 1, budget = quest ? 6 : 16, perKind = quest ? 1 : 2;
+        var kinds = new Dictionary<string, int>();
+        foreach (TestDriveCity.Seat seat in TestDriveCity.Seats)
         {
-            if (t.name != "Street Bench") continue;
-            if (made >= (QualitySettings.GetQualityLevel() <= 1 ? 6 : 16) || (made > 0 && ((int)(t.position.x * 13f + t.position.z * 7f) & 1) == 1)) continue;
-            var people = new List<TestDriveIdlePerson>();
-            // Two people on each bench, side by side, facing out from its back rest (+Z).
+            if (made + 2 > budget) break;
+            string kind = seat.kind ?? string.Empty;
+            kinds.TryGetValue(kind, out int ofKind);
+            if (ofKind >= perKind) continue;
+            if (ofKind > 0 && (Mathf.RoundToInt(seat.back.x * 13f + seat.back.z * 7f) & 1) == 1) continue;
+            kinds[kind] = ofKind + 1;
+            var people = new List<TestDriveIdlePerson>(2);
+            float spread = Mathf.Min(0.42f, seat.halfLength - 0.3f);
             for (int side = -1; side <= 1; side += 2)
             {
-                Vector3 seat = t.TransformPoint(new Vector3(side * 0.42f, 0.56f, 0.02f));
-                Quaternion facing = Quaternion.LookRotation(t.forward, Vector3.up);
+                Vector3 back = seat.back + seat.along * (side * spread);
                 GameObject template = walkers[look++ % walkers.Count].gameObject;
-                TestDriveIdlePerson person = TestDriveIdlePerson.Create(template, root, seat - Vector3.up * 0.9f, facing, TestDriveIdlePerson.Mode.Sit, side > 0 ? 0.8f : 0.2f);
+                TestDriveIdlePerson person = TestDriveIdlePerson.Create(template, root, back, Quaternion.LookRotation(seat.facing, Vector3.up),
+                    TestDriveIdlePerson.Mode.Sit, side > 0 ? 0.8f : 0.2f);
                 if (person == null) continue;
-                person.Sit(seat + Vector3.up * 0.06f, t.position.y);
+                person.SitOn(back, seat.depth, FeetGround(back, seat.facing, seat.depth, seat.groundY), seat.backRestLean);
                 people.Add(person);
             }
             var heads = new Transform[people.Count];
@@ -142,6 +159,22 @@ public static class TestDrivePeople
             made += people.Count;
         }
         return made;
+    }
+
+    /// <summary>The ground where a sitter's feet go (just past the seat's front edge), within 0.25 m of the expected height.</summary>
+    private static float FeetGround(Vector3 back, Vector3 facing, float depth, float expected)
+    {
+        Vector3 feet = back + facing * (depth + 0.15f);
+        if (Physics.Raycast(new Vector3(feet.x, expected + 0.6f, feet.z), Vector3.down, out RaycastHit hit, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
+            Mathf.Abs(hit.point.y - expected) < 0.25f)
+            return hit.point.y;
+        return expected;
+    }
+
+    private static Vector3 Flat(Vector3 v)
+    {
+        v.y = 0f;
+        return v.sqrMagnitude > 1e-8f ? v.normalized : Vector3.forward;
     }
 
     /// <summary>Ground under the spot and nothing solid around it (buildings, lamp posts, trees, signs).</summary>

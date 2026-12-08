@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using AurelleRealism;
 using UnityEditor;
+using UnityEditor.Rendering;
 using UnityEditor.Rendering.Universal.ShaderGUI;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -23,6 +24,15 @@ using UnityEngine.Rendering;
 ///   base UVs come from world space: _BaseMap scale = 1 / the texture's size in metres.
 /// - Creates the extra city materials in Resources/TestDrive/CitySurfaces (loaded by name at run time, so their
 ///   shader_feature variants ship).
+/// - Weathering (TestDriveWeathering.hlsl) per material through two reused CBUFFER fields: _ClearCoatMask = weathering
+///   amount, _ClearCoatSmoothness = how wettable (facades 1/0, trims 0.6/0, plinth 0.5/0.2, asphalt 0.3/1, sidewalks
+///   0.4/0.6, curbs 0.5/0.6, markings 0/0.8, grass 0/0).
+/// - The facade palette: the scene's four finishes (graphite now concrete_wall_003 at 2.5 m, the blue ceramic toned
+///   down), cream and white plaster, dark brick, and painted, yellow and red plaster (each with a _B and _C variant:
+///   value x0.9 / x1.08, hue -3 % / +3 %) and old brick (brick_wall_003); the mean saturation is logged.
+/// - Road details (TestDriveSurfaceFx): RoadDetails.mat ('Aurelle/Kit Lit', transparent, wets with the road) on the
+///   RoadDetails atlas, and ContactShade.mat ('Aurelle/Test Drive Contact Shade'); LeakMask.png imported to repeat.
+/// - Compiles the surface shaders for Metal, Vulkan and GLES3 (<see cref="CheckShaders"/> does only that).
 /// </summary>
 public static class TestDriveCityMaterials
 {
@@ -34,6 +44,8 @@ public static class TestDriveCityMaterials
     private const string OldPolyHaven = "Assets/Environment/Textures/PolyHaven/";
     public const string OutFolder = "Assets/Resources/TestDrive/CitySurfaces";
     public const string WorldShaderName = "Aurelle/World Box Lit";
+    public const string KitShaderName = "Aurelle/Kit Lit";
+    public const string ContactShaderName = "Aurelle/Test Drive Contact Shade";
     private const string NightSky = PolyHaven + "kloppenheim_02_puresky/kloppenheim_02_puresky_2k.hdr";
     private const string DaySky = "Assets/Environment/HDRI/Kloppenheim_06_PureSky_2K.hdr";
     private const string SkyShaderName = "Aurelle/Test Drive Sky Blend";
@@ -73,6 +85,11 @@ public static class TestDriveCityMaterials
         if (lit == null) Fail("URP Lit not found");
         if (world == null || lit == null) return errors;
         if (ShaderUtil.ShaderHasError(world)) Fail("shader '" + WorldShaderName + "' has compile errors");
+        Shader kit = Shader.Find(KitShaderName);
+        Shader contact = Shader.Find(ContactShaderName);
+        if (kit == null) Fail("shader '" + KitShaderName + "' not found (Assets/Resources/TestDriveKitLit.shader)");
+        if (contact == null) Fail("shader '" + ContactShaderName + "' not found (Assets/Resources/TestDriveContactShade.shader)");
+        CompileSurfaceShaders();
 
         EnsureFolder(OutFolder);
         AssetDatabase.StartAssetEditing();
@@ -89,16 +106,23 @@ public static class TestDriveCityMaterials
         ConfigureAlphaCoverage(OutFolder + "/PaintWear.png");
         Texture2D macro = Load(OutFolder + "/MacroNoise.png");
         Texture2D wear = Load(OutFolder + "/PaintWear.png");
+        // The streak mask (from ambientCG Leaking016A): linear, wrap repeat, sampled per wall by TestDriveWeathering.
+        InteriorAssets.ConfigureTexture(OutFolder + "/LeakMask.png", InteriorTexKind.Mask, 512, 512);
+        Load(OutFolder + "/LeakMask.png");
 
         Pbr sandstone = PolyHavenSet("sandstone_blocks_08");
         Pbr redBrick = PolyHavenSet("red_bricks_04");
-        Pbr panels = PolyHavenSet("concrete_panels");
         Pbr tiles = PolyHavenSet("rectangular_facade_tiles");
         Pbr beige = PolyHavenSet("beige_wall_001");
         Pbr brickWall = PolyHavenSet("brick_wall_001", "brick_wall_001_diffuse_2k.jpg");
         Pbr worn = PolyHavenSet("concrete_floor_worn_001");
         Pbr pavement = PolyHavenSet("concrete_pavement");
         Pbr granite = PolyHavenSet("granite_tile");
+        Pbr concreteWall = PolyHavenSet("concrete_wall_003");
+        Pbr paintedPlaster = PolyHavenSet("painted_plaster_wall");
+        Pbr yellowPlaster = PolyHavenSet("yellow_plaster");
+        Pbr redPlaster = PolyHavenSet("red_plaster_weathered");
+        Pbr oldBrick = PolyHavenSet("brick_wall_003", "brick_wall_003_diffuse_2k.jpg");
         var asphalt = new Pbr
         {
             baseMap = Tex(OldPolyHaven + "asphalt_02_diff_2k.jpg", InteriorTexKind.Color),
@@ -122,25 +146,32 @@ public static class TestDriveCityMaterials
         // surface ends up with a plausible mean albedo (linear): several of these CC0 scans are dark or strongly
         // tinted (concrete_floor_worn_001 0.09, rectangular_facade_tiles 0.09, asphalt_02 0.10, warm pavement), and a
         // fixed tint on them gave navy-black facades, black curbs and orange paving.
-        WorldBox(Existing("Facade_Light_Limestone"), world, sandstone, Albedo(sandstone, 0.40f, 0.36f, 0.29f), 3.0f);
-        WorldBox(Existing("Facade_Warm_Brick"), world, redBrick, Albedo(redBrick, 0.17f, 0.075f, 0.04f), 2.5f);
-        WorldBox(Existing("Facade_Graphite"), world, panels, Albedo(panels, 0.12f, 0.122f, 0.128f), 8.0f);
-        WorldBox(Existing("Facade_Blue_Ceramic"), world, tiles, Albedo(tiles, 0.15f, 0.175f, 0.21f), 2.0f);
+        // Weathering per kind: (amount, wettable), see TestDriveWeathering.hlsl.
+        Vector2 facade = new Vector2(1f, 0f), trim = new Vector2(0.6f, 0f), plinth = new Vector2(0.5f, 0.2f);
+        Vector2 road = new Vector2(0.3f, 1f), sidewalk = new Vector2(0.4f, 0.6f), curb = new Vector2(0.5f, 0.6f);
+        Vector2 markings = new Vector2(0f, 0.8f), lawn = Vector2.zero;
+        palette.Clear();
+        WorldBox(Existing("Facade_Light_Limestone"), world, sandstone, Albedo(sandstone, 0.40f, 0.36f, 0.29f), 3.0f, weather: facade);
+        WorldBox(Existing("Facade_Warm_Brick"), world, redBrick, Albedo(redBrick, 0.17f, 0.075f, 0.04f), 2.5f, weather: facade);
+        // Graphite: a board-marked concrete wall at 2.5 m (concrete_panels at 8 m read as corrugated metal).
+        WorldBox(Existing("Facade_Graphite"), world, concreteWall, Albedo(concreteWall, 0.16f, 0.16f, 0.17f), 2.5f, weather: facade);
+        // Blue ceramic toned down to a grey-blue (it was the most saturated surface in frame).
+        WorldBox(Existing("Facade_Blue_Ceramic"), world, tiles, Albedo(tiles, 0.17f, 0.19f, 0.22f), 2.0f, weather: facade);
         // Aged asphalt (0.07): dark enough to read as tarmac by day, light enough to show the lanterns' light at night.
         foreach (string name in new[] { "Asphalt", "Asphalt_Vertical" })
-            WorldBox(Existing(name), world, asphalt, Albedo(asphalt, 0.07f, 0.07f, 0.072f), 3.0f, bump: 0.8f, detail: macro, detailScale: 0.075f);
-        // Cycle tracks: pigmented asphalt (the road's grain and normal) in the original green tone.
-        WorldBox(Existing("Bicycle_Lane_Green"), world, asphalt, Albedo(asphalt, 0.045f, 0.10f, 0.07f), 3.0f, bump: 0.8f, detail: macro, detailScale: 0.075f);
+            WorldBox(Existing(name), world, asphalt, Albedo(asphalt, 0.07f, 0.07f, 0.072f), 3.0f, bump: 0.8f, detail: macro, detailScale: 0.075f, weather: road);
+        // Cycle tracks: pigmented asphalt (the road's grain and normal), a muted green.
+        WorldBox(Existing("Bicycle_Lane_Green"), world, asphalt, Albedo(asphalt, 0.07f, 0.10f, 0.08f), 3.0f, bump: 0.8f, detail: macro, detailScale: 0.075f, weather: road);
         int sidewalks = 0;
         foreach (string path in Directory.GetFiles(Exterior, "Sidewalk_Concrete*.mat"))
         {
-            WorldBox(Existing(Path.GetFileNameWithoutExtension(path)), world, pavement, Albedo(pavement, 0.25f, 0.24f, 0.22f), 1.8f);
+            WorldBox(Existing(Path.GetFileNameWithoutExtension(path)), world, pavement, Albedo(pavement, 0.25f, 0.24f, 0.22f), 1.8f, weather: sidewalk);
             sidewalks++;
         }
         if (sidewalks == 0) Fail("no Sidewalk_Concrete*.mat in " + Exterior);
         // Grass004's roughness map is unusually low (0.26 on average); a lawn reads matte, so smoothness is scaled.
         foreach (string name in new[] { "Urban_Grassland", "Distant_Hill_Vegetation" })
-            WorldBox(Existing(name), world, grass, Albedo(grass, 0.06f, 0.095f, 0.028f), 1.4f, smoothness: 0.3f, detail: macro, detailScale: 0.05f);
+            WorldBox(Existing(name), world, grass, Albedo(grass, 0.06f, 0.095f, 0.028f), 1.4f, smoothness: 0.3f, detail: macro, detailScale: 0.05f, weather: lawn);
         // Road paint: worn-off alpha (cut-out with alpha to coverage under MSAA), the asphalt's normal through it,
         // and a depth offset so it wins against the road it lies on.
         Material marking = Existing("Road_Marking_Ivory");
@@ -148,17 +179,26 @@ public static class TestDriveCityMaterials
         {
             var paint = new Pbr { baseMap = wear, normal = asphalt.normal, mask = null };
             // A 3 m wear tile: its chips do not line up with the 0.95 m stripe pitch or repeat every metre.
-            WorldBox(marking, world, paint, new Color(0.86f, 0.85f, 0.80f), 3.0f, bump: 0.5f, smoothness: 0.35f, alphaClip: true, zOffset: -1f);
+            // Painted stripes: rotated and offset wear per 1.9 m cell in the shader (no stripe repeats its neighbour's).
+            WorldBox(marking, world, paint, new Color(0.86f, 0.85f, 0.80f), 3.0f, bump: 0.5f, smoothness: 0.35f, alphaClip: true, zOffset: -1f, weather: markings);
         }
 
         // New city materials, loaded by name at run time.
-        WorldBox(Created("Facade_Plaster_Cream", world), world, beige, Albedo(beige, 0.52f, 0.46f, 0.36f), 3.0f);
-        WorldBox(Created("Facade_Plaster_White", world), world, beige, Albedo(beige, 0.62f, 0.60f, 0.55f), 3.0f);
-        WorldBox(Created("Facade_Brick_Dark", world), world, brickWall, Albedo(brickWall, 0.11f, 0.068f, 0.05f), 3.0f);
-        WorldBox(Created("Trim_Stone", world), world, worn, Albedo(worn, 0.34f, 0.33f, 0.31f), 3.0f, smoothness: 0.25f);
+        WorldBox(Created("Facade_Plaster_Cream", world), world, beige, Albedo(beige, 0.52f, 0.46f, 0.36f), 3.0f, weather: facade);
+        WorldBox(Created("Facade_Plaster_White", world), world, beige, Albedo(beige, 0.62f, 0.60f, 0.55f), 3.0f, weather: facade);
+        WorldBox(Created("Facade_Brick_Dark", world), world, brickWall, Albedo(brickWall, 0.11f, 0.068f, 0.05f), 3.0f, weather: facade);
+        // Plasters in three tones each (base, _B darker and hue -3 %, _C lighter and hue +3 %) and old brick.
+        PlasterSet("Facade_Painted_Plaster", world, paintedPlaster, new Color(0.50f, 0.47f, 0.42f), 2.0f, facade);
+        PlasterSet("Facade_Yellow_Plaster", world, yellowPlaster, new Color(0.44f, 0.37f, 0.24f), 2.0f, facade);
+        PlasterSet("Facade_Red_Plaster", world, redPlaster, new Color(0.30f, 0.17f, 0.12f), 2.0f, facade);
+        WorldBox(Created("Facade_Brick_Old", world), world, oldBrick, Albedo(oldBrick, 0.15f, 0.085f, 0.06f), 4.0f, weather: facade);
+        WorldBox(Created("Trim_Stone", world), world, worn, Albedo(worn, 0.34f, 0.33f, 0.31f), 3.0f, smoothness: 0.25f, weather: trim);
         // The interior set's granite is polished (smoothness 0.77); a plinth outdoors is honed.
-        WorldBox(Created("Plinth_Granite", world), world, granite, Albedo(granite, 0.085f, 0.085f, 0.09f), 2.3f, smoothness: 0.6f);
-        WorldBox(Created("Curb_Concrete", world), world, worn, Albedo(worn, 0.27f, 0.265f, 0.25f), 3.0f);
+        WorldBox(Created("Plinth_Granite", world), world, granite, Albedo(granite, 0.085f, 0.085f, 0.09f), 2.3f, smoothness: 0.6f, weather: plinth);
+        WorldBox(Created("Curb_Concrete", world), world, worn, Albedo(worn, 0.27f, 0.265f, 0.25f), 3.0f, weather: curb);
+        if (kit != null) RoadDetails(kit);
+        if (contact != null) ContactShade(contact);
+        PaletteReport();
         Material bench = Created("Bench_Wood", lit);
         if (bench != null)
         {
@@ -182,19 +222,21 @@ public static class TestDriveCityMaterials
     // ------------------------------------------------------------------ materials
 
     private static void WorldBox(Material m, Shader world, Pbr set, Color tint, float metres, float bump = 1f, float smoothness = 1f,
-        Texture2D detail = null, float detailScale = 1f, bool alphaClip = false, float zOffset = 0f)
+        Texture2D detail = null, float detailScale = 1f, bool alphaClip = false, float zOffset = 0f, Vector2 weather = default)
     {
         if (m == null) return;
         if (set.baseMap == null) Fail(m.name + ": no base map");
         float st = 1f / metres;
         Setup(m, world, set, tint, new Vector2(st, st), bump, smoothness, 0f, detail, detailScale, alphaClip, zOffset);
+        Weather(m, weather);
         Save(m);
+        if (m.name.StartsWith("Facade_", StringComparison.Ordinal) && set.baseMap != null) palette.Add((m.name, MeanLinear(set.baseMap) * LinearTint(tint)));
         report.Add(m.name + ": " + WorldShaderName + ", " + (set.baseMap != null ? set.baseMap.name : "-") + " at " + metres.ToString("0.###") + " m"
                    + (detail != null ? ", macro detail every " + (metres / detailScale).ToString("0") + " m" : "") + (alphaClip ? ", cut-out" : ""));
     }
 
     private static void Setup(Material m, Shader shader, Pbr set, Color tint, Vector2 scale, float bump, float smoothness, float metallic,
-        Texture2D detail, float detailScale, bool alphaClip, float zOffset)
+        Texture2D detail, float detailScale, bool alphaClip, float zOffset, bool transparent = false)
     {
         if (m.shader != shader) m.shader = shader;
         m.SetFloat("_WorkflowMode", 1f);
@@ -225,8 +267,9 @@ public static class TestDriveCityMaterials
         m.SetFloat("_SpecularHighlights", 1f);
         m.SetFloat("_EnvironmentReflections", 1f);
         m.SetFloat("_ReceiveShadows", 1f);
-        m.SetFloat("_Surface", 0f);
+        m.SetFloat("_Surface", transparent ? 1f : 0f);
         m.SetFloat("_Blend", 0f);
+        if (m.HasProperty("_BlendModePreserveSpecular")) m.SetFloat("_BlendModePreserveSpecular", 0f);
         m.SetFloat("_Cull", 2f);
         m.SetFloat("_AlphaClip", alphaClip ? 1f : 0f);
         m.SetFloat("_Cutoff", 0.5f);
@@ -240,6 +283,88 @@ public static class TestDriveCityMaterials
         CoreUtils.SetKeyword(m, "_DETAIL_MULX2", detail != null);
         CoreUtils.SetKeyword(m, "_DETAIL_SCALED", false);
         m.enableInstancing = true;
+    }
+
+    /// <summary>Weathering amount and wettability (TestDriveWeathering.hlsl) in the two reused CBUFFER fields.</summary>
+    private static void Weather(Material m, Vector2 weather)
+    {
+        if (m.HasProperty("_ClearCoatMask")) m.SetFloat("_ClearCoatMask", weather.x);
+        if (m.HasProperty("_ClearCoatSmoothness")) m.SetFloat("_ClearCoatSmoothness", weather.y);
+    }
+
+    /// <summary>A plaster in three tones: the base, _B (value x0.9, hue -3 %) and _C (value x1.08, hue +3 %).</summary>
+    private static void PlasterSet(string name, Shader world, Pbr set, Color target, float metres, Vector2 weather)
+    {
+        WorldBox(Created(name, world), world, set, Albedo(set, target.r, target.g, target.b), metres, weather: weather);
+        foreach (var (suffix, value, hue) in new[] { ("_B", 0.9f, -0.03f), ("_C", 1.08f, 0.03f) })
+        {
+            Color.RGBToHSV(target, out float h, out float s, out float v);
+            Color c = Color.HSVToRGB(Mathf.Repeat(h + hue, 1f), s, v * value);
+            WorldBox(Created(name + suffix, world), world, set, Albedo(set, c.r, c.g, c.b), metres, weather: weather);
+        }
+    }
+
+    private static readonly List<(string name, Color albedo)> palette = new List<(string, Color)>();
+
+    private static Color LinearTint(Color gammaTint) => new Color(Mathf.GammaToLinearSpace(gammaTint.r), Mathf.GammaToLinearSpace(gammaTint.g), Mathf.GammaToLinearSpace(gammaTint.b), 1f);
+
+    /// <summary>Logs each facade finish's mean albedo and its saturation ((max - min) / max of the sRGB colour) and the mean.</summary>
+    private static void PaletteReport()
+    {
+        float sum = 0f;
+        foreach (var (name, albedo) in palette)
+        {
+            Color g = albedo.gamma;
+            float max = Mathf.Max(g.r, Mathf.Max(g.g, g.b)), min = Mathf.Min(g.r, Mathf.Min(g.g, g.b));
+            float sat = max > 1e-4f ? (max - min) / max : 0f;
+            sum += sat;
+            report.Add("palette " + name + ": mean albedo " + Rgb(albedo) + " (linear), saturation " + sat.ToString("0.00"));
+        }
+        if (palette.Count > 0) report.Add("palette: " + palette.Count + " facade finishes, mean saturation " + (sum / palette.Count).ToString("0.000"));
+    }
+
+    /// <summary>
+    /// The road detail decals (TestDriveSurfaceFx): the RoadDetails atlas on 'Aurelle/Kit Lit', alpha blended (specular
+    /// not preserved, so the transparent rim of each element shows nothing), received shadows, a depth offset, and the
+    /// road's weathering and wetness so the decals darken and shine with the asphalt at night.
+    /// </summary>
+    private static void RoadDetails(Shader kit)
+    {
+        const string folder = "Assets/Resources/TestDrive/RoadDetails";
+        ConfigureImporter(folder + "/RoadDetails_Albedo.png", true, true, false, 2048, 1024);
+        ConfigureImporter(folder + "/RoadDetails_Normal.png", false, false, true, 2048, 1024);
+        ConfigureImporter(folder + "/RoadDetails_Mask.png", false, true, false, 1024, 512);
+        var set = new Pbr
+        {
+            baseMap = Load(folder + "/RoadDetails_Albedo.png"),
+            normal = Load(folder + "/RoadDetails_Normal.png"),
+            mask = Load(folder + "/RoadDetails_Mask.png"),
+        };
+        string path = folder + "/RoadDetails.mat";
+        Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m == null)
+        {
+            m = new Material(kit) { name = "RoadDetails" };
+            AssetDatabase.CreateAsset(m, path);
+            m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        }
+        Setup(m, kit, set, Color.white, Vector2.one, 1f, 1f, 0f, null, 1f, false, -1f, transparent: true);
+        Weather(m, new Vector2(0.3f, 1f));
+        Save(m);
+        report.Add(m.name + ": " + KitShaderName + ", transparent, atlas " + (set.baseMap != null ? set.baseMap.name : "-") + ", depth offset -1, wettable 1");
+    }
+
+    /// <summary>The contact shade (TestDriveSurfaceFx): a multiply decal, cool dark tint.</summary>
+    private static void ContactShade(Shader contact)
+    {
+        Material m = Created("ContactShade", contact);
+        if (m == null) return;
+        if (m.shader != contact) m.shader = contact;
+        m.SetColor("_Tint", new Color(0.30f, 0.31f, 0.34f, 1f));
+        m.SetFloat("_Strength", 1f);
+        m.enableInstancing = true;
+        Save(m);
+        report.Add(m.name + ": " + ContactShaderName);
     }
 
     /// <summary>
@@ -369,6 +494,46 @@ public static class TestDriveCityMaterials
         var t = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         if (t == null) Fail("cannot load " + path);
         return t;
+    }
+
+    /// <summary>Texture import for the decal atlas: like InteriorAssets.ConfigureTexture, but the albedo keeps its alpha.</summary>
+    private static void ConfigureImporter(string path, bool srgb, bool alpha, bool normal, int pcMax, int androidMax)
+    {
+        var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+        if (ti == null)
+        {
+            Fail("missing texture " + path);
+            return;
+        }
+        bool changed = false;
+        void Set<T>(T current, T wanted, Action<T> apply)
+        {
+            if (EqualityComparer<T>.Default.Equals(current, wanted)) return;
+            apply(wanted);
+            changed = true;
+        }
+        Set(ti.textureType, normal ? TextureImporterType.NormalMap : TextureImporterType.Default, v => ti.textureType = v);
+        Set(ti.sRGBTexture, srgb, v => ti.sRGBTexture = v);
+        Set(ti.alphaSource, alpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None, v => ti.alphaSource = v);
+        Set(ti.alphaIsTransparency, false, v => ti.alphaIsTransparency = v);
+        Set(ti.mipmapEnabled, true, v => ti.mipmapEnabled = v);
+        Set(ti.wrapMode, TextureWrapMode.Clamp, v => ti.wrapMode = v);
+        Set(ti.filterMode, FilterMode.Trilinear, v => ti.filterMode = v);
+        Set(ti.anisoLevel, 4, v => ti.anisoLevel = v);
+        Set(ti.maxTextureSize, pcMax, v => ti.maxTextureSize = v);
+        Set(ti.textureCompression, TextureImporterCompression.CompressedHQ, v => ti.textureCompression = v);
+        foreach (var (platform, max, quality) in new[] { ("Standalone", pcMax, TextureImporterCompression.CompressedHQ), ("Android", androidMax, TextureImporterCompression.Compressed) })
+        {
+            TextureImporterPlatformSettings s = ti.GetPlatformTextureSettings(platform);
+            if (s.overridden && s.maxTextureSize == max && s.format == TextureImporterFormat.Automatic && s.textureCompression == quality) continue;
+            s.overridden = true;
+            s.maxTextureSize = max;
+            s.format = TextureImporterFormat.Automatic;
+            s.textureCompression = quality;
+            ti.SetPlatformTextureSettings(s);
+            changed = true;
+        }
+        if (changed) ti.SaveAndReimport();
     }
 
     private static void ConfigureAlphaCoverage(string path)
@@ -509,6 +674,93 @@ public static class TestDriveCityMaterials
         float max = 0f;
         foreach (float v in f) max = Mathf.Max(max, Mathf.Abs(v - mean));
         amplitude = Mathf.Max(max, 1e-4f);
+    }
+
+    // ------------------------------------------------------------------ shader checks
+
+    /// <summary>The city's surface shaders, compiled for both targets by <see cref="CheckShaders"/> and <see cref="Run"/>.</summary>
+    private static readonly string[] SurfaceShaders =
+    {
+        WorldShaderName, KitShaderName, ContactShaderName, "Aurelle/Test Drive Window", "Hidden/Aurelle/Test Drive Shop Window", "Hidden/Aurelle/Test Drive Water",
+    };
+
+    /// <summary>Batch entry point: compiles every pass of the surface shaders for Metal (macOS) and Vulkan and GLES3
+    /// (Android, Quest) in the variants the city uses; exits 0 when all compile. Read-only.</summary>
+    public static void CheckShaders()
+    {
+        int code = 1;
+        try
+        {
+            errors = 0;
+            CompileSurfaceShaders();
+            code = errors == 0 ? 0 : 1;
+        }
+        catch (Exception e) { Debug.LogException(e); code = 1; }
+        Debug.Log(LogPrefix + "shader check exit " + code);
+        EditorApplication.Exit(code);
+    }
+
+    private static void CompileSurfaceShaders()
+    {
+        string[][] sets =
+        {
+            new string[0],
+            new[] { "_NORMALMAP", "_OCCLUSIONMAP", "_METALLICSPECGLOSSMAP", "_DETAIL_MULX2", "_MAIN_LIGHT_SHADOWS_CASCADE", "_ADDITIONAL_LIGHTS", "_SHADOWS_SOFT", "FOG_EXP2" },
+            new[] { "_ALPHATEST_ON", "_NORMALMAP", "_MAIN_LIGHT_SHADOWS", "STEREO_MULTIVIEW_ON", "INSTANCING_ON" },
+            new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_OCCLUSIONMAP", "_METALLICSPECGLOSSMAP", "STEREO_INSTANCING_ON", "INSTANCING_ON", "FOG_LINEAR" },
+            new[] { "_WINDOW_SIMPLE", "STEREO_MULTIVIEW_ON", "INSTANCING_ON", "FOG_EXP2" },
+        };
+        var targets = new[]
+        {
+            (ShaderCompilerPlatform.Metal, BuildTarget.StandaloneOSX),
+            (ShaderCompilerPlatform.Vulkan, BuildTarget.Android),
+            (ShaderCompilerPlatform.GLES3x, BuildTarget.Android),
+        };
+        foreach (string name in SurfaceShaders)
+        {
+            Shader shader = Shader.Find(name);
+            if (shader == null) { Fail("shader '" + name + "' not found"); continue; }
+            foreach (ShaderMessage message in ShaderUtil.GetShaderMessages(shader))
+                if (message.severity == ShaderCompilerMessageSeverity.Error)
+                    Fail("shader '" + name + "': " + message.message + " (" + message.platform + ", line " + message.line + ")");
+            ShaderData data = ShaderUtil.GetShaderData(shader);
+            ShaderData.Subshader sub = data.GetSubshader(0);
+            int compiled = 0, failed = 0;
+            for (int p = 0; p < sub.PassCount; p++)
+            {
+                ShaderData.Pass pass = sub.GetPass(p);
+                foreach (var (platform, target) in targets)
+                    foreach (string[] keywords in sets)
+                        foreach (ShaderType stage in new[] { ShaderType.Vertex, ShaderType.Fragment })
+                        {
+                            ShaderData.VariantCompileInfo info = pass.CompileVariant(stage, keywords, platform, target);
+                            if (info.Success) { compiled++; continue; }
+                            failed++;
+                            string first = info.Messages != null && info.Messages.Length > 0 ? info.Messages[0].message + " (line " + info.Messages[0].line + ")" : "?";
+                            if (failed <= 3) Fail("shader '" + name + "' pass " + pass.Name + " " + stage + " " + platform + " [" + string.Join(" ", keywords) + "]: " + first);
+                        }
+            }
+            string line = "shader '" + name + "': " + compiled + " stage variants compiled for Metal, Vulkan and GLES3, " + failed + " failed"
+                          + ", SRP Batcher " + SrpBatcherStatus(shader);
+            report.Add(line);
+            Debug.Log(LogPrefix + line);
+        }
+    }
+
+    /// <summary>The editor's own SRP Batcher verdict for the shader's first subshader (an internal ShaderUtil call,
+    /// read by reflection; 'unknown' when this editor does not have it).</summary>
+    private static string SrpBatcherStatus(Shader shader)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        System.Reflection.MethodInfo code = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityCode", flags);
+        if (code == null) return "unknown";
+        int result = (int)code.Invoke(null, new object[] { shader, 0 });
+        if (result == 0) return "compatible";
+        System.Reflection.MethodInfo reason = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityIssueReason", flags);
+        string why = reason != null ? reason.Invoke(null, new object[] { shader, 0, result }) as string : null;
+        // Batch mode often has not rendered with the pipeline yet: the editor then has no verdict.
+        if (why != null && why.StartsWith("Not initialized", StringComparison.Ordinal)) return "not evaluated (no SRP frame rendered yet)";
+        return "not compatible (" + (why ?? result.ToString()) + ")";
     }
 
     // ------------------------------------------------------------------ helpers
