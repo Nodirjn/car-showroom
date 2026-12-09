@@ -1,0 +1,5 @@
+Source: https://polyhaven.com/a/modular_fire_escape
+License: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+Downloaded via the Poly Haven public API (dl.polyhaven.org) on 2026-12-07 (1k glTF set, file list https://api.polyhaven.com/files/modular_fire_escape).
+Changes: *_mask_1k.png packs metallic (R), ambient occlusion (G) and smoothness (A, 1 - roughness) from the ARM map for URP Lit (the ARM maps themselves are not included); the .gltf has its image/texture references removed (materials are assigned in Unity by Assets/Editor/TestDrive/TestDriveKitImport.cs).
+Poly Haven preview renders are NOT included.

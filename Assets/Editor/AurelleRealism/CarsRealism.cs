@@ -1103,10 +1103,10 @@ public static partial class CarsRealism
         yield return new Spec { Name = "Car_Concept_Mechanical", TemplateGlb = ConceptGlb, TemplateName = "Mechanical", Base = S(0.30f, 0.30f, 0.31f), Metal = 1f, Rough = 1f, DropMetalRough = false, Occlusion = 1f };
         // Instrument display: generated emissive image (the steering dash UVs cover 0..1).
         yield return new Spec { Name = "Car_Concept_Dashboard", TemplateGlb = ConceptGlb, TemplateName = "Dashboard", Base = S(0.02f, 0.02f, 0.022f), Metal = 0f, Rough = 0.1f, Emission = Color.white, EmissionIntensity = 1.6f, Occlusion = 0.85f,
-            Maps = new[] { Map.Raw("emissiveTexture", "Display_Emissive", new Vector4(1f, -1f, 0f, 1f)) } };
+            Maps = new[] { Map.Raw("emissiveTexture", "Display_Emissive", new Vector4(1f, 1f, 0f, 0f)) } };
         // Rear plate: generated AURELLE plate in place of the GLB's KHRONOS logo atlas.
         yield return new Spec { Name = "Car_Concept_LicensePlate", TemplateGlb = ConceptGlb, TemplateName = "License", Base = S(1f, 1f, 1f), Metal = 0f, Rough = 0.35f, Occlusion = 0.85f,
-            Maps = new[] { Map.Raw("baseColorTexture", "License_Plate", new Vector4(1f, -1f, 0f, 1f)) } };
+            Maps = new[] { Map.Raw("baseColorTexture", "License_Plate", new Vector4(1f, 1f, 0f, 0f)) } };
         // LED lamps: HDR emission (bloom on PC; clips to a flat bright colour without HDR on Low).
         yield return new Spec { Name = "Car_Concept_Headlight_LED", TemplateGlb = ConceptGlb, TemplateName = "Headlight", Base = S(0.03f, 0.03f, 0.035f), Metal = 0f, Rough = 0.08f, Emission = new Color(0.82f, 0.9f, 1f), EmissionIntensity = 6f };
         // Tail lights: deep red; ACES turns brighter saturated red towards coral, so the glow stays modest.

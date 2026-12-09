@@ -1,7 +1,8 @@
 // The sea: a large plane whose normal is the sum of several travelling waves (no textures), shaded with a fresnel
 // mix of the deep water colour and the sky (the time of day's sky colours, _TestDriveSkyTop / _TestDriveSkyHorizon),
 // a sun glitter highlight (_TestDriveSunDir / _TestDriveSunColor) and a lighter, greener band in the shallows near
-// the beach. Wave detail fades with distance so the horizon stays calm.
+// the beach. Wave detail fades with distance so the horizon stays calm, and the sun's glitter widens and softens with
+// distance (the waves it cannot resolve read as roughness). At the shoreline a broken foam band runs with the swash.
 Shader "Hidden/Aurelle/Test Drive Water"
 {
     Properties
@@ -47,6 +48,8 @@ Shader "Hidden/Aurelle/Test Drive Water"
 
             fixed4 frag (v2f i) : SV_Target
             {
+                // Each eye's own camera position in _WorldSpaceCameraPos (single-pass instanced and multiview).
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float2 p = i.worldPos.xz;
                 float dist = length(_WorldSpaceCameraPos - i.worldPos);
                 float2 g = wave(p, normalize(float2(0.3, -1)), 0.55, 1.6, 0.18)
@@ -66,10 +69,16 @@ Shader "Hidden/Aurelle/Test Drive Water"
                 float3 water = lerp(_Deep.rgb, _Shallow.rgb, shallow) * (0.35 + 0.65 * saturate(dot(top, float3(0.3, 0.5, 0.2)) * 2));
                 float3 sunDir = dot(_TestDriveSunDir.xyz, _TestDriveSunDir.xyz) > 0.01 ? normalize(_TestDriveSunDir.xyz) : normalize(float3(0.3, 0.6, -0.7));
                 float3 sunCol = dot(_TestDriveSunColor.rgb, 1) > 0.001 ? _TestDriveSunColor.rgb : float3(1, 0.95, 0.85);
-                float spec = pow(saturate(dot(r, sunDir)), 380) * 6 + pow(saturate(dot(r, sunDir)), 40) * 0.25;
+                // Distance-based roughness: the sharp lobe (380) opens to 90 by 600 m with its peak scaled to keep energy.
+                float far = saturate(dist / 600);
+                float lobe = lerp(380, 90, far);
+                float spec = pow(saturate(dot(r, sunDir)), lobe) * 6 * lerp(1, 0.35, far) + pow(saturate(dot(r, sunDir)), lerp(40, 14, far)) * 0.25;
                 float3 col = lerp(water, sky, fres) + sunCol * spec;
-                // A thin line of surf where the water meets the sand.
-                float foam = saturate(1 - abs(i.worldPos.z - _ShoreZ - sin(p.x * 0.15 + _Time.y * 0.8) * 0.8) / 1.6) * 0.5;
+                // A band of surf where the water meets the sand: a 1.6 m line on the swash, broken into patches, and a
+                // fainter second line further out.
+                float swash = i.worldPos.z - _ShoreZ - sin(p.x * 0.15 + _Time.y * 0.8) * 0.8;
+                float patches = 0.55 + 0.45 * sin(p.x * 0.71 + sin(p.x * 0.23) * 3 + _Time.y * 0.3);
+                float foam = saturate(1 - abs(swash) / 1.6) * 0.55 * patches + saturate(1 - abs(swash + 4.5) / 0.9) * 0.18 * (1 - patches);
                 col = lerp(col, float3(0.9, 0.93, 0.92) * (0.3 + 0.7 * saturate(dot(top, 1))), foam);
                 return fixed4(col, 1);
             }

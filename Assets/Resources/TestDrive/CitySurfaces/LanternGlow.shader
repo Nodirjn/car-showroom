@@ -1,5 +1,7 @@
 // Additive glow of the street lanterns (TestDriveStreetLights): every pool of light on the ground in one mesh, every
-// lamp head in another, so all lanterns cost two draws. The pool's vertex alpha is its share of the lantern's light
+// lamp head in another, so all lanterns cost two draws (the shops' sidewalk spill is a third mesh with this shader).
+// The vertex colour's rgb is the lamp's own colour (by street class: 4000 K LED, 2100 K sodium, 3000 K), multiplied
+// with _Tint. The pool's vertex alpha is its share of the lantern's light
 // (0 while the real light does the lighting, so the two never add up; such a pool is culled in the vertex stage). _Billboard 1 turns each quad to the camera
 // around its vertices' common centre (corner offsets in uv1): the Quest's lamp halo. Depth tested, never written,
 // pulled slightly towards the camera so a pool lying on the road does not flicker against it; fogged to black (it
@@ -89,7 +91,7 @@ Shader "Hidden/Aurelle/Test Drive Lantern Glow"
                 half mask = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).r;
                 float distance = length(_WorldSpaceCameraPos - i.positionWS);
                 half near = _NearFade > 0.001 ? saturate((distance - 0.3) / _NearFade) : 1.0;
-                half3 colour = _Tint.rgb * (mask * i.colour.a * near);
+                half3 colour = _Tint.rgb * i.colour.rgb * (mask * i.colour.a * near);
                 colour = MixFogColor(colour, half3(0, 0, 0), i.fog);
                 return half4(colour, 0);
             }

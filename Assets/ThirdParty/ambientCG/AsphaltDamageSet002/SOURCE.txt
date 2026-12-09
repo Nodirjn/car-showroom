@@ -1,0 +1,5 @@
+Source: https://ambientcg.com/view?id=AsphaltDamageSet002 (download: https://ambientcg.com/get?file=AsphaltDamageSet002_1K-JPG.zip)
+License: CC0 1.0 Universal (public domain dedication), https://docs.ambientcg.com/license/
+Downloaded on 2026-12-07.
+Files (unchanged, from the 1K-JPG set): AsphaltDamageSet002_1K-JPG_Color.jpg AsphaltDamageSet002_1K-JPG_NormalGL.jpg AsphaltDamageSet002_1K-JPG_Opacity.jpg AsphaltDamageSet002_1K-JPG_Roughness.jpg
+Used as inputs of derived textures: Assets/Resources/TestDrive/RoadDetails/RoadDetails_Albedo.png, _Normal.png and _Mask.png (atlas of cropped, re-levelled and desaturated elements plus generated oil, grate, patch and wheel-path cells) and Assets/Resources/TestDrive/CitySurfaces/LeakMask.png (streak mask from the Leaking016A roughness map). The atlas and the mask are built by a deterministic Python script (numpy, Pillow, scipy; seed 1234); see Assets/Resources/TestDrive/RoadDetails/SOURCE.txt.

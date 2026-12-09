@@ -998,8 +998,8 @@ public sealed class DesktopWalkthroughController : MonoBehaviour, ICarExplorerSt
         if (CarExplorerHud.DrawsDesktopHint) return;
         GUI.color = Color.white;
         float width = Mathf.Max(0f, Screen.width - 36f);
-        GUI.Label(new Rect(18f, Screen.height - 72f, width, 24f), "WASD / arrow keys: walk   Mouse: look   LMB: take a part apart   Esc: free cursor, put the part back   Tab: resume look   E: door");
-        GUI.Label(new Rect(18f, Screen.height - 48f, width, 24f), "T: X-ray on / off   O or ] / PageUp: explode   R or [ / PageDown: back   Q: English   U: Uzbek");
+        GUI.Label(new Rect(18f, Screen.height - 72f, width, 24f), "WASD / arrow keys: walk   Mouse: look   LMB: select a part, hold and drag to move it (wheel: nearer / further)   Esc: free cursor   Tab: resume look   E: door");
+        GUI.Label(new Rect(18f, Screen.height - 48f, width, 24f), "T: X-ray on / off   O or ] / PageUp: explode   R or [ / PageDown: back (moved parts go back first)   Q: English   U: Uzbek");
     }
 
     private static void DrawCrosshair()

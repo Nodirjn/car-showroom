@@ -121,8 +121,8 @@ public sealed partial class CarExplorerController
                         (takenOut != null && takenOut.UserYaw != 0f));
 
     public bool CanGoBack =>
-        initialized && (sectionOn || isolated != null || openPath.Count > 0 || takenOut != null ||
-                        view != CarExplorerView.Normal);
+        initialized && (sectionOn || isolated != null || droppedParts.Count > 0 || openPath.Count > 0 ||
+                        takenOut != null || view != CarExplorerView.Normal);
 
     public void BeginAdjust(CarExplorerAdjust kind)
     {
@@ -263,6 +263,20 @@ public sealed partial class CarExplorerController
     }
 
     public void PlaceInFrontOfVisitor()
+    {
+        // The visitor's own word: the take-out rule's place for their eye, not one by the car (NearCarReach).
+        placingInFront = true;
+        try
+        {
+            PlaceInFrontOfVisitorNow();
+        }
+        finally
+        {
+            placingInFront = false;
+        }
+    }
+
+    private void PlaceInFrontOfVisitorNow()
     {
         if (!initialized)
             return;

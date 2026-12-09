@@ -9,7 +9,9 @@ using UnityEngine;
 ///   heads, signal housings, bins and utility cabinets dark metal (they were gold, or the graphite facade's panels),
 ///   planting beds granite, and the painted sidewalk control joints go (the paving has its own joints).
 ///   The city then looks its materials up by name and builds with the new ones. The new buildings' facades come from
-///   a palette of seven: the scene's four facade finishes and cream plaster, white plaster and dark brick.
+///   a palette of seventeen: the scene's four facade finishes, cream plaster, white plaster, dark brick, old brick, and
+///   painted, yellow and red plaster in three tones each (base, _B darker, _C lighter, hue +-3 %), all weathered by
+///   the World Box Lit shader (TestDriveWeathering.hlsl: base grime, streaks, macro variation).
 /// - After the city is built, before it is static-batched (PreBatch), the same overrides on the new streets and blocks.
 /// Only sharedMaterial changes on renderers (also fine on static-batched ones); the material assets are never
 /// edited at run time. The materials live in Resources/TestDrive/CitySurfaces (made by TestDriveCityMaterials).
@@ -33,7 +35,7 @@ public static class TestDriveCityLook
         { "Park Kerb", "Curb_Concrete" },
         { "Oak Bench Slat", "Bench_Wood" },
         { "LED Luminaire", "Luminaire_Dark" },
-        // Small street props share Facade_Graphite with the building plinths (now corrugated concrete panels).
+        // Small street props share Facade_Graphite with the building plinths (a concrete wall finish).
         { "Signal Head Housing", "Luminaire_Dark" },
         { "Pedestrian Signal Housing", "Luminaire_Dark" },
         { "City Waste Bin", "Luminaire_Dark" },
@@ -41,7 +43,13 @@ public static class TestDriveCityLook
         { "Linear Ornamental Planting Bed", "Plinth_Granite" },
     };
     private const string HiddenJoint = "Sidewalk Control Joint";
-    private static readonly string[] ExtraFacades = { "Facade_Plaster_Cream", "Facade_Plaster_White", "Facade_Brick_Dark" };
+    private static readonly string[] ExtraFacades =
+    {
+        "Facade_Plaster_Cream", "Facade_Plaster_White", "Facade_Brick_Dark", "Facade_Brick_Old",
+        "Facade_Painted_Plaster", "Facade_Painted_Plaster_B", "Facade_Painted_Plaster_C",
+        "Facade_Yellow_Plaster", "Facade_Yellow_Plaster_B", "Facade_Yellow_Plaster_C",
+        "Facade_Red_Plaster", "Facade_Red_Plaster_B", "Facade_Red_Plaster_C",
+    };
 
     private static readonly Dictionary<string, Material> loaded = new Dictionary<string, Material>();
     private static readonly List<Renderer> scratch = new List<Renderer>();
@@ -137,7 +145,7 @@ public static class TestDriveCityLook
         scratch.Clear();
     }
 
-    /// <summary>The scene's facade finishes (from its building masses) and the three extra ones.</summary>
+    /// <summary>The scene's facade finishes (from its building masses) and the extra ones (<see cref="ExtraFacades"/>).</summary>
     public static Material[] Palette(Transform exterior)
     {
         var found = new List<Material>();

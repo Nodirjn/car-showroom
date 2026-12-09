@@ -1,5 +1,6 @@
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 
@@ -37,12 +38,10 @@ public static class TestDriveDeformJobs
         public float WheelRadius;
     }
 
-    /// <summary>The crush limits of the car's regions (car space).</summary>
+    /// <summary>The car's axle lines and window line (car space).</summary>
     public struct Regions
     {
         public float FrontZ, RearZ, WheelRadius, BeltY;
-        public float3 CabinMin, CabinMax;   // the cabin box shrunk 0.15 m in x; empty (min > max) for none
-        public float Front, Rear, Side, Upper, Cabin;
     }
 
     public struct GridInfo
@@ -62,20 +61,6 @@ public static class TestDriveDeformJobs
         return (c.z * g.Dims.y + c.y) * g.Dims.x + c.x;
     }
 
-    /// <summary>Crush limit by region: the crumple zones in front of the front axle and behind the rear axle, the
-    /// sides between the axles below the window line, the pillars and roof above it, and the cabin, blended over a
-    /// short band so a limit never steps from one vertex row to the next.</summary>
-    public static float RegionLimit(float3 p, Regions r)
-    {
-        if (math.all(p >= r.CabinMin) && math.all(p <= r.CabinMax)) return r.Cabin;
-        float middle = math.lerp(r.Side, r.Upper, math.smoothstep(r.BeltY - 0.05f, r.BeltY + 0.05f, p.y));
-        float frontEdge = r.FrontZ - 0.2f * r.WheelRadius, rearEdge = r.RearZ + 0.2f * r.WheelRadius;
-        float front = math.smoothstep(frontEdge - 0.2f, frontEdge, p.z);
-        float rear = 1f - math.smoothstep(rearEdge, rearEdge + 0.2f, p.z);
-        float limit = math.lerp(middle, r.Front, front);
-        return math.lerp(limit, r.Rear, rear);
-    }
-
     // ------------------------------------------------------------------ setup
 
     /// <summary>
@@ -89,7 +74,6 @@ public static class TestDriveDeformJobs
     {
         public int VertexCount, TriangleCount;
         public GridInfo Grid;
-        public Regions Regions;
 
         [ReadOnly] public NativeArray<float3> RestLocal;
         [ReadOnly] public NativeArray<float3> RestNormal;
@@ -101,7 +85,6 @@ public static class TestDriveDeformJobs
         [ReadOnly] public NativeArray<int3> Triangles;     // car-wide vertex indices
 
         public NativeArray<float3> RestCar;
-        public NativeArray<float> MaxDepth;
         public NativeArray<int> VertexGroup;
         public NativeArray<int> GroupCount;                // [0] = number of groups
         public NativeArray<float3> GroupRestNormal;        // sized VertexCount
@@ -116,13 +99,12 @@ public static class TestDriveDeformJobs
 
         public void Execute()
         {
-            // Rest positions in car space, the vertex buffer at rest and each vertex's crush limit.
+            // Rest positions in car space and the vertex buffer at rest.
             for (int v = 0; v < VertexCount; v++)
             {
                 int m = VertexMesh[v];
                 float3 p = math.transform(MeshToCar[m], RestLocal[v]);
                 RestCar[v] = p;
-                MaxDepth[v] = RegionLimit(Snap(p), Regions);
                 int o = VertexOffset[v];
                 float3 l = RestLocal[v], n = RestNormal[v];
                 VertexBuffer[o] = l.x; VertexBuffer[o + 1] = l.y; VertexBuffer[o + 2] = l.z;
@@ -227,200 +209,6 @@ public static class TestDriveDeformJobs
         }
     }
 
-    // ------------------------------------------------------------------ one impact
-
-    /// <summary>
-    /// Moves the vertices near one impact. A dent (poles, cars, anything else) pushes vertices within the radius R in
-    /// along the impact direction by depth * (1 - (r/R)^2)^2, roughened by simplex noise (0.7 to 1 of it), and pulls a rim of displaced
-    /// metal out between 0.85 R and 1.2 R; r is the distance from the contact point, or for a pole from its axis, so a
-    /// pole cuts a narrow groove through the whole height of the nose. A wall crushes everything within depth D of the contact plane into an
-    /// accordion band (15 % of its former length, with small folds) across the contact's span. A scrape presses a few
-    /// millimetres in, never more than its cap. The accumulated displacement is limited by each vertex's region, then
-    /// kept out of the driver's eye bubble and away from the steering wheel. The moved vertices are listed for the
-    /// normal job; the crush reached at the front, rear, left and right is written to Stats.
-    /// </summary>
-    [BurstCompile(CompileSynchronously = true)]
-    public struct ImpactJob : IJob
-    {
-        public Impact Hit;
-        public GridInfo Grid;
-        public float MiddleZ;
-        [ReadOnly] public NativeArray<int> CellStart;
-        [ReadOnly] public NativeArray<int> CellVertices;
-        [ReadOnly] public NativeArray<float3> RestCar;
-        [ReadOnly] public NativeArray<float> MaxDepth;
-        [ReadOnly] public NativeArray<int> VertexMesh;
-        [ReadOnly] public NativeArray<byte> MeshSkip;
-        public NativeArray<float3> Displacement;
-        public NativeArray<byte> Touched;
-        public NativeList<int> TouchedList;
-        public NativeList<int> Moved;
-        /// <summary>[0] moved count, [1] deepest step along Dir, [2] front, [3] rear, [4] left, [5] right, [6] largest
-        /// total displacement among the moved vertices.</summary>
-        public NativeArray<float> Stats;
-
-        private const float Band = 0.12f;
-        /// <summary>How far along a pole's axis its dent reaches from the contact point: the car's whole height.</summary>
-        private const float PoleReach = 1.6f;
-
-        public void Execute()
-        {
-            Moved.Clear();
-            for (int i = 0; i < Stats.Length; i++) Stats[i] = 0f;
-            Impact h = Hit;
-            float3 d = h.Dir;
-
-            // The box of cells the impact can reach.
-            float3 centre, half;
-            if (h.Kind == KindPlane)
-            {
-                float behind = h.Depth + Band, ahead = 0.5f;
-                centre = h.Point + d * ((behind - ahead) * 0.5f);
-                float3 lateral = math.sqrt(math.saturate(1f - d * d)) * h.HalfSpan;
-                half = math.abs(d) * ((behind + ahead) * 0.5f) + lateral;
-            }
-            else
-            {
-                float reach = h.Kind == KindDent ? h.Radius * 1.2f : h.Radius;
-                centre = h.Point;
-                half = new float3(reach);
-                if (h.Kind == KindDent && h.Cylinder != 0)
-                {
-                    float3 a = math.abs(h.Axis);
-                    half = a * PoleReach + math.sqrt(math.saturate(1f - a * a)) * reach;
-                }
-            }
-            int3 lo = math.clamp((int3)math.floor((centre - half - Grid.Origin) / Grid.Cell), 0, Grid.Dims - 1);
-            int3 hi = math.clamp((int3)math.floor((centre + half - Grid.Origin) / Grid.Cell), 0, Grid.Dims - 1);
-
-            for (int z = lo.z; z <= hi.z; z++)
-            for (int y = lo.y; y <= hi.y; y++)
-            for (int x = lo.x; x <= hi.x; x++)
-            {
-                int cell = (z * Grid.Dims.y + y) * Grid.Dims.x + x;
-                int end = CellStart[cell + 1];
-                for (int i = CellStart[cell]; i < end; i++)
-                {
-                    int v = CellVertices[i];
-                    if (MeshSkip[VertexMesh[v]] != 0) continue;
-                    float3 x0 = Snap(RestCar[v]);
-                    float3 before = Displacement[v];
-                    float3 now = before;
-                    float3 p = x0 + before;
-                    if (h.Kind == KindDent)
-                    {
-                        float3 rel = p - h.Point;
-                        if (h.Cylinder != 0) rel -= math.dot(rel, h.Axis) * h.Axis;
-                        float r = math.length(rel);
-                        float t = r / h.Radius;
-                        if (t >= 1.2f) continue;
-                        if (t < 1f)
-                        {
-                            float w = 1f - t * t;
-                            // Roughened by noise between 0.7 and 1 of the depth, so the deepest point is the depth itself.
-                            now += d * (h.Depth * w * w * (0.85f + 0.15f * noise.snoise(x0 * 9f)));
-                        }
-                        if (t > 0.85f)
-                        {
-                            float b = math.saturate((t - 0.85f) / 0.35f);
-                            now -= d * (0.08f * h.Depth * 16f * b * b * (1f - b) * (1f - b));
-                        }
-                    }
-                    else if (h.Kind == KindPlane)
-                    {
-                        float3 rel = p - h.Point;
-                        float along = math.dot(rel, d);
-                        float lateral = math.length(rel - along * d);
-                        if (lateral >= h.HalfSpan) continue;
-                        // s = dot(p - Point, -d): 0 at the contact plane, negative inside the car.
-                        float s = -along;
-                        float tt = s + h.Depth;
-                        if (tt <= -Band * 0.5f) continue;
-                        // s' = -D + 0.15 (s + D): the push along d is 0.85 (s + D), eased in over the transition band.
-                        float ramp = tt >= Band * 0.5f ? tt : (tt + Band * 0.5f) * (tt + Band * 0.5f) / (2f * Band);
-                        float ridge = 1f - math.abs(noise.snoise(x0 * 14f));
-                        float fold = 0.02f * h.Depth * (ridge - 0.5f) * math.saturate(tt / Band);
-                        float side = math.smoothstep(h.HalfSpan, h.HalfSpan - 0.25f, lateral);
-                        now += d * ((0.85f * ramp + fold) * side);
-                    }
-                    else
-                    {
-                        float r = math.length(p - h.Point);
-                        if (r >= h.Radius) continue;
-                        float w = 1f - (r / h.Radius) * (r / h.Radius);
-                        float pressed = math.dot(before, d);
-                        if (pressed >= h.ScrapeCap) continue;
-                        now += d * math.min(h.Depth * w * w, h.ScrapeCap - pressed);
-                    }
-
-                    // The region's crush limit.
-                    float limit = MaxDepth[v];
-                    float length = math.length(now);
-                    if (length > limit) now *= limit / length;
-
-                    // The driver's head and hands: no vertex may enter the eye bubble or come near the steering wheel
-                    // (one that was already closer at rest may come no closer).
-                    if (h.Clamps != 0)
-                    {
-                        now = KeepOut(x0, now, h.Eye, h.EyeRadius);
-                        now = KeepOut(x0, now, h.Wheel, h.WheelRadius);
-                    }
-
-                    float3 step = now - before;
-                    if (math.lengthsq(step) < 1e-12f) continue;
-                    Displacement[v] = now;
-                    Moved.Add(v);
-                    if (Touched[v] == 0)
-                    {
-                        Touched[v] = 1;
-                        TouchedList.Add(v);
-                    }
-                    Stats[1] = math.max(Stats[1], math.dot(step, d));
-                    if (x0.z > MiddleZ) Stats[2] = math.max(Stats[2], -now.z);
-                    else Stats[3] = math.max(Stats[3], now.z);
-                    if (x0.x < 0f) Stats[4] = math.max(Stats[4], now.x);
-                    else Stats[5] = math.max(Stats[5], -now.x);
-                    Stats[6] = math.max(Stats[6], math.length(now));
-                }
-            }
-            Stats[0] = Moved.Length;
-        }
-
-        private static float3 KeepOut(float3 rest, float3 displacement, float3 centre, float radius)
-        {
-            if (radius <= 0f) return displacement;
-            float allowed = math.min(radius, math.length(rest - centre));
-            float3 p = rest + displacement;
-            float3 e = p - centre;
-            float l = math.length(e);
-            if (l >= allowed) return displacement;
-            float3 outward = l > 1e-5f ? e / l : math.normalizesafe(rest - centre, new float3(0f, 1f, 0f));
-            return centre + outward * allowed - rest;
-        }
-    }
-
-    /// <summary>Scales the displacement of every touched vertex (the animated repair) and lists them as moved.</summary>
-    [BurstCompile(CompileSynchronously = true)]
-    public struct ScaleJob : IJob
-    {
-        public float Factor;
-        [ReadOnly] public NativeList<int> TouchedList;
-        [ReadOnly] public NativeArray<float3> From;
-        public NativeArray<float3> Displacement;
-        public NativeList<int> Moved;
-
-        public void Execute()
-        {
-            Moved.Clear();
-            for (int i = 0; i < TouchedList.Length; i++)
-            {
-                int v = TouchedList[i];
-                Displacement[v] = From[v] * Factor;
-                Moved.Add(v);
-            }
-        }
-    }
-
     // ------------------------------------------------------------------ normals
 
     /// <summary>
@@ -434,6 +222,8 @@ public static class TestDriveDeformJobs
     public struct NormalJob : IJob
     {
         public int MeshCount;
+        /// <summary>False on the lattice path: the skin job has written the positions, only the normals are rebuilt.</summary>
+        public bool WritePositions;
         [ReadOnly] public NativeList<int> Moved;
         [ReadOnly] public NativeArray<float3> Displacement;
         [ReadOnly] public NativeArray<float3> RestLocal;
@@ -458,11 +248,15 @@ public static class TestDriveDeformJobs
         /// <summary>Per mesh: first and last rewritten vertex (mesh-local index); (int.MaxValue, -1) when none.</summary>
         public NativeArray<int2> MeshRange;
         public NativeArray<int> GroupsUpdated;
+        /// <summary>Optional (lattice path): the 2^BlockShift-vertex blocks of each mesh that the rebuild rewrites.</summary>
+        [NativeDisableContainerSafetyRestriction] public NativeArray<byte> BlockDirty;
+        [NativeDisableContainerSafetyRestriction] public NativeArray<int> MeshBlockStart;
+        public int BlockShift;
 
         public void Execute()
         {
             for (int m = 0; m < MeshCount; m++) MeshRange[m] = new int2(int.MaxValue, -1);
-            for (int i = 0; i < Moved.Length; i++)
+            for (int i = 0; i < Moved.Length && WritePositions; i++)
             {
                 int v = Moved[i];
                 int m = VertexMesh[v];
@@ -496,42 +290,16 @@ public static class TestDriveDeformJobs
                     Dirty(VertexGroup[tri.z]);
                 }
             }
-
+            // The rewritten range of each mesh (the groups' vertices); the groups themselves are rebuilt in parallel by
+            // NormalGroupJob.
             for (int i = 0; i < DirtyGroups.Length; i++)
             {
                 int g = DirtyGroups[i];
-                GroupDirty[g] = 0;
-                float3 sum = float3.zero;
-                int end = GroupTriangleStart[g + 1];
-                for (int k = GroupTriangleStart[g]; k < end; k++)
-                {
-                    int3 tri = Triangles[GroupTriangles[k]];
-                    float3 a = Position(tri.x), b = Position(tri.y), c = Position(tri.z);
-                    sum += math.cross(b - a, c - a);
-                }
-                float3 rest = GroupRestNormal[g];
-                quaternion q = quaternion.identity;
-                if (math.lengthsq(sum) > 1e-24f && math.lengthsq(rest) > 0.5f) q = FromTo(rest, math.normalize(sum));
                 int vEnd = GroupVertexStart[g + 1];
                 for (int k = GroupVertexStart[g]; k < vEnd; k++)
                 {
                     int v = GroupVertices[k];
-                    int m = VertexMesh[v];
-                    int o = VertexOffset[v];
-                    float3 n = math.rotate(q, RestNormal[v]);
-                    VertexBuffer[o + 3] = n.x;
-                    VertexBuffer[o + 4] = n.y;
-                    VertexBuffer[o + 5] = n.z;
-                    if (MeshStride[m] == 10)
-                    {
-                        float4 rt = RestTangent[v];
-                        float3 t = math.rotate(q, rt.xyz);
-                        VertexBuffer[o + 6] = t.x;
-                        VertexBuffer[o + 7] = t.y;
-                        VertexBuffer[o + 8] = t.z;
-                        VertexBuffer[o + 9] = rt.w;
-                    }
-                    Mark(m, v);
+                    Mark(VertexMesh[v], v);
                 }
             }
             GroupsUpdated[0] = DirtyGroups.Length;
@@ -556,6 +324,7 @@ public static class TestDriveDeformJobs
             int local = v - MeshFirstVertex[m];
             int2 r = MeshRange[m];
             MeshRange[m] = new int2(math.min(r.x, local), math.max(r.y, local));
+            if (BlockDirty.IsCreated) BlockDirty[MeshBlockStart[m] + (local >> BlockShift)] = 1;
         }
 
         private static quaternion FromTo(float3 a, float3 b)
@@ -656,6 +425,87 @@ public static class TestDriveDeformJobs
         }
 
         public NativeArray<float> VertexBuffer;
+    }
+
+    /// <summary>
+    /// Rebuilds the normals of the weld groups NormalJob listed, one group per index, in parallel: the group turns by the
+    /// rotation from its rest normal to the sum of its deformed, area-weighted face normals, and every vertex of the group
+    /// gets its own rest normal and tangent turned by that rotation (authored smoothing, normal maps and UV seams survive).
+    /// Positions are only read; each vertex belongs to one group, so the writes never overlap.
+    /// </summary>
+    [BurstCompile(CompileSynchronously = true, DisableSafetyChecks = true, FloatMode = FloatMode.Fast)]
+    public struct NormalGroupJob : IJobParallelForDefer
+    {
+        [ReadOnly] public NativeList<int> DirtyGroups;
+        [ReadOnly] public NativeArray<float3> RestNormal;
+        [ReadOnly] public NativeArray<float4> RestTangent;
+        [ReadOnly] public NativeArray<int> VertexMesh;
+        [ReadOnly] public NativeArray<int> VertexOffset;
+        [ReadOnly] public NativeArray<int> MeshStride;
+        [ReadOnly] public NativeArray<int3> Triangles;
+        [ReadOnly] public NativeArray<int> GroupTriangleStart;
+        [ReadOnly] public NativeArray<int> GroupTriangles;
+        [ReadOnly] public NativeArray<int> GroupVertexStart;
+        [ReadOnly] public NativeArray<int> GroupVertices;
+        [ReadOnly] public NativeArray<float3> GroupRestNormal;
+        [NativeDisableParallelForRestriction] public NativeArray<float> VertexBuffer;
+        [NativeDisableParallelForRestriction] public NativeArray<byte> GroupDirty;
+
+        public void Execute(int index)
+        {
+            int g = DirtyGroups[index];
+            GroupDirty[g] = 0;
+            float3 sum = float3.zero;
+            int end = GroupTriangleStart[g + 1];
+            for (int k = GroupTriangleStart[g]; k < end; k++)
+            {
+                int3 tri = Triangles[GroupTriangles[k]];
+                float3 a = Position(tri.x), b = Position(tri.y), c = Position(tri.z);
+                sum += math.cross(b - a, c - a);
+            }
+            float3 rest = GroupRestNormal[g];
+            quaternion q = quaternion.identity;
+            if (math.lengthsq(sum) > 1e-24f && math.lengthsq(rest) > 0.5f) q = FromTo(rest, math.normalize(sum));
+            int vEnd = GroupVertexStart[g + 1];
+            for (int k = GroupVertexStart[g]; k < vEnd; k++)
+            {
+                int v = GroupVertices[k];
+                int o = VertexOffset[v];
+                float3 n = math.rotate(q, RestNormal[v]);
+                VertexBuffer[o + 3] = n.x;
+                VertexBuffer[o + 4] = n.y;
+                VertexBuffer[o + 5] = n.z;
+                if (MeshStride[VertexMesh[v]] == 10)
+                {
+                    float4 rt = RestTangent[v];
+                    float3 t = math.rotate(q, rt.xyz);
+                    VertexBuffer[o + 6] = t.x;
+                    VertexBuffer[o + 7] = t.y;
+                    VertexBuffer[o + 8] = t.z;
+                    VertexBuffer[o + 9] = rt.w;
+                }
+            }
+        }
+
+        private float3 Position(int v)
+        {
+            int o = VertexOffset[v];
+            return new float3(VertexBuffer[o], VertexBuffer[o + 1], VertexBuffer[o + 2]);
+        }
+
+        public static quaternion FromTo(float3 a, float3 b)
+        {
+            float d = math.dot(a, b);
+            if (d > 0.9999999f) return quaternion.identity;
+            if (d < -0.9999f)
+            {
+                float3 axis = math.normalizesafe(math.cross(new float3(1f, 0f, 0f), a), new float3(0f, 0f, 1f));
+                if (math.lengthsq(math.cross(new float3(1f, 0f, 0f), a)) < 1e-6f) axis = math.normalize(math.cross(new float3(0f, 1f, 0f), a));
+                return quaternion.AxisAngle(axis, math.PI);
+            }
+            float3 c = math.cross(a, b);
+            return math.normalize(new quaternion(c.x, c.y, c.z, 1f + d));
+        }
     }
 
     // ------------------------------------------------------------------ mesh copy

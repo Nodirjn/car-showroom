@@ -17,7 +17,7 @@ using Object = UnityEngine.Object;
 
 /// <summary>
 /// Screenshots of the Car Explorer's selection showcase (CarExplorerSelectionShowcase: the selected part in its own
-/// material, the blue outline, the product key, rim and sweep, the focus volume, the idle turn), to judge by eye, with
+/// material, the blue outline, the product key, rim and sweep, the focus volume, nothing moving by itself), to judge by eye, with
 /// its numbers. Menu: Aurelle > Checks > Car Explorer Selection Shots. Batch, with graphics and without -quit:
 ///   Unity -batchmode -projectPath PROJECT -executeMethod CarExplorerSelectionShots.Run
 /// Modelled on CarExplorerExplodeShots: it opens SampleScene, enters Play Mode on the desktop, waits for the explorer,
@@ -27,9 +27,13 @@ using Object = UnityEngine.Object;
 /// shows a selection is taken from the visitor's eye, looking at the selection. In game time of 1/60 s per frame:
 /// (a) the exploded view with the V6 selected, 0.2, 0.7 and 2 s after the selection (the sweep, then settled);
 /// (b) the assembled car with a front brake caliper (else a wheel hub) selected, close up, during the sweep and settled;
-/// (c) the V6 taken out, selected and left alone (the idle turn runs with the ambient motion), still and 4 s into the
-/// turn, then a new selection must stop the turn where it is;
+/// (c) the V6 taken out (Open), selected and left alone with the ambient motion running: it stands by the car (its box
+/// within 0.8 m of the car's grown footprint) and does not move or turn by itself (the same pose 1 s and 5.6 s after),
+/// shot at both times;
 /// (d) a hover only (the front-left wheel);
+/// (g) a desktop drag: a click on the car's left side from 4 m selects (nothing moves), the selection held and dragged
+/// 0.7 m along the view's right and let go of (sel_g_drag_held.png, sel_g_drag_dropped.png with the ghost in its slot),
+/// then Return parts brings every transform home exactly;
 /// (e) a fixed view of the car at rest before any selection and after the last one was cleared (and ResetAll), which
 /// must be the same image (mean absolute difference under 1/255), with every showcase light and the focus volume off.
 /// It also compiles the outline shader for Metal, Android Vulkan and Android GLES 3, checks that the selected renderers
@@ -570,6 +574,7 @@ public static class CarExplorerSelectionShots
             yield return ShootExploded();
             yield return ShootCaliper();
             yield return ShootTakenOut();
+            yield return ShootDrag();
             yield return ShootHover();
             yield return ShootCleared();
             yield return ShootQuestTier();
@@ -695,14 +700,13 @@ public static class CarExplorerSelectionShots
             yield return Wait(0.6f, 10);
         }
 
-        // (c) An assembly taken out to the visitor and left alone: the idle turn (with the ambient motion running).
+        // (c) An assembly taken out (Open) and left alone with the ambient motion running: it stands by the car and
+        // nothing moves or turns by itself.
         private IEnumerator ShootTakenOut()
         {
             CarStructureNode v6 = nodes.Find(n => n.Id == "powertrain.engine" || n.NameEnglish == "V6 Engine");
             CarStructureNode wheel = FrontLeftWheel();
-            bool turned = false;
-            // Each subject from two stands: the car's left side (4.75 m out), then the front-left stand. The turn runs
-            // only where the whole turn circle has room (outside the car's footprint, clear of the eye).
+            bool shot = false;
             var tries = new List<(CarStructureNode, bool)> { (v6, true), (wheel, true), (v6, false), (wheel, false) };
             foreach ((CarStructureNode subject, bool side) in tries)
             {
@@ -733,58 +737,26 @@ public static class CarExplorerSelectionShots
                     m.TryGetNodeBounds(subject, out Bounds box);
                     float fov = FitFov(eye, box, 1.7f, 22f, 60f);
                     float yawStill = m.TakenOutYaw;
+                    Bounds still = box;
+                    float gap = FootprintGap(box);
                     RenderFrom("sel_c_takenout_still.png", eye, box.center, fov);
                     WriteLights("(c) still");
                     CheckGlassHighlight();
-                    // 1.5 s idle, then 4 s of turning.
                     yield return WaitGame(start, 1.5 + 4.0 + 0.1);
-                    float yawTurned = m.TakenOutYaw;
-                    WriteLine("(c) " + subject.NameEnglish + ": TakenOutYaw " + F(yawStill) + " after 1 s, " +
-                              F(yawTurned) + " after 5.6 s; CanRotateTakenOut " + m.CanRotateTakenOut +
-                              ", moving " + m.IsMoving);
-                    if (Mathf.Abs(Mathf.DeltaAngle(yawStill, yawTurned)) < 5f)
-                    {
-                        MethodInfo room = typeof(CarExplorerController).GetMethod("HasTurnRoom",
-                            BindingFlags.Instance | BindingFlags.NonPublic);
-                        WriteLine("NOTE (c) " + subject.NameEnglish + " did not turn: room to turn " +
-                                  (room != null ? room.Invoke(controller, null) : "?") + ", callouts " +
-                                  (hud != null ? hud.CalloutCount : 0) + ", selected " + Name(m.Selected) +
-                                  ", taken out " + Name(m.TakenOut));
-                        continue;
-                    }
-                    turned = true;
-                    m.TryGetNodeBounds(subject, out box);
-                    RenderFrom("sel_c_takenout_turned.png", eye, box.center, fov);
-                    WriteLights("(c) turned");
-                    Check(Mathf.Abs(Mathf.DeltaAngle(yawStill, yawTurned) - 40f) <= 6f,
-                        "(c) the idle turn ran at about 10 degrees per second: " +
-                        F(Mathf.DeltaAngle(yawStill, yawTurned)) + " degrees in 4 s");
-                    MeasureShowcaseAllocations("taken out, turning");
-                    // A new selection stops it where it is.
-                    CarStructureNode child = subject.Children.Count > 0 ? subject.Children[0] : null;
-                    m.Select(child ?? m.Root);
-                    yield return null;
-                    float stopped = m.TakenOutYaw;
-                    yield return WaitGame(Time.timeAsDouble, 1.0);
-                    Check(m.TakenOutYaw == stopped && stopped != 0f,
-                        "(c) a new selection stopped the turn where it was: " + F(stopped) + " then " +
-                        F(m.TakenOutYaw) + " one second later");
-                    // Selected again and left alone: it resumes after the delay.
-                    m.Select(subject);
-                    yield return WaitGame(Time.timeAsDouble, 1.0);
-                    Check(m.TakenOutYaw == stopped, "(c) no turn within the idle delay after the reselection");
-                    // A slider gesture stops it at once.
-                    yield return WaitGame(Time.timeAsDouble, 1.5);
-                    float before = m.TakenOutYaw;
-                    m.BeginAdjust(CarExplorerAdjust.Rotate);
-                    yield return null;
-                    float held = m.TakenOutYaw;
-                    yield return null;
-                    m.BeginAdjust(CarExplorerAdjust.Rotate);
-                    yield return null;
-                    Check(m.TakenOutYaw == held, "(c) the Rotate gesture stopped the turn: " + F(before) + " -> " +
-                                                 F(held) + " -> " + F(m.TakenOutYaw));
-                    m.EndAdjust();
+                    m.TryGetNodeBounds(subject, out Bounds later);
+                    float yawLater = m.TakenOutYaw;
+                    float drift = (later.center - still.center).magnitude + (later.size - still.size).magnitude;
+                    RenderFrom("sel_c_takenout_later.png", eye, still.center, fov);
+                    WriteLine("(c) " + subject.NameEnglish + ": " + F(gap) + " m from the car's grown footprint; " +
+                              "TakenOutYaw " + F(yawStill) + " after 1 s, " + F(yawLater) + " after 5.6 s; box moved " +
+                              F(drift) + " m; moving " + m.IsMoving);
+                    Check(gap <= 0.82f, "(c) taken out, it stands by the car: " + F(gap) + " m from the car's grown " +
+                                        "footprint (at most 0.8)");
+                    Check(yawLater == yawStill && drift <= 1e-4f && !m.IsMoving,
+                        "(c) left alone for 4.6 s it did not move or turn by itself: yaw " + F(yawStill) + " -> " +
+                        F(yawLater) + ", box moved " + F(drift) + " m");
+                    MeasureShowcaseAllocations("taken out, left alone");
+                    shot = true;
                 }
                 finally
                 {
@@ -793,12 +765,94 @@ public static class CarExplorerSelectionShots
                 }
                 break;
             }
-            if (!turned)
-                Fail("(c) no taken-out assembly turned while left alone");
+            if (!shot)
+                Fail("(c) no assembly came out selected");
             m.ResetAll();
             yield return Settle(20f);
-            Check(m.TakenOutYaw == 0f && m.TakenOut == null, "(c) ResetAll took the turn home (TakenOutYaw " +
+            Check(m.TakenOutYaw == 0f && m.TakenOut == null, "(c) ResetAll put it back (TakenOutYaw " +
                                                              F(m.TakenOutYaw) + ")");
+        }
+
+        // Seen from above, how far the box stands off the car's rest box grown by 0.15 m (the explorer's footprint).
+        private float FootprintGap(Bounds box)
+        {
+            Vector3 local = box.center - carCenter;
+            Vector3 e = box.extents;
+            float bf = Vector3.Dot(local, carForward);
+            float hf = Mathf.Abs(e.x * carForward.x) + Mathf.Abs(e.z * carForward.z);
+            float br = Vector3.Dot(local, carRight);
+            float hr = Mathf.Abs(e.x * carRight.x) + Mathf.Abs(e.z * carRight.z);
+            Vector3 ce = carBounds.extents;
+            float cf = Mathf.Abs(ce.x * carForward.x) + Mathf.Abs(ce.z * carForward.z) + 0.15f;
+            float cr = Mathf.Abs(ce.x * carRight.x) + Mathf.Abs(ce.z * carRight.z) + 0.15f;
+            float gapF = Mathf.Max(0f, Mathf.Abs(bf) - hf - cf);
+            float gapR = Mathf.Max(0f, Mathf.Abs(br) - hr - cr);
+            return Mathf.Sqrt(gapF * gapF + gapR * gapR);
+        }
+
+        // (g) Click, then drag and let go, then Return parts.
+        private IEnumerator ShootDrag()
+        {
+            m.ResetAll();
+            yield return Settle(20f);
+            yield return Wait(0.6f, 10);
+            MethodInfo processRay = typeof(CarExplorerController).GetMethod("ProcessRay",
+                BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(Ray), typeof(float) }, null);
+            if (controller == null || processRay == null)
+            {
+                Fail("(g) the controller or its ProcessRay was not found");
+                yield break;
+            }
+            Place(carCenter - carRight * (carBounds.extents.magnitude * 0.5f + 2.5f) + carForward * 0.4f);
+            yield return Settle(10f);
+            yield return Wait(0.3f, 5);
+            Vector3 eye = m.ViewCamera.transform.position;
+            Vector3 target = carCenter + carForward * 0.4f + Vector3.up * (carBounds.extents.y * -0.1f);
+            var ray = new Ray(eye, (target - eye).normalized);
+            processRay.Invoke(controller, new object[] { ray, float.PositiveInfinity });
+            CarStructureNode picked = m.Selected;
+            yield return Wait(0.6f, 10);
+            bool still = m.TakenOut == null && !m.IsMoving;
+            CompareTransforms("after a click (it only selects)");
+            if (picked == null || !m.TryGetNodeBounds(picked, out Bounds box))
+            {
+                Fail("(g) the click on the car's side selected nothing");
+                yield break;
+            }
+            float fov = FitFov(eye, box, 2.4f, 30f, 60f);
+            Vector3 look = box.center + SideOfView(eye, box.center) * 0.35f;
+            bool began = controller.BeginDragForTools(ray);
+            int count = controller.DraggedPartCount;
+            Vector3 aim = target + SideOfView(eye, target) * 0.7f;
+            var moved = new Ray(eye, (aim - eye).normalized);
+            for (int i = 0; i < 6; i++)
+            {
+                controller.DragForTools(moved, 0f);
+                yield return null;
+            }
+            RenderFrom("sel_g_drag_held.png", eye, look, fov);
+            controller.EndDragForTools(false);
+            yield return Wait(1.0f, 10);
+            RenderFrom("sel_g_drag_dropped.png", eye, look, fov);
+            int dropped = m.DroppedCount;
+            WriteLine("(g) clicked " + Name(picked) + " (taken out " + Name(m.TakenOut) + "); drag started " + began +
+                      " with " + count + " parts; dropped " + dropped + ", moving " + m.IsMoving);
+            Check(still, "(g) a click only selected " + Name(picked) + ": nothing taken out or moving");
+            Check(began && count >= 1 && dropped >= 1 && !m.IsMoving,
+                "(g) the selection was dragged (" + count + " parts) and left where it was let go of (" + dropped +
+                " dropped)");
+            m.ReturnDroppedParts();
+            yield return Wait(0.6f, 10);
+            CompareTransforms("after Return parts");
+            m.Select(null);
+            yield return Wait(0.4f, 5);
+        }
+
+        private static Vector3 SideOfView(Vector3 eye, Vector3 at)
+        {
+            Vector3 forward = Vector3.ProjectOnPlane(at - eye, Vector3.up);
+            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+            return Vector3.Cross(Vector3.up, forward.normalized).normalized;
         }
 
         // (d) A hover only: the thinner, half-transparent line, no light.

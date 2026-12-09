@@ -18,6 +18,9 @@ using UnityEngine.Rendering;
 ///   four models (one of them a sparse aspen) did before.
 /// - Shrubs: the builder's 'Trimmed Evergreen Shrub' spheres stop rendering; a bush of leaf cards (60, 30 on the
 ///   headset) fills each sphere's ellipsoid, the bushes merged per 40 m cell.
+/// - Once the city is built (<see cref="DressStreetTrees"/>, called by <see cref="TestDriveStreetDressing"/>): every street
+///   tree varied by position (scale 0.8-1.25, turn, one of three leaf tints), gaps and shifts in the long rows, tree grates
+///   in paving, hedges, and on the headset one soft shade blob per tree in place of the leaf shadows.
 /// </summary>
 public static class TestDriveTrees
 {
@@ -436,5 +439,375 @@ public static class TestDriveTrees
             else bounds.Encapsulate(b);
         }
         return found;
+    }
+    // ------------------------------------------------------------------ street dressing (TestDriveStreetDressing)
+
+    public static int Varied { get; private set; }
+    public static int Scaled { get; private set; }
+    public static int Removed { get; private set; }
+    public static int Shifted { get; private set; }
+    public static int Grates { get; private set; }
+    public static int Blobs { get; private set; }
+    public static float HedgeMetres { get; private set; }
+    private static Material hedgeLeaves;
+    private static readonly Dictionary<(Material, int), Material> tinted = new Dictionary<(Material, int), Material>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetDressing()
+    {
+        Varied = Scaled = Removed = Shifted = Grates = Blobs = 0;
+        HedgeMetres = 0f;
+        hedgeLeaves = null;
+        tinted.Clear();
+    }
+
+    /// <summary>The leaf material for hedges and planter shrubs: a copy of a tree leaf material in a dark clipped-hedge green.</summary>
+    public static Material HedgeLeaves()
+    {
+        if (hedgeLeaves != null) return hedgeLeaves;
+        Material leaves = null;
+        foreach (Material m in leafCopies.Values)
+            if (m != null && leafTemplate != null && m.shader == leafTemplate.shader) { leaves = m; break; }
+        if (leaves == null) return null;
+        hedgeLeaves = new Material(leaves) { name = "Hedge Leaves" };
+        hedgeLeaves.SetColor("_BaseColor", new Color(0.36f, 0.47f, 0.3f, 1f));
+        return hedgeLeaves;
+    }
+
+    private static float Hash01(Vector3 p, int salt)
+    {
+        unchecked
+        {
+            uint h = (uint)(Mathf.RoundToInt(p.x * 10f) * 73856093) ^ (uint)(Mathf.RoundToInt(p.z * 10f) * 19349663) ^ (uint)(salt * 83492791);
+            h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+            return (h & 0xffffff) / (float)0x1000000;
+        }
+    }
+
+    /// <summary>The leaf tint multiplier of variant i (Leaves_A, B, C made by TestDriveTreeMaterials), or the same values computed.</summary>
+    private static Color VariantTint(int i)
+    {
+        Material m = Resources.Load<Material>("TestDrive/Trees/Leaves_" + (char)('A' + i));
+        if (m != null && m.HasProperty("_BaseColor")) return m.GetColor("_BaseColor");
+        Vector2[] shifts = { new Vector2(-0.04f, 0.92f), new Vector2(0f, 1f), new Vector2(0.05f, 1.06f) };
+        var green = new Color(0.3f, 0.42f, 0.16f);
+        Color.RGBToHSV(green, out float h, out float s, out float v);
+        Color c = Color.HSVToRGB(Mathf.Repeat(h + shifts[i].x, 1f), s, Mathf.Clamp01(v * shifts[i].y));
+        return new Color(c.r / green.r, c.g / green.g, c.b / green.b, 1f);
+    }
+
+    private static Material Tinted(Material source, int variant, Color factor)
+    {
+        if (source == null || variant == 1) return source;
+        if (tinted.TryGetValue((source, variant), out Material m)) return m;
+        m = new Material(source) { name = source.name + " " + (char)('A' + variant) };
+        Color c = source.HasProperty("_BaseColor") ? source.GetColor("_BaseColor") : Color.white;
+        m.SetColor("_BaseColor", new Color(c.r * factor.r, c.g * factor.g, c.b * factor.b, c.a));
+        tinted[(source, variant)] = m;
+        return m;
+    }
+
+    /// <summary>
+    /// Variety and ground dressing for every generated street tree, deterministic by position:
+    /// - scale 0.8-1.25 and a turn about the trunk; one of three leaf tints (Leaves_A, B, C);
+    /// - in the long rows along the new streets about one tree in ten left out, and others moved up to 1.5 m along the
+    ///   street where the spot is free;
+    /// - a 1.2 m cast-iron grate under trees standing in paving;
+    /// - on the Quest, one soft shade blob per tree (diameter 0.8 of the crown, centre alpha 0.55, 0.6 m away from the
+    ///   13:00 sun), all in one mesh with the contact-shade shader (the leaves cast no shadows there);
+    /// - hedges 0.9 m tall and 0.7 m deep (a dark core and a shell of leaf cards) along the parks' long edges, the parking
+    ///   lots and in front of residential lobbies.
+    /// </summary>
+    public static void DressStreetTrees(Transform cityRoot, Transform dressing, TestDriveDressingBatches batches, bool quest)
+    {
+        var trees = new List<Transform>();
+        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (t.name.StartsWith("Street Tree", System.StringComparison.Ordinal) && t.Find("Generated Tree") != null) trees.Add(t);   // and the city's copies, 'Street Tree(Clone)'
+        trees.Sort((a, b) => a.position.x != b.position.x ? a.position.x.CompareTo(b.position.x) : a.position.z.CompareTo(b.position.z));
+        var factors = new Color[3];
+        for (int i = 0; i < 3; i++) factors[i] = VariantTint(i);
+        Material grate = Resources.Load<Material>("TestDrive/Props/Props_TreeGrate");
+        Vector3 sunAway = Vector3.forward;
+        if (RenderSettings.sun != null)
+        {
+            Vector3 f = RenderSettings.sun.transform.forward;
+            f.y = 0f;
+            if (f.sqrMagnitude > 1e-4f) sunAway = f.normalized;
+        }
+        var blobV = new List<Vector3>();
+        var blobC = new List<Color>();
+        var blobUv = new List<Vector2>();
+        var blobT = new List<int>();
+        foreach (Transform tree in trees)
+        {
+            Vector3 p0 = tree.position;
+            bool inRow = tree.parent != null && tree.parent.name == "Bins, Lanterns and Trees";
+            if (inRow && Hash01(p0, 1) < 0.1f)
+            {
+                tree.gameObject.SetActive(false);
+                Removed++;
+                continue;
+            }
+            Transform g = tree.Find("Generated Tree");
+            LODGroup lod = g.GetComponent<LODGroup>();
+            // The crown's width from the size the tree was made with (renderer bounds are the merged mesh's once the
+            // city has static-batched a copy).
+            float crownWidth = lod != null ? Mathf.Clamp(lod.size * MaxScale(g) * 0.7f, 3f, 14f) : 6f;
+            // A copy the city has static-batched keeps its place, size and turn (its mesh is merged); it still gets a
+            // tint and may be left out of its row.
+            bool batched = false;
+            foreach (Renderer r in g.GetComponentsInChildren<Renderer>(true)) batched |= r.isPartOfStaticBatch;
+            float scale = 1f;
+            if (!batched)
+            {
+                if (inRow && Hash01(p0, 2) < 0.6f) Shift(tree);
+                scale = 0.8f + 0.45f * Hash01(p0, 3);
+                float drop = tree.position.y - g.position.y;
+                g.localScale *= scale;
+                g.position = new Vector3(g.position.x, tree.position.y - drop * scale, g.position.z);
+                g.RotateAround(tree.position, Vector3.up, Hash01(p0, 4) * 360f);
+                // Same cull distance as before the scale: the group's size is local and its world size grows with the
+                // scale, so it shrinks by the scale (a bigger tree must not stay drawn farther away: about 13k triangles
+                // each on the Quest).
+                if (lod != null) lod.size /= scale;
+                crownWidth *= scale;
+                Scaled++;
+            }
+            int variant = Mathf.Min(2, (int)(Hash01(p0, 5) * 3f));
+            bool any = false;
+            foreach (Renderer r in g.GetComponentsInChildren<Renderer>(true))
+            {
+                Material[] mats = r.sharedMaterials;
+                bool leaf = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] == null || !leafCopies.ContainsValue(mats[i])) continue;
+                    leaf = true;
+                    mats[i] = Tinted(mats[i], variant, factors[variant]);
+                }
+                if (!leaf) continue;
+                r.sharedMaterials = mats;
+                any = true;
+            }
+            Varied++;
+            Vector3 p = tree.position;
+            // The ground under the tree, not its own trunk collider.
+            var own = tree.GetComponentsInChildren<Collider>();
+            foreach (Collider c in own) c.enabled = false;
+            bool grounded = Physics.Raycast(new Vector3(p.x, 3f, p.z), Vector3.down, out RaycastHit hit, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            foreach (Collider c in own) c.enabled = true;
+            if (grounded)
+            {
+                string n = hit.collider.name;
+                if (grate != null && (n.Contains("Sidewalk") || n.Contains("Plaza") || n.Contains("Paving")))
+                {
+                    Vector3 at = new Vector3(p.x, hit.point.y + 0.006f, p.z);
+                    TestDriveMeshBuilder b = batches.At(grate, at, Matrix4x4.Translate(at));
+                    b.Quad(new Vector3(-0.6f, 0f, -0.6f), new Vector3(-0.6f, 0f, 0.6f), new Vector3(0.6f, 0f, 0.6f), new Vector3(0.6f, 0f, -0.6f),
+                        new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f));
+                    Grates++;
+                }
+                if (quest && any)
+                {
+                    Blob(blobV, blobC, blobUv, blobT, new Vector3(p.x, hit.point.y + 0.02f, p.z) + sunAway * 0.6f, 0.4f * crownWidth, 0.55f);
+                    Blobs++;
+                }
+            }
+        }
+        if (blobV.Count > 0) ShadeMesh(dressing, blobV, blobC, blobUv, blobT);
+        Hedges(cityRoot, batches, quest);
+        Debug.Log("[Test Drive] Street trees: " + Varied + " varied (3 leaf tints; " + Scaled + " also scaled 0.8-1.25 and turned, the others are static-batched copies), " + Removed + " left out of long rows, " + Shifted +
+                  " moved along the street, " + Grates + " tree grates, " + Blobs + " canopy shade blobs, " + HedgeMetres.ToString("0") + " m of hedge.");
+    }
+
+    private static float MaxScale(Transform t)
+    {
+        Vector3 s = t.lossyScale;
+        return Mathf.Max(Mathf.Abs(s.x), Mathf.Max(Mathf.Abs(s.y), Mathf.Abs(s.z)));
+    }
+
+    /// <summary>Up to 1.5 m along its street (the axis of the row it stands in), where the spot is free.</summary>
+    private static void Shift(Transform tree)
+    {
+        Vector3 p = tree.position;
+        Vector3 axis = Vector3.zero;
+        foreach (TestDriveCity.Street s in TestDriveCity.Streets)
+        {
+            float along = s.eastWest ? p.x : p.z, lat = Mathf.Abs(s.eastWest ? p.z - s.centre : p.x - s.centre);
+            if (lat < 6.8f || lat > 14f || along < Mathf.Min(s.from, s.to) || along > Mathf.Max(s.from, s.to)) continue;
+            axis = s.eastWest ? Vector3.right : Vector3.forward;
+            break;
+        }
+        if (axis == Vector3.zero) return;
+        float d = (Hash01(p, 6) * 2f - 1f) * 1.5f;
+        if (Mathf.Abs(d) < 0.3f) return;
+        Vector3 q = p + axis * d;
+        var colliders = tree.GetComponentsInChildren<Collider>();
+        foreach (Collider c in colliders) c.enabled = false;
+        bool free = TestDriveCity.Free(q, 0.6f) && !TestDriveCity.OnWalkLine(q, 1.2f);
+        foreach (Collider c in colliders) c.enabled = true;
+        if (!free) return;
+        tree.position = q;
+        Shifted++;
+    }
+
+    private static void Blob(List<Vector3> v, List<Color> c, List<Vector2> uv, List<int> t, Vector3 centre, float radius, float alpha)
+    {
+        // An 8-sided fan with a second ring: dark over the inner 60 % and fading to clear at the rim (24 triangles; every
+        // view sees the one merged mesh).
+        const int segments = 8;
+        int start = v.Count;
+        v.Add(centre);
+        c.Add(new Color(0f, 0f, 0f, alpha));
+        uv.Add(new Vector2(0.5f, 0.5f));
+        float[] rings = { 0.6f, 1f };
+        float[] alphas = { alpha * 0.82f, 0f };
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < segments; i++)
+            {
+                float a = (i + 0.5f * k) / segments * Mathf.PI * 2f;
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                v.Add(centre + d * radius * rings[k]);
+                c.Add(new Color(0f, 0f, 0f, alphas[k]));
+                uv.Add(new Vector2(0.5f + d.x * 0.5f * rings[k], 0.5f + d.z * 0.5f * rings[k]));
+            }
+        for (int i = 0; i < segments; i++)
+        {
+            int a = start + 1 + i, b = start + 1 + (i + 1) % segments;
+            t.Add(start); t.Add(b); t.Add(a);
+            // The outer ring is turned half a step: outer vertex i sits between inner vertices i and i + 1.
+            int o = a + segments, o2 = start + 1 + segments + (i + 1) % segments;
+            t.Add(a); t.Add(b); t.Add(o);
+            t.Add(b); t.Add(o2); t.Add(o);
+        }
+    }
+
+    private static void ShadeMesh(Transform parent, List<Vector3> v, List<Color> c, List<Vector2> uv, List<int> t)
+    {
+        Shader shade = Shader.Find("Aurelle/Test Drive Contact Shade");
+        Material m;
+        if (shade != null && shade.isSupported)
+        {
+            m = new Material(shade) { name = "Canopy Shade" };
+            // A tree's shade is deeper than a car's or a kerb's contact shade: multiply by about 0.57 at the centre.
+            if (m.HasProperty("_Tint")) m.SetColor("_Tint", new Color(0.2f, 0.21f, 0.23f, 1f));
+        }
+        else m = Resources.Load<Material>("TestDrive/Props/Props_ShadeBlob");
+        if (m == null) return;
+        var mesh = new Mesh { name = "Canopy Shade" };
+        if (v.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
+        mesh.SetVertices(v);
+        mesh.SetColors(c);
+        mesh.SetUVs(0, uv);
+        var n = new List<Vector3>(v.Count);
+        for (int i = 0; i < v.Count; i++) n.Add(Vector3.up);
+        mesh.SetNormals(n);
+        mesh.SetTriangles(t, 0);
+        mesh.RecalculateBounds();
+        var go = new GameObject("Canopy Shade");
+        go.transform.SetParent(parent, false);
+        // The vertices are in world space.
+        go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        MeshRenderer r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = m;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        r.lightProbeUsage = LightProbeUsage.Off;
+    }
+
+    // ------------------------------------------------------------------ hedges
+
+    private static void Hedges(Transform cityRoot, TestDriveDressingBatches batches, bool quest)
+    {
+        Material leaves = HedgeLeaves();
+        Material core = Resources.Load<Material>("TestDrive/Props/Props_HedgeCore");
+        if (leaves == null || core == null) return;
+        int cardsPerMetre = quest ? 11 : 30;
+        foreach (Transform t in cityRoot.GetComponentsInChildren<Transform>(false))
+        {
+            bool lawn = t.name == "Park Lawn", lot = t.name == "Parking Lot";
+            if (!lawn && !lot) continue;
+            Vector3 c = t.position, size = t.lossyScale;
+            bool alongX = size.x >= size.z;
+            float length = alongX ? size.x : size.z, half = (alongX ? size.z : size.x) * 0.5f;
+            float inset = lawn ? 0.65f : -0.75f;   // inside the park's kerb, outside the lot's edge
+            foreach (int side in new[] { -1, 1 })
+            {
+                float lateral = side * (half - inset);
+                Vector3 axis = alongX ? Vector3.right : Vector3.forward, across = alongX ? Vector3.forward : Vector3.right;
+                Vector3 mid = c + across * lateral;
+                mid.y = 0f;
+                // Runs between the gaps: the park's cross path, and anything in the way.
+                float start = float.NaN;
+                for (float a = -length * 0.5f + 1f; a <= length * 0.5f - 1f + 1e-3f; a += 1f)
+                {
+                    Vector3 p = mid + axis * a;
+                    bool gap = lawn && Mathf.Abs(a) < 2.2f;
+                    bool ok = !gap && TestDriveCity.Free(p, 0.36f) && !TestDriveCity.OnWalkLine(p, 0.9f) && !TestDriveStreetDressing.OnCarriageway(p, 0.4f);
+                    if (ok && float.IsNaN(start)) start = a;
+                    bool last = a + 1f > length * 0.5f - 1f + 1e-3f;
+                    if ((!ok || last) && !float.IsNaN(start))
+                    {
+                        float end = ok ? a : a - 1f;
+                        if (end - start >= 1.9f) Hedge(batches, core, leaves, mid + axis * start, mid + axis * end, cardsPerMetre);
+                        start = float.NaN;
+                    }
+                }
+            }
+        }
+        // In front of residential lobbies.
+        foreach (TestDriveCity.BlockInfo block in TestDriveCity.Blocks)
+        {
+            if (block.root == null || block.kind != "home") continue;
+            Transform b = block.root;
+            foreach (int s in new[] { -1, 1 })
+            {
+                Vector3 a = b.TransformPoint(new Vector3(s * 1.6f, 0f, block.depth * 0.5f + 0.55f));
+                Vector3 e = b.TransformPoint(new Vector3(s * Mathf.Min(4.6f, block.width * 0.5f - 0.5f), 0f, block.depth * 0.5f + 0.55f));
+                if ((e - a).magnitude < 1.5f) continue;
+                Vector3 m = (a + e) * 0.5f;
+                if (!TestDriveCity.Free(m, 0.36f) || TestDriveCity.OnWalkLine(m, 1.2f)) continue;
+                Hedge(batches, core, leaves, new Vector3(a.x, 0f, a.z), new Vector3(e.x, 0f, e.z), cardsPerMetre);
+            }
+        }
+    }
+
+    /// <summary>A hedge from a to b (ground points): a dark bevelled core 0.84 x 0.64 m and leaf cards on its top and sides.</summary>
+    private static void Hedge(TestDriveDressingBatches batches, Material core, Material leaves, Vector3 a, Vector3 b, int cardsPerMetre)
+    {
+        Vector3 d = b - a;
+        d.y = 0f;
+        float length = d.magnitude;
+        if (length < 0.5f) return;
+        Quaternion q = Quaternion.LookRotation(d / length, Vector3.up);
+        Vector3 mid = (a + b) * 0.5f;
+        if (Physics.Raycast(new Vector3(mid.x, 3f, mid.z), Vector3.down, out RaycastHit hit, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) mid.y = Mathf.Min(hit.point.y, 0.2f);
+        Matrix4x4 m = Matrix4x4.TRS(mid, q, Vector3.one);
+        TestDriveMeshBuilder c = batches.At(core, mid, m);
+        c.BevelBox(new Vector3(0f, 0.42f, 0f), new Vector3(0.64f, 0.84f, length), 0.08f, false);
+        TestDriveMeshBuilder l = batches.At(leaves, mid, m);
+        int cards = Mathf.Max(4, Mathf.RoundToInt(length * cardsPerMetre));
+        for (int i = 0; i < cards; i++)
+        {
+            Vector3 seed = mid + new Vector3(i * 0.37f, 0f, i * 0.73f);
+            float u = Hash01(seed, 11), v = Hash01(seed, 12), w = Hash01(seed, 13);
+            // On the top (40 %) or one of the long sides.
+            Vector3 pos, normal;
+            float z = (u - 0.5f) * length;
+            if (w < 0.4f) { pos = new Vector3((v - 0.5f) * 0.66f, 0.86f, z); normal = Vector3.up; }
+            else { float side = w < 0.7f ? 1f : -1f; pos = new Vector3(side * 0.34f, 0.08f + v * 0.78f, z); normal = new Vector3(side, 0.2f, 0f).normalized; }
+            Quaternion facing = Quaternion.LookRotation(normal + new Vector3(Hash01(seed, 14) - 0.5f, Hash01(seed, 15) - 0.5f, Hash01(seed, 16) - 0.5f) * 0.9f, Mathf.Abs(normal.y) > 0.9f ? Vector3.forward : Vector3.up)
+                                * Quaternion.Euler(0f, 0f, Hash01(seed, 17) * 360f);
+            float h = 0.15f + 0.1f * Hash01(seed, 18);
+            Vector3 x = facing * new Vector3(h, 0f, 0f), y = facing * new Vector3(0f, h, 0f);
+            int k = l.Vertex(pos - x - y, normal, new Vector2(0f, 0f));
+            l.Vertex(pos + x - y, normal, new Vector2(1f, 0f));
+            l.Vertex(pos + x + y, normal, new Vector2(1f, 1f));
+            l.Vertex(pos - x + y, normal, new Vector2(0f, 1f));
+            l.Tri(k, k + 1, k + 2);
+            l.Tri(k, k + 2, k + 3);
+        }
+        HedgeMetres += length;
     }
 }

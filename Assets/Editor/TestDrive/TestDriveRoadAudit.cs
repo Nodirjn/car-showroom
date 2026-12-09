@@ -24,8 +24,24 @@ using Object = UnityEngine.Object;
 /// - STREET: each carriageway (13 m wide, 0.3-1.9 m up) against the solids.
 /// - GROUND: a 1 m grid over each carriageway (6.3 m either side of the centre line): the first thing under 3 m that
 ///   is not road and stands more than 5 mm above the road top (or no road at all). Per street: points, maximum, where.
-/// - ZFIGHT: road, parking, service lane, ground and sidewalk renderers whose plan boxes overlap by more than 1 m2 and
+/// - ZFIGHT: road, parking, service lane, ground and sidewalk renderers (transparent overlays such as the road detail
+///   decals, render queue above 2500, are skipped) whose plan boxes overlap by more than 1 m2 and
 ///   whose tops are less than 3 mm apart.
+/// - COPLANAR: every street-level surface of the street (under 'Exterior Environment' and 'City Expansion', not cars or
+///   people, reaching below 0.6 m): Unity's cube under its transform, static-batched or not, as an oriented box (any
+///   name: sidewalk, plaza, apron, ramp, parking, road, cycle lane, marking, lawn, path...), flat meshes by their
+///   bounds and the flat islands of the other readable meshes. Two that overlap in plan by more than 0.01 m2 (exact
+///   for turned boxes) with tops less than 3 mm apart fight for the same pixels: one line each, unless they are one
+///   material drawn the same in both (world-mapped World Box Lit, or untextured), which is counted only. Each surface
+///   of 1 m2 or more is also sampled (up to 8 x 8 points) against the mesh grounds (relief, sand) through their mesh
+///   colliders. At Low quality the renderers AurelleQuestBudget merged are read in place of its merged meshes.
+/// - ORPHAN: a flat piece (box or mesh island up to 12 cm thick, 0.2-60 m2, 0.6 m long or more) lying on the ground
+///   (top at most 15 cm over the ground surfaces under it; loungers, benches and the like are not ground) that is not
+///   ground: a prop material (wood, metal, glass, champagne...) on anything but a drain or manhole, or a name that is
+///   no ground surface or marking; and a drain or manhole floating more than 2 cm over the ground.
+///   AAC_DUMP=1 writes every flat, the same-material pairs and the pieces checked to ground_surfaces.txt.
+/// - SHOTS: AAC_SHOTS='name=x,y,z>x,y,z[@fov];...' renders a copy of the main camera at 1920 x 1080 from each position
+///   towards each target into shots/name.png (after the static checks, before CUBE and WATCH).
 /// - HOLE: the four sidewalk corners of each junction of streets (11.8 m from both centre lines; corners between two
 ///   closed sides are outside the city and skipped) and the closed sides of T and L junctions must be sidewalk, plaza
 ///   or a building.
@@ -37,7 +53,7 @@ using Object = UnityEngine.Object;
 /// - CUBE: a 2 m block put on the lane 30 m ahead of a moving traffic car must stop it 1.5-3 m short.
 /// - WATCH: 180 s of traffic (AAC_WATCH seconds, at 3x speed): no car may stand inside a solid.
 ///   AAC_DYNAMIC=0 skips CUBE and WATCH.
-/// Exit code 1 when any LANE, STREET, GROUND, ZFIGHT, HOLE, RIDE, CUBE or WATCH line was written.
+/// Exit code 1 when any LANE, STREET, GROUND, ZFIGHT, COPLANAR, ORPHAN, HOLE, RIDE, CUBE or WATCH line was written.
 /// </summary>
 public static class TestDriveRoadAudit
 {
@@ -358,18 +374,26 @@ public static class TestDriveRoadAudit
             yield return null;
             ZFight();
             yield return null;
+            if (Environment.GetEnvironmentVariable("AAC_DUMP") == "1") dump = new StringBuilder();
+            CollectFlats();
+            Coplanar();
+            yield return null;
+            Orphans();
+            WriteDump();
+            yield return null;
             Holes();
             yield return null;
             Lights();
             Trees();
             Ride();
+            yield return Shots();
             if (Environment.GetEnvironmentVariable("AAC_DYNAMIC") != "0")
             {
                 yield return Cube();
                 yield return Watch();
             }
             var summary = new StringBuilder("SUMMARY");
-            foreach (string kind in new[] { "LANE", "STREET", "GROUND", "ZFIGHT", "HOLE", "RIDE", "CUBE", "WATCH", "LIGHT" })
+            foreach (string kind in new[] { "LANE", "STREET", "GROUND", "ZFIGHT", "COPLANAR", "ORPHAN", "HOLE", "RIDE", "CUBE", "WATCH", "LIGHT" })
                 summary.Append(' ').Append(kind).Append('=').Append(counts.TryGetValue(kind, out int n) ? n : 0);
             WriteLine(summary.ToString());
         }
@@ -547,7 +571,7 @@ public static class TestDriveRoadAudit
         private void ZFight()
         {
             var list = new List<Renderer>();
-            int merged = 0;
+            int merged = 0, overlays = 0;
             foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (!r.enabled || !(r is MeshRenderer)) continue;
@@ -559,6 +583,9 @@ public static class TestDriveRoadAudit
                 foreach (string s in SurfaceNames) if (n.IndexOf(s, StringComparison.Ordinal) >= 0) { surface = true; break; }
                 if (!surface) continue;
                 foreach (string s in NotSurfaces) if (n.IndexOf(s, StringComparison.Ordinal) >= 0) { surface = false; break; }
+                // Transparent overlays (road detail decals: blended, drawn after the opaque surfaces with a depth offset)
+                // are not surfaces that can fight; they are counted apart.
+                if (surface && Overlay(r)) { overlays++; continue; }
                 if (surface) list.Add(r);
             }
             int pairs = 0;
@@ -580,10 +607,583 @@ public static class TestDriveRoadAudit
                 }
             }
             WriteLine("# ZFIGHT: " + list.Count + " surface renderers compared" +
-                      (merged > 0 ? ", " + merged + " Quest-merged renderers skipped (their pieces are compared at Ultra)" : ""));
+                      (merged > 0 ? ", " + merged + " Quest-merged renderers skipped (their pieces are compared at Ultra)" : "") +
+                      (overlays > 0 ? ", " + overlays + " transparent overlays (render queue above 2500) skipped" : ""));
+        }
+
+        private static bool Overlay(Renderer r)
+        {
+            Material[] materials = r.sharedMaterials;
+            if (materials.Length == 0) return false;
+            foreach (Material m in materials)
+                if (m == null || m.renderQueue <= 2500) return false;
+            return true;
         }
 
         private static string Path(Transform t) => t.parent != null ? t.parent.name + "/" + t.name : t.name;
+
+        // ------------------------------------------------------------------ COPLANAR and ORPHAN
+
+        private const float CoplanarTolerance = 0.003f, MinOverlap = 0.01f, FlatCell = 20f;
+        private const int MaxLines = 150;
+
+        /// <summary>A flat piece at street level: an oriented box (from its transform: Unity's cube, static-batched or
+        /// not) or a flat axis-aligned mesh (its bounds), or an island of a merged mesh (its bounds).</summary>
+        private sealed class Flat
+        {
+            public Renderer renderer;
+            public Material material;
+            public string name, materialName;
+            public Vector2 c, u, v;     // plan centre and unit axes
+            public float hu, hv;        // half sizes along u and v
+            public float top, bottom;
+            public bool horizontal, axisAligned, island;
+            public Vector2 min, max;    // plan bounds
+            public float Area => 4f * hu * hv;
+            public float Thickness => top - bottom;
+        }
+
+        private readonly List<Flat> flats = new List<Flat>();
+        private readonly Dictionary<long, List<int>> flatGrid = new Dictionary<long, List<int>>();
+        private readonly List<MeshRenderer> meshPieces = new List<MeshRenderer>();
+        private StringBuilder dump;
+        private int coplanarSame, flatsBatched, overlaysSkipped, mergedSkipped, questSources, islandsSeen;
+
+        private static long CellKey(int x, int z) => ((long)x << 32) ^ (uint)z;
+
+        /// <summary>
+        /// Every renderer of the street (under 'Exterior Environment' or 'City Expansion') that reaches below 0.6 m and
+        /// is not a vehicle or a person: boxes and flat meshes into <see cref="flats"/> (thicker than 0.35 m: not a
+        /// surface, left out); other readable meshes into <see cref="meshPieces"/>, and their islands up to 12 cm thick
+        /// into the flats as well. At Low quality the sources AurelleQuestBudget merged (disabled, drawn by its 'Quest
+        /// Merged' meshes) are read in their place.
+        /// </summary>
+        private void CollectFlats()
+        {
+            flats.Clear();
+            flatGrid.Clear();
+            meshPieces.Clear();
+            var merged = new HashSet<Renderer>();
+            FieldInfo sourcesField = typeof(AurelleQuestBudget).GetField("mergedSources", BindingFlags.Static | BindingFlags.NonPublic);
+            if (sourcesField?.GetValue(null) is HashSet<Renderer> sources) merged.UnionWith(sources);
+            foreach (MeshRenderer r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                bool questSource = !r.enabled && merged.Contains(r);
+                if (!r.enabled && !questSource) continue;
+                if (!InStreet(r.transform) || IsMoverPart(r.transform)) continue;
+                if (r.name.StartsWith("Quest Merged", StringComparison.Ordinal)) { mergedSkipped++; continue; }
+                Bounds b = r.bounds;
+                if (b.min.y > 0.6f || b.size.x * b.size.z < 1e-4f) continue;
+                if (Overlay(r)) { overlaysSkipped++; continue; }
+                if (questSource) questSources++;
+                Flat f = BoxFlat(r);
+                if (f != null)
+                {
+                    if (f.Thickness <= 0.35f) { if (r.isPartOfStaticBatch) flatsBatched++; Add(f); }
+                    continue;
+                }
+                if (b.size.y <= 0.004f) { Add(PlaneFlat(r, b)); continue; }
+                MeshFilter mf = r.GetComponent<MeshFilter>();
+                if (!r.isPartOfStaticBatch && mf != null && mf.sharedMesh != null && mf.sharedMesh.isReadable && mf.sharedMesh.vertexCount <= 300000)
+                    meshPieces.Add(r);
+            }
+            // The flat parts of the other meshes (merged dressing, props) as flats of their own.
+            foreach (MeshRenderer r in meshPieces)
+                foreach (Flat f in Islands(r))
+                {
+                    islandsSeen++;
+                    if (f.Thickness <= 0.12f) Add(f);
+                }
+        }
+
+        private void Add(Flat f)
+        {
+            int index = flats.Count;
+            flats.Add(f);
+            int x0 = Mathf.FloorToInt(f.min.x / FlatCell), x1 = Mathf.FloorToInt(f.max.x / FlatCell);
+            int z0 = Mathf.FloorToInt(f.min.y / FlatCell), z1 = Mathf.FloorToInt(f.max.y / FlatCell);
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    long key = CellKey(x, z);
+                    if (!flatGrid.TryGetValue(key, out List<int> list)) flatGrid[key] = list = new List<int>();
+                    list.Add(index);
+                }
+        }
+
+        private static bool InStreet(Transform t)
+        {
+            Transform top = t;
+            while (top.parent != null) top = top.parent;
+            return top.name == "Exterior Environment" || top.name == "City Expansion";
+        }
+
+        private static bool IsMoverPart(Transform t)
+        {
+            for (Transform p = t; p != null; p = p.parent)
+                if (p.name.Contains("Parked") || p.name.Contains("Vehicle") || p.GetComponent<Rigidbody>() != null || p.GetComponent<Animator>() != null ||
+                    p.GetComponent<ExteriorTrafficCarAgent>() != null || p.GetComponent<ExteriorPedestrianAgent>() != null ||
+                    p.GetComponent<ExteriorCyclistAgent>() != null || p.GetComponent<TestDriveVehicle>() != null) return true;
+            return false;
+        }
+
+        /// <summary>Unity's cube under the renderer's transform (also static-batched: its range of the combined mesh is
+        /// 24 vertices and 36 indices) whose world bounds are the transformed unit cube's (within 1 cm).</summary>
+        private static Flat BoxFlat(MeshRenderer r)
+        {
+            MeshFilter mf = r.GetComponent<MeshFilter>();
+            Mesh mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null) return null;
+            if (r.isPartOfStaticBatch)
+            {
+                if (r.sharedMaterials.Length != 1) return null;
+                try
+                {
+                    int first = r.subMeshStartIndex;
+                    if (first < 0 || first >= mesh.subMeshCount) return null;
+                    SubMeshDescriptor range = mesh.GetSubMesh(first);
+                    if (range.vertexCount != 24 || range.indexCount != 36) return null;
+                }
+                catch (Exception) { return null; }
+            }
+            else if (mesh.vertexCount != 24 || (mesh.bounds.center).sqrMagnitude > 1e-6f || (mesh.bounds.size - Vector3.one).sqrMagnitude > 1e-6f) return null;
+            Matrix4x4 m = r.transform.localToWorldMatrix;
+            Vector3 c = m.MultiplyPoint3x4(Vector3.zero);
+            Vector3[] axes = { m.GetColumn(0), m.GetColumn(1), m.GetColumn(2) };
+            Vector3 ext = Vector3.zero;
+            foreach (Vector3 a in axes) ext += new Vector3(Mathf.Abs(a.x), Mathf.Abs(a.y), Mathf.Abs(a.z)) * 0.5f;
+            Bounds b = r.bounds;
+            if ((b.center - c).sqrMagnitude > 1e-4f || (b.extents - ext).sqrMagnitude > 1e-4f) return null;
+            int up = 0;
+            float best = -1f;
+            for (int i = 0; i < 3; i++)
+            {
+                float s = axes[i].magnitude;
+                if (s < 1e-5f) return null;
+                float d = Mathf.Abs(axes[i].y) / s;
+                if (d > best) { best = d; up = i; }
+            }
+            Vector3 ua = axes[(up + 1) % 3], va = axes[(up + 2) % 3];
+            var f = new Flat { renderer = r, island = false, horizontal = best > 0.9995f };
+            f.top = f.horizontal ? c.y + 0.5f * axes[up].magnitude : b.max.y;
+            f.bottom = f.horizontal ? c.y - 0.5f * axes[up].magnitude : b.min.y;
+            Vector2 u2 = new Vector2(ua.x, ua.z), v2 = new Vector2(va.x, va.z);
+            f.hu = 0.5f * u2.magnitude;
+            f.hv = 0.5f * v2.magnitude;
+            if (f.hu < 1e-5f || f.hv < 1e-5f) return null;
+            f.u = u2 / (2f * f.hu);
+            f.v = v2 / (2f * f.hv);
+            f.c = new Vector2(c.x, c.z);
+            Finish(f, r, 0);
+            return f;
+        }
+
+        private static Flat PlaneFlat(Renderer r, Bounds b)
+        {
+            var f = new Flat
+            {
+                renderer = r, island = false, horizontal = true, top = b.max.y, bottom = b.min.y,
+                c = new Vector2(b.center.x, b.center.z), u = Vector2.right, v = Vector2.up, hu = b.extents.x, hv = b.extents.z
+            };
+            Finish(f, r, 0);
+            return f;
+        }
+
+        private static void Finish(Flat f, Renderer r, int slot)
+        {
+            Material[] materials = r.sharedMaterials;
+            f.material = slot < materials.Length ? materials[slot] : null;
+            f.materialName = f.material != null ? f.material.name.Replace(" (Instance)", "") : "none";
+            f.name = Path(r.transform);
+            float ex = Mathf.Abs(f.u.x) * f.hu + Mathf.Abs(f.v.x) * f.hv, ez = Mathf.Abs(f.u.y) * f.hu + Mathf.Abs(f.v.y) * f.hv;
+            f.min = new Vector2(f.c.x - ex, f.c.y - ez);
+            f.max = new Vector2(f.c.x + ex, f.c.y + ez);
+            f.axisAligned = Mathf.Abs(f.u.x) > 0.99999f || Mathf.Abs(f.u.y) > 0.99999f;
+        }
+
+        private static readonly List<Vector2> polyA = new List<Vector2>(16), polyB = new List<Vector2>(16);
+
+        private static void Corners(Flat f, List<Vector2> into)
+        {
+            into.Clear();
+            Vector2 a = f.u * f.hu, b = f.v * f.hv;
+            into.Add(f.c + a + b);
+            into.Add(f.c - a + b);
+            into.Add(f.c - a - b);
+            into.Add(f.c + a - b);
+            if (SignedArea(into) < 0f) into.Reverse();
+        }
+
+        private static float SignedArea(List<Vector2> p)
+        {
+            float s = 0f;
+            for (int i = 0; i < p.Count; i++)
+            {
+                Vector2 a = p[i], b = p[(i + 1) % p.Count];
+                s += a.x * b.y - b.x * a.y;
+            }
+            return 0.5f * s;
+        }
+
+        /// <summary>The plan area two flats share: exact for axis-aligned pairs, a convex clip otherwise.</summary>
+        private static float OverlapArea(Flat a, Flat b)
+        {
+            float w = Mathf.Min(a.max.x, b.max.x) - Mathf.Max(a.min.x, b.min.x);
+            float h = Mathf.Min(a.max.y, b.max.y) - Mathf.Max(a.min.y, b.min.y);
+            if (w <= 0f || h <= 0f) return 0f;
+            if (a.axisAligned && b.axisAligned) return w * h;
+            Corners(a, polyA);
+            Corners(b, polyB);
+            var work = new List<Vector2>(polyA);
+            for (int e = 0; e < polyB.Count && work.Count > 0; e++)
+            {
+                Vector2 e0 = polyB[e], e1 = polyB[(e + 1) % polyB.Count], d = e1 - e0;
+                var next = new List<Vector2>(work.Count + 2);
+                for (int i = 0; i < work.Count; i++)
+                {
+                    Vector2 p = work[i], q = work[(i + 1) % work.Count];
+                    float sp = d.x * (p.y - e0.y) - d.y * (p.x - e0.x), sq = d.x * (q.y - e0.y) - d.y * (q.x - e0.x);
+                    if (sp >= 0f) next.Add(p);
+                    if ((sp >= 0f) != (sq >= 0f)) next.Add(p + (q - p) * (sp / (sp - sq)));
+                }
+                work = next;
+            }
+            return work.Count < 3 ? 0f : Mathf.Abs(SignedArea(work));
+        }
+
+        private static bool Contains(Flat f, Vector2 p, float inset)
+        {
+            Vector2 d = p - f.c;
+            return Mathf.Abs(Vector2.Dot(d, f.u)) <= f.hu - inset && Mathf.Abs(Vector2.Dot(d, f.v)) <= f.hv - inset;
+        }
+
+        /// <summary>Same material drawn the same in both places: mapped from world space (World Box Lit) or untextured.</summary>
+        private static bool SameLook(Material a, Material b)
+        {
+            if (a == null || b == null || a != b) return false;
+            if (a.shader != null && a.shader.name == "Aurelle/World Box Lit") return true;
+            return !(a.HasProperty("_BaseMap") && a.GetTexture("_BaseMap") != null) && !(a.HasProperty("_BumpMap") && a.GetTexture("_BumpMap") != null);
+        }
+
+        private string Describe(Flat f) =>
+            f.name + " [" + f.materialName + "]" + (f.island ? " (island)" : "");
+
+        /// <summary>
+        /// COPLANAR: two street-level surfaces (sidewalk, plaza, ramp, parking, road, lane, marking, lawn...) whose plans
+        /// overlap by more than 0.01 m2 and whose tops are less than 3 mm apart, unless they are one material drawn the
+        /// same at both (world-mapped or untextured: a NOTE). The flats are also sampled against the mesh grounds (the
+        /// scene's relief, the sand) through their mesh colliders.
+        /// </summary>
+        private void Coplanar()
+        {
+            int pairs = 0, lines = 0;
+            foreach (KeyValuePair<long, List<int>> cell in flatGrid)
+            {
+                List<int> list = cell.Value;
+                int cx = (int)(cell.Key >> 32), cz = (int)(uint)(cell.Key & 0xffffffffL);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    Flat a = flats[list[i]];
+                    if (!a.horizontal) continue;
+                    for (int j = i + 1; j < list.Count; j++)
+                    {
+                        Flat b = flats[list[j]];
+                        if (!b.horizontal || Mathf.Abs(a.top - b.top) >= CoplanarTolerance) continue;
+                        // Islands (plan = their bounds) only at street level, and never two of one mesh (a turned
+                        // bench's slats have overlapping bounds at one top).
+                        if (a.island && (a.bottom > 0.15f || b.island && a.renderer == b.renderer) || b.island && b.bottom > 0.15f) continue;
+                        // Each pair once: in the cell of the low corner of their common box.
+                        float lx = Mathf.Max(a.min.x, b.min.x), lz = Mathf.Max(a.min.y, b.min.y);
+                        if (Mathf.FloorToInt(lx / FlatCell) != cx || Mathf.FloorToInt(lz / FlatCell) != cz) continue;
+                        float area = OverlapArea(a, b);
+                        if (area <= MinOverlap) continue;
+                        float hx = (lx + Mathf.Min(a.max.x, b.max.x)) * 0.5f, hz = (lz + Mathf.Min(a.max.y, b.max.y)) * 0.5f;
+                        string text = Describe(a) + " and " + Describe(b) + ": " + F(area) + " m2 at " + P(new Vector3(hx, 0f, hz)) +
+                                      ", tops " + a.top.ToString("0.0000", Inv) + " / " + b.top.ToString("0.0000", Inv);
+                        if (SameLook(a.material, b.material))
+                        {
+                            coplanarSame++;
+                            dump?.Append("SAME ").Append(text).Append('\n');
+                            continue;
+                        }
+                        pairs++;
+                        if (lines++ < MaxLines) Report("COPLANAR", text);
+                        else counts["COPLANAR"] = counts.TryGetValue("COPLANAR", out int n) ? n + 1 : 1;
+                    }
+                }
+            }
+            if (lines > MaxLines) { failures += lines - MaxLines; WriteLine("COPLANAR ... " + (lines - MaxLines) + " more pairs not listed"); }
+            // The mesh grounds (no box): a flat whose top lies on one at two or more sample points.
+            var hits = new RaycastHit[16];
+            int sampled = 0;
+            var seen = new HashSet<string>();
+            foreach (Flat f in flats)
+            {
+                if (!f.horizontal || f.island || f.Area < 1f) continue;
+                int nu = Mathf.Clamp(Mathf.CeilToInt(f.hu), 2, 8), nv = Mathf.Clamp(Mathf.CeilToInt(f.hv), 2, 8);
+                var on = new Dictionary<Collider, int>();
+                for (int i = 0; i < nu; i++)
+                    for (int j = 0; j < nv; j++)
+                    {
+                        Vector2 p = f.c + f.u * (f.hu * 0.9f * (2f * (i + 0.5f) / nu - 1f)) + f.v * (f.hv * 0.9f * (2f * (j + 0.5f) / nv - 1f));
+                        sampled++;
+                        int n = Physics.RaycastNonAlloc(new Vector3(p.x, f.top + 0.05f, p.y), Vector3.down, hits, 0.1f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                        for (int k = 0; k < n; k++)
+                        {
+                            Collider c = hits[k].collider;
+                            if (!(c is MeshCollider) && !(c is TerrainCollider)) continue;
+                            if (c.gameObject == f.renderer.gameObject || Mathf.Abs(hits[k].point.y - f.top) >= CoplanarTolerance) continue;
+                            on[c] = on.TryGetValue(c, out int m) ? m + 1 : 1;
+                        }
+                    }
+                foreach (KeyValuePair<Collider, int> pair in on)
+                {
+                    if (pair.Value < 2) continue;
+                    Renderer other = pair.Key.GetComponent<Renderer>();
+                    if (other != null && SameLook(other.sharedMaterial, f.material)) { coplanarSame++; continue; }
+                    string key = f.name + "|" + pair.Key.name;
+                    if (!seen.Add(key)) continue;
+                    pairs++;
+                    Report("COPLANAR", Describe(f) + " lies on the mesh ground " + Path(pair.Key.transform) + " [" + (other != null && other.sharedMaterial != null ? other.sharedMaterial.name : "no renderer") +
+                                       "] at " + pair.Value + " of " + (nu * nv) + " sample points, top " + f.top.ToString("0.0000", Inv));
+                }
+            }
+            WriteLine("# COPLANAR: " + flats.Count + " street-level flats (" + flatsBatched + " static-batched boxes" + (questSources > 0 ? ", " + questSources + " Quest-merged sources read in place" : "") +
+                      "), " + overlaysSkipped + " transparent overlays skipped, " + mergedSkipped + " merged renderers skipped; " + pairs + " coplanar pairs of different looks, " +
+                      coplanarSame + " of one world-mapped or untextured material (drawn the same, not counted); " + sampled + " points sampled against the mesh grounds");
+        }
+
+        // ORPHAN: words that make a flat piece part of the ground (by its name) and materials that make it a prop.
+        private static readonly string[] GroundWords =
+        {
+            "Asphalt", "Road", "Lane", "Parking", "Lot", "Stall", "Aisle", "Sidewalk", "Plaza", "Apron", "Paving", "Paver", "Ramp", "Walk",
+            "Path", "Track", "Kerb", "Curb", "Ground", "Lawn", "Grass", "Verge", "Sand", "Court", "Surface", "Line", "Dash", "Stripe",
+            "Arrow", "Marking", "Joint", "Field", "Crossing", "Tactile", "Bed", "Soil", "Gutter", "Sea", "Water", "Promenade", "Driveway"
+        };
+        private static readonly string[] DetailWords = { "Grate", "Drain", "Manhole", "Gully", "Hatch", "Cover" };
+        private static readonly string[] PropMaterialWords =
+        {
+            "Metal", "Wood", "Bench", "Glass", "Chrome", "Gold", "Brass", "Champagne", "Plastic", "Fabric", "Leather", "Luminaire", "Steel",
+            "Timber", "Plank", "Oak", "Props_"
+        };
+
+        private static bool Has(string text, string[] words)
+        {
+            foreach (string w in words) if (text.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        /// <summary>The top of the ground under a piece: the ground colliders (mesh grounds, or named as ground: not a
+        /// mover, a lounger or a bench, not its own) and the ground flats whose plan holds its centre, at or below its
+        /// bottom (+5 mm). NaN when there is nothing.</summary>
+        private float GroundUnder(Flat piece, RaycastHit[] hits)
+        {
+            float ground = float.NaN;
+            Vector3 from = new Vector3(piece.c.x, piece.bottom + 0.3f, piece.c.y);
+            int n = Physics.RaycastNonAlloc(from, Vector3.down, hits, 2.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                Collider c = hits[i].collider;
+                if (c.gameObject == piece.renderer.gameObject || TestDriveLaneGuard.IsMover(c)) continue;
+                if (!(c is MeshCollider) && !(c is TerrainCollider) && !Has(c.name, GroundWords)) continue;   // a lounger, a bench: not ground
+                float y = hits[i].point.y;
+                if (y <= piece.bottom + 0.005f && (float.IsNaN(ground) || y > ground)) ground = y;
+            }
+            if (flatGrid.TryGetValue(CellKey(Mathf.FloorToInt(piece.c.x / FlatCell), Mathf.FloorToInt(piece.c.y / FlatCell)), out List<int> list))
+                foreach (int k in list)
+                {
+                    Flat f = flats[k];
+                    if (f == piece || !f.horizontal || f.renderer == piece.renderer && !piece.island || !Has(f.renderer.name, GroundWords)) continue;
+                    if (f.top > piece.bottom + 0.005f || !Contains(f, piece.c, 0f)) continue;
+                    if (float.IsNaN(ground) || f.top > ground) ground = f.top;
+                }
+            return ground;
+        }
+
+        /// <summary>
+        /// ORPHAN: a flat piece (box or mesh island up to 12 cm thick, 0.2-60 m2, longest side 0.6 m or more) lying on
+        /// the ground (its top at most 15 cm above what is under it) that is not ground: a prop material (wood, metal,
+        /// glass...) on anything but a drain or manhole, or a name that is no ground surface or marking. A drain or
+        /// manhole floating more than 2 cm above the ground is an orphan too.
+        /// </summary>
+        private void Orphans()
+        {
+            var pieces = new List<Flat>();
+            int islands = 0;
+            foreach (Flat f in flats)
+            {
+                if (f.island) islands++;
+                if (f.Thickness <= 0.12f && f.Area <= 60f) pieces.Add(f);
+            }
+            var hits = new RaycastHit[32];
+            int candidates = 0, lines = 0;
+            foreach (Flat p in pieces)
+            {
+                if (p.Area < 0.2f || 2f * Mathf.Max(p.hu, p.hv) < 0.6f) continue;
+                float ground = GroundUnder(p, hits);
+                if (float.IsNaN(ground)) ground = 0f;
+                if (p.top > ground + 0.15f || p.bottom < ground - 0.08f) continue;
+                candidates++;
+                string name = p.renderer.name;
+                bool detail = Has(name, DetailWords), prop = Has(p.materialName, PropMaterialWords), groundName = Has(name, GroundWords);
+                string why = null;
+                if (detail) { if (p.bottom > ground + 0.02f) why = "floats " + F((p.bottom - ground) * 100f) + " cm above the ground"; }
+                else if (prop) why = "a flat " + p.materialName + " piece lying on the ground";
+                else if (!groundName) why = "a flat piece lying on the ground that is no ground surface or marking";
+                dump?.Append(why == null ? "PIECE ok " : "PIECE ORPHAN ").Append(Describe(p)).Append(" at ").Append(P(new Vector3(p.c.x, 0f, p.c.y)))
+                     .Append(" size ").Append(F(2f * p.hu)).Append(" x ").Append(F(2f * p.hv)).Append(" top ").Append(p.top.ToString("0.000", Inv))
+                     .Append(" ground ").Append(ground.ToString("0.000", Inv)).Append('\n');
+                if (why == null) continue;
+                if (lines++ < MaxLines)
+                    Report("ORPHAN", Describe(p) + " " + F(2f * p.hu) + " x " + F(2f * p.hv) + " m at " + P(new Vector3(p.c.x, 0f, p.c.y)) + ", top " +
+                                     p.top.ToString("0.000", Inv) + " over ground " + ground.ToString("0.000", Inv) + ": " + why);
+                else { failures++; counts["ORPHAN"] = counts.TryGetValue("ORPHAN", out int n) ? n + 1 : 1; }
+            }
+            if (lines > MaxLines) WriteLine("ORPHAN ... " + (lines - MaxLines) + " more not listed");
+            WriteLine("# ORPHAN: " + pieces.Count + " flat pieces (" + islands + " flat islands of " + islandsSeen + " in " + meshPieces.Count + " meshes), " + candidates + " lying on the ground checked");
+        }
+
+        /// <summary>The connected parts of a mesh (triangles sharing a vertex or a position, to the millimetre), per
+        /// material slot, as flats with their world bounds.</summary>
+        private static List<Flat> Islands(MeshRenderer r)
+        {
+            var result = new List<Flat>();
+            Mesh mesh = r.GetComponent<MeshFilter>().sharedMesh;
+            Vector3[] local = mesh.vertices;
+            Matrix4x4 m = r.transform.localToWorldMatrix;
+            var world = new Vector3[local.Length];
+            for (int i = 0; i < local.Length; i++) world[i] = m.MultiplyPoint3x4(local[i]);
+            var parent = new int[local.Length];
+            for (int i = 0; i < parent.Length; i++) parent[i] = i;
+            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            void Union(int a, int b) { a = Find(a); b = Find(b); if (a != b) parent[a] = b; }
+            var byPosition = new Dictionary<(int, int, int), int>();
+            for (int i = 0; i < world.Length; i++)
+            {
+                var key = (Mathf.RoundToInt(world[i].x * 1000f), Mathf.RoundToInt(world[i].y * 1000f), Mathf.RoundToInt(world[i].z * 1000f));
+                if (byPosition.TryGetValue(key, out int other)) Union(i, other);
+                else byPosition[key] = i;
+            }
+            for (int sub = 0; sub < mesh.subMeshCount; sub++)
+            {
+                int[] tris = mesh.GetTriangles(sub);
+                for (int t = 0; t + 2 < tris.Length; t += 3) { Union(tris[t], tris[t + 1]); Union(tris[t], tris[t + 2]); }
+            }
+            for (int sub = 0; sub < mesh.subMeshCount; sub++)
+            {
+                int[] tris = mesh.GetTriangles(sub);
+                var boxes = new Dictionary<int, Bounds>();
+                foreach (int v in tris)
+                {
+                    int root = Find(v);
+                    if (boxes.TryGetValue(root, out Bounds b)) { b.Encapsulate(world[v]); boxes[root] = b; }
+                    else boxes[root] = new Bounds(world[v], Vector3.zero);
+                }
+                foreach (Bounds b in boxes.Values)
+                {
+                    if (b.min.y > 0.6f) continue;
+                    var f = new Flat
+                    {
+                        renderer = r, island = true, horizontal = b.size.y <= 0.12f, top = b.max.y, bottom = b.min.y,
+                        c = new Vector2(b.center.x, b.center.z), u = Vector2.right, v = Vector2.up, hu = b.extents.x, hv = b.extents.z
+                    };
+                    if (f.hu < 1e-4f || f.hv < 1e-4f) continue;
+                    Finish(f, r, sub);
+                    result.Add(f);
+                }
+            }
+            return result;
+        }
+
+        private void WriteDump()
+        {
+            if (dump == null) return;
+            var all = new StringBuilder();
+            foreach (Flat f in flats)
+                all.Append("FLAT ").Append(Describe(f)).Append(" c ").Append(P(new Vector3(f.c.x, 0f, f.c.y))).Append(" size ").Append(F(2f * f.hu)).Append(" x ")
+                   .Append(F(2f * f.hv)).Append(" top ").Append(f.top.ToString("0.0000", Inv)).Append(" bottom ").Append(f.bottom.ToString("0.0000", Inv))
+                   .Append(f.horizontal ? "" : " tilted").Append(f.axisAligned ? "" : " rotated").Append('\n');
+            all.Append(dump);
+            File.WriteAllText(System.IO.Path.Combine(Output, "ground_surfaces.txt"), all.ToString());
+            WriteLine("# DUMP " + System.IO.Path.Combine(Output, "ground_surfaces.txt"));
+        }
+
+        // ------------------------------------------------------------------ SHOTS
+
+        /// <summary>
+        /// AAC_SHOTS='name=x,y,z>x,y,z[@fov];...': a camera copied from the main one rendered at 1920 x 1080 (4x MSAA)
+        /// from each position towards each target, written to OUT/shots/name.png.
+        /// </summary>
+        private IEnumerator Shots()
+        {
+            string spec = Environment.GetEnvironmentVariable("AAC_SHOTS");
+            if (string.IsNullOrWhiteSpace(spec)) yield break;
+            Camera main = Camera.main;
+            if (main == null)
+                foreach (Camera c in Object.FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    if (c.enabled && c.targetTexture == null && (main == null || c.depth > main.depth)) main = c;
+            var go = new GameObject("Road Audit Shot Camera");
+            Camera cam = go.AddComponent<Camera>();
+            if (main != null) cam.CopyFrom(main);
+            UniversalAdditionalCameraData data = cam.GetUniversalAdditionalCameraData();
+            UniversalAdditionalCameraData source = main != null ? main.GetUniversalAdditionalCameraData() : null;
+            if (data != null && source != null)
+            {
+                data.renderPostProcessing = source.renderPostProcessing;
+                data.antialiasing = source.antialiasing;
+                data.renderShadows = source.renderShadows;
+            }
+            cam.enabled = false;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = Mathf.Max(cam.farClipPlane, 1500f);
+            const int width = 1920, height = 1080;
+            var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4, name = "Road Audit Shot" };
+            target.Create();
+            string folder = System.IO.Path.Combine(Output, "shots");
+            Directory.CreateDirectory(folder);
+            foreach (string item in spec.Split(';'))
+            {
+                string s = item.Trim();
+                if (s.Length == 0) continue;
+                try
+                {
+                    int eq = s.IndexOf('='), gt = s.IndexOf('>'), at = s.IndexOf('@');
+                    string name = s.Substring(0, eq).Trim();
+                    Vector3 p = V3(s.Substring(eq + 1, gt - eq - 1));
+                    Vector3 look = V3(at > 0 ? s.Substring(gt + 1, at - gt - 1) : s.Substring(gt + 1));
+                    cam.fieldOfView = at > 0 ? float.Parse(s.Substring(at + 1), Inv) : 60f;
+                    go.transform.SetPositionAndRotation(p, Quaternion.LookRotation(look - p, Vector3.up));
+                    cam.targetTexture = target;
+                    cam.aspect = (float)width / height;
+                    cam.Render();
+                    cam.targetTexture = null;
+                    RenderTexture previous = RenderTexture.active;
+                    RenderTexture.active = target;
+                    var image = new Texture2D(width, height, TextureFormat.RGB24, false);
+                    image.ReadPixels(new Rect(0f, 0f, width, height), 0, 0, false);
+                    image.Apply(false);
+                    RenderTexture.active = previous;
+                    string file = System.IO.Path.Combine(folder, name + ".png");
+                    File.WriteAllBytes(file, image.EncodeToPNG());
+                    Object.Destroy(image);
+                    WriteLine("# SHOT " + file + " from " + P(p) + " y " + F(p.y) + " towards " + P(look) + " y " + F(look.y));
+                }
+                catch (Exception exception)
+                {
+                    WriteLine("NOTE shot '" + s + "' failed: " + Clean(exception.Message));
+                }
+                yield return null;
+            }
+            target.Release();
+            Object.Destroy(target);
+            Object.Destroy(go);
+        }
+
+        private static Vector3 V3(string text)
+        {
+            string[] p = text.Split(',');
+            return new Vector3(float.Parse(p[0], Inv), float.Parse(p[1], Inv), float.Parse(p[2], Inv));
+        }
 
         // ------------------------------------------------------------------ HOLE
 

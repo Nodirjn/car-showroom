@@ -95,3 +95,68 @@ public struct TestDriveCarBuildInfo
     /// <summary>The lower body collider (crush-aware) and the cabin collider (the safety cell, never shrunk).</summary>
     public BoxCollider BodyBox, CabinBox;
 }
+
+// ------------------------------------------------------------------ structure (the crash lattice, TestDriveLattice)
+
+/// <summary>Regions of a car's structure, in the car's own left and right (car space: nose +Z, left -X).
+/// Nose = ahead of the firewall, Tail = behind the rear axle, Core = the lower body between them (below the belt),
+/// Cabin = the greenhouse above the belt, Roof = the roof skin.</summary>
+public enum TestDriveRegion : byte { NoseLeft, NoseRight, Core, TailLeft, TailRight, Cabin, Roof }
+
+/// <summary>Structural member classes of the crash lattice. Index conventions in <see cref="TestDriveStructureEvent.Index"/>.</summary>
+public enum TestDriveMember : byte
+{
+    CrashBox, FrontRail, RearRail, Apron, Frame, Sill, APillar, BPillar, CPillar, RoofRail, DoorBeam, Body, BonnetSheet,
+    BootSheet, BumperCover, BonnetHinge, BonnetLatch, BootLatch, DoorHinge, DoorLatch, BumperClip, SuspensionArm, EngineMount,
+    GapStrut
+}
+
+/// <summary>A structural member yielded further or broke. Index: door 0-3 (FL, FR, RL, RR), wheel 0-3 (FL, FR, RL, RR),
+/// the side 0 left / 1 right for rails, pillars and sills, or the clip or mount number (front bumper clips 0-7, rear 8-15).</summary>
+public struct TestDriveStructureEvent
+{
+    public Transform Car;
+    public TestDriveMember Member;
+    public int Index;
+    public bool Broken;
+    /// <summary>The member's largest beam strain |l / rest0 - 1|.</summary>
+    public float Strain;
+    /// <summary>Car-space point on the member (rest position of its first beam's midpoint).</summary>
+    public Vector3 CarPoint;
+}
+
+/// <summary>Structure events from the crash lattice, raised on the main thread after a lattice step is published.
+/// Listeners must not allocate and must not throw.</summary>
+public static class TestDriveStructureBus
+{
+    public static event Action<TestDriveStructureEvent> Changed;
+
+    public static void Raise(TestDriveStructureEvent e) => Changed?.Invoke(e);
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => Changed = null;
+}
+
+/// <summary>One obstacle the crash lattice saw in its last step, in car space.</summary>
+public struct TestDriveObstacle
+{
+    public const byte Box = 0, Capsule = 1, Sphere = 2, Plane = 3;
+
+    /// <summary><see cref="Box"/>, <see cref="Capsule"/>, <see cref="Sphere"/> or <see cref="Plane"/>.</summary>
+    public byte Kind;
+    /// <summary>Narrower than 0.6 m across the impact (a pole, a bumper edge).</summary>
+    public bool Narrow;
+    /// <summary>True for the road plane under the car.</summary>
+    public bool Ground;
+    /// <summary>Box and sphere centre; capsule centre; a point on a plane.</summary>
+    public Unity.Mathematics.float3 Centre;
+    /// <summary>Box: unit axes as columns. Capsule: c1 is the unit axis. Plane: c1 is the unit normal, pointing out of the obstacle.</summary>
+    public Unity.Mathematics.float3x3 Axes;
+    /// <summary>Box half extents; capsule: y is the half length of its segment.</summary>
+    public Unity.Mathematics.float3 HalfExtents;
+    public float Radius;
+    /// <summary>Instance ID of the other car's root Transform when the obstacle is a car's body, else 0 (an unmanaged
+    /// stand-in for the Transform, so the struct can live in a NativeArray; <see cref="TestDriveLattice.ObstacleCar"/>
+    /// returns the Transform).</summary>
+    public int OtherCar;
+}

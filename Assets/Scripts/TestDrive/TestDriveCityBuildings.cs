@@ -9,7 +9,8 @@ using Debug = UnityEngine.Debug;
 ///   looks the window material up by name, so the generated blocks' windows get it as well. Also the defaults of the
 ///   shader globals the windows read (_TestDriveDaylight 1, _TestDriveWindowLit 0.12; TestDriveDayNight drives them
 ///   afterwards).
-/// - PreBatch: <see cref="TestDriveFacadeKit.Decorate"/> (sills, heads, jambs, cornices, parapets, gravel roofs, rooftop
+/// - PreBatch: <see cref="TestDriveKitFacades.Build"/> (the Poly Haven kit modules on the KitApartment and KitBrick street
+///   faces), then <see cref="TestDriveFacadeKit.Decorate"/> (sills, heads, jambs, cornices, parapets, gravel roofs, rooftop
 ///   plant, balconies, and the panes rebuilt with their exact room data).
 /// - Installed: <see cref="TestDriveGrassTufts"/> along the verges, trunks and park kerbs.
 /// Logs the time the whole city took to load and this part's share of it.
@@ -95,7 +96,9 @@ public static class TestDriveCityBuildings
     private static void OnPreBatch(Transform root)
     {
         var own = Stopwatch.StartNew();
+        TestDriveKitFacades.Build(root);
         TestDriveFacadeKit.Decorate(root);
+        TestDriveKitFacades.Audit();
         own.Stop();
         ownMs += own.Elapsed.TotalMilliseconds;
     }
@@ -109,7 +112,7 @@ public static class TestDriveCityBuildings
         CityLoadMs = cityClock != null ? cityClock.Elapsed.TotalMilliseconds : 0;
         double rest = CityLoadMs - ownMs;
         Debug.Log("[Test Drive] Buildings: city load " + CityLoadMs.ToString("0") + " ms, of which buildings " + ownMs.ToString("0") + " ms (facade kit "
-                  + TestDriveFacadeKit.LastMs.ToString("0") + " ms, grass " + TestDriveGrassTufts.LastMs.ToString("0") + " ms) = +"
+                  + TestDriveFacadeKit.LastMs.ToString("0") + " ms, kit facades " + TestDriveKitFacades.LastMs.ToString("0") + " ms, grass " + TestDriveGrassTufts.LastMs.ToString("0") + " ms) = +"
                   + (rest > 1 ? (100.0 * ownMs / rest).ToString("0") : "?") + " % on the rest of the city.");
     }
 }

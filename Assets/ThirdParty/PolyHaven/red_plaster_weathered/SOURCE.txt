@@ -1,0 +1,6 @@
+Source: https://polyhaven.com/a/red_plaster_weathered (files: https://api.polyhaven.com/files/red_plaster_weathered)
+License: CC0 1.0 Universal (public domain dedication), https://polyhaven.com/license
+Downloaded via the Poly Haven public API (dl.polyhaven.org) on 2026-12-07.
+Files: red_plaster_weathered_diff_2k.jpg, red_plaster_weathered_nor_gl_2k.jpg, red_plaster_weathered_mask_1k.png
+Changes: red_plaster_weathered_mask_1k.png packs metallic (R), ambient occlusion (G), 0 (B) and smoothness (A = 1 - roughness) from the 1k ARM map for URP Lit; the ARM map itself is not included.
+Poly Haven preview renders are NOT included.

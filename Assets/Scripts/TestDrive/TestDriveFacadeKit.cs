@@ -39,7 +39,7 @@ public static class TestDriveFacadeKit
 
     private static Material trim, gravel, metal, glass, window;
     private static bool quest;
-    private static int sills, heads, jambs, units, overruns, tanks, masts, supports;
+    private static int sills, heads, jambs, units, overruns, tanks, masts, supports, underSkin;
     private static readonly Dictionary<string, long> trianglesByMaterial = new Dictionary<string, long>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -221,7 +221,7 @@ public static class TestDriveFacadeKit
         var clock = Stopwatch.StartNew();
         quest = TestDriveCity.IsQuest;
         Materials();
-        sills = heads = jambs = units = overruns = tanks = masts = supports = 0;
+        sills = heads = jambs = units = overruns = tanks = masts = supports = underSkin = 0;
         int sceneBuildings = 0, newBuildings = 0;
         int panesBefore = Panes, renderersBefore = Renderers;
 
@@ -275,7 +275,7 @@ public static class TestDriveFacadeKit
         foreach (KeyValuePair<string, long> pair in trianglesByMaterial)
             byMaterial.Append(byMaterial.Length > 0 ? ", " : "").Append(pair.Key).Append(' ').Append(pair.Value);
         Debug.Log("[Test Drive] Facade kit (" + (quest ? "Quest" : "PC") + "): " + sceneBuildings + " scene and " + newBuildings + " new buildings, "
-                  + (Panes - panesBefore) + " panes rebuilt, " + sills + " sills, " + heads + " heads, " + jambs + " jambs, " + Balconies + " balconies, "
+                  + (Panes - panesBefore) + " panes rebuilt (" + underSkin + " under kit facades left to the kit), " + sills + " sills, " + heads + " heads, " + jambs + " jambs, " + Balconies + " balconies, "
                   + units + " AC units, " + overruns + " overruns, " + tanks + " tanks, " + masts + " masts, " + supports + " supports; "
                   + (Renderers - renderersBefore) + " renderers, " + Triangles + " triangles (" + byMaterial + "), " + LastMs.ToString("0") + " ms.");
     }
@@ -301,6 +301,9 @@ public static class TestDriveFacadeKit
         float width = ms.x, depth = ms.z, top = mc.y + ms.y * 0.5f;
         if (width < 4f || depth < 4f || top < 3f) return false;
         Matrix4x4 toLocal = b.worldToLocalMatrix;
+        // Kit facade modules on the street face (TestDriveKitFacades): no sills, heads, jambs, balconies or cornice
+        // there, and the parapet ring loses its front segment (the kit crown and its backing replace it).
+        TestDriveKitFacades.Skinned.TryGetValue(b, out TestDriveKitFacades.Skin skin);
         var kit = new Kit { toOut = toOut };
         Vector3 wp = b.position;
         var random = new System.Random(Hash(Mathf.RoundToInt(wp.x * 10f), Mathf.RoundToInt(wp.z * 10f), 7));
@@ -363,6 +366,9 @@ public static class TestDriveFacadeKit
             Vector3 onWall = p.centre - n * (Vector3.Dot(p.centre, n) - p.wall);
             bool curtain = p.height > 2.2f;
             float bottom = p.centre.y - p.height * 0.5f, topY = p.centre.y + p.height * 0.5f;
+            bool skinnedFace = skin != null && n.z > 0.5f && p.centre.y > skin.y0 - 0.1f;
+            // Under the kit skin: the kit draws its own panes there (no second pane, no sill, head or jambs).
+            if (skinnedFace) { underSkin++; continue; }
 
             // The pane, rebuilt with its room data: front and the four thin sides (the back is in the wall).
             if (panePart != null)
@@ -375,7 +381,7 @@ public static class TestDriveFacadeKit
                 Box(panePart, m, p.centre, p.size, All & ~Bit(-n) & ~Bit(n));
                 Panes++;
             }
-            if (curtain) continue;
+            if (curtain || skinnedFace) continue;
 
             // Sill: 6 cm thick, 5 cm wider than the window each side, from 4 cm inside the wall to 14 cm in front of
             // the glass (TestDriveCity's glass stands 8.5 cm proud of the wall, so the sill is 0.265 m deep).
@@ -404,18 +410,22 @@ public static class TestDriveFacadeKit
         }
 
         // ---- cornice, parapet, coping, roof
-        Box(trimPart, m, new Vector3(mc.x, top - 0.11f, mc.z), new Vector3(width + 0.7f, 0.22f, depth + 0.7f));
-        Box(trimPart, m, new Vector3(mc.x, top - 0.37f, mc.z), new Vector3(width + 0.35f, 0.30f, depth + 0.35f), All & ~PY);
+        if (skin == null)
+        {
+            Box(trimPart, m, new Vector3(mc.x, top - 0.11f, mc.z), new Vector3(width + 0.7f, 0.22f, depth + 0.7f));
+            Box(trimPart, m, new Vector3(mc.x, top - 0.37f, mc.z), new Vector3(width + 0.35f, 0.30f, depth + 0.35f), All & ~PY);
+        }
         Transform parapet = b.Find("Roof Parapet");
         if (parapet != null && parapet.GetComponent<Renderer>() != null) parapet.GetComponent<Renderer>().enabled = false;   // its collider stays
-        const float ring = 0.25f, ringHigh = 0.9f;
+        const float ring = 0.25f;
+        float ringHigh = skin != null ? Mathf.Max(0.3f, skin.parapet - 0.03f) : 0.9f;
         float ringY = top + ringHigh * 0.5f;
-        Box(wallPart, m, new Vector3(mc.x, ringY, mc.z + depth * 0.5f - ring * 0.5f), new Vector3(width, ringHigh, ring), All & ~NY);
+        if (skin == null) Box(wallPart, m, new Vector3(mc.x, ringY, mc.z + depth * 0.5f - ring * 0.5f), new Vector3(width, ringHigh, ring), All & ~NY);
         Box(wallPart, m, new Vector3(mc.x, ringY, mc.z - depth * 0.5f + ring * 0.5f), new Vector3(width, ringHigh, ring), All & ~NY);
         Box(wallPart, m, new Vector3(mc.x + width * 0.5f - ring * 0.5f, ringY, mc.z), new Vector3(ring, ringHigh, depth - 2f * ring), All & ~NY & ~PZ & ~NZ);
         Box(wallPart, m, new Vector3(mc.x - width * 0.5f + ring * 0.5f, ringY, mc.z), new Vector3(ring, ringHigh, depth - 2f * ring), All & ~NY & ~PZ & ~NZ);
         float copeY = top + ringHigh + 0.03f, cope = ring + 0.08f;
-        Box(trimPart, m, new Vector3(mc.x, copeY, mc.z + depth * 0.5f - ring * 0.5f), new Vector3(width + 0.08f, 0.06f, cope), All & ~NY);
+        if (skin == null) Box(trimPart, m, new Vector3(mc.x, copeY, mc.z + depth * 0.5f - ring * 0.5f), new Vector3(width + 0.08f, 0.06f, cope), All & ~NY);
         Box(trimPart, m, new Vector3(mc.x, copeY, mc.z - depth * 0.5f + ring * 0.5f), new Vector3(width + 0.08f, 0.06f, cope), All & ~NY);
         Box(trimPart, m, new Vector3(mc.x + width * 0.5f - ring * 0.5f, copeY, mc.z), new Vector3(cope, 0.06f, depth - 2f * ring - 0.08f), All & ~NY & ~PZ & ~NZ);
         Box(trimPart, m, new Vector3(mc.x - width * 0.5f + ring * 0.5f, copeY, mc.z), new Vector3(cope, 0.06f, depth - 2f * ring - 0.08f), All & ~NY & ~PZ & ~NZ);
@@ -489,7 +499,7 @@ public static class TestDriveFacadeKit
         }
 
         // ---- balconies on the generated homes and shops (not offices)
-        if (generated && kind != "office" && random.NextDouble() < 0.4) Balconies += AddBalconies(kit, panes, top, floorsFromRows, random);
+        if (generated && skin == null && kind != "office" && random.NextDouble() < 0.4) Balconies += AddBalconies(kit, panes, top, floorsFromRows, random);
 
         // ---- the meshes
         int made = Emit(kit, b, parent, generated);

@@ -26,6 +26,10 @@ public sealed class TestDriveAudio : MonoBehaviour
     private float rpmSmooth, loadSmooth, speedSmooth, slipSmooth, hornEnv;
     private float starterT = -1f, stopT = -1f, doorOpenT = -1f, doorCloseT = -1f, shiftT = -1f, clickT = -1f;
     private float bandSqueal1, bandSqueal2, lowWind, lowRoad, lowOut;
+    // Tyre squeal: a tonal howl (the tread's stick-slip) with a wandering pitch and chatter, over a noise band.
+    private double squealPhase;
+    private float squealWander, squealChatter, squealRumble;
+    private readonly Biquad squealBand = new Biquad();
     private uint rng = 2463534242u;
 
     // Engine model state (audio thread).
@@ -98,8 +102,9 @@ public sealed class TestDriveAudio : MonoBehaviour
         }
     }
 
+    /// <summary>The car's state each frame; <paramref name="tyreSqueal"/> 0..1 drives the tyre squeal.</summary>
     public void SetState(TestDriveCarProfile profile, bool isRunning, bool isStarting, float engineRpm, float throttle,
-        float speedMetres, float wheelSlip, bool hornPressed)
+        float speedMetres, float tyreSqueal, bool hornPressed)
     {
         running = isRunning;
         electric = profile.IsElectric;
@@ -110,7 +115,7 @@ public sealed class TestDriveAudio : MonoBehaviour
         rpm = engineRpm;
         load = throttle;
         speed = speedMetres;
-        slip = wheelSlip;
+        slip = tyreSqueal;
         horn = hornPressed;
     }
 
@@ -167,6 +172,7 @@ public sealed class TestDriveAudio : MonoBehaviour
         honk.Bandpass((four ? 420f : 330f) + 160f * rpmFraction, 2.2f, rate);
         whistle.Bandpass(2600f + 5200f * boost, 9f, rate);
         hiss.Bandpass(3200f, 0.9f, rate);
+        squealBand.Bandpass(1050f + 300f * slipSmooth, 6f, rate);
         int pipeLengthA = Mathf.Clamp((int)(rate / (four ? 172.0 : 148.0)), 8, pipeA.Length - 1);
         int pipeLengthB = Mathf.Clamp((int)(rate / (four ? 263.0 : 221.0)), 8, pipeB.Length - 1);
         // A quick lift of the pedal at high boost opens the blow-off valve.
@@ -297,13 +303,27 @@ public sealed class TestDriveAudio : MonoBehaviour
             sample += OnePole(ref lowRoad, Noise(), 180f + 260f * roadLevel, rate) * 0.09f * roadLevel;
             float windLevel = Mathf.Clamp01(speedSmooth / 45f);
             sample += OnePole(ref lowWind, Noise(), 500f + 900f * windLevel, rate) * 0.07f * windLevel * windLevel * windGain;
-            float squeal = Mathf.Clamp01((slipSmooth - 0.32f) * 2.2f) * Mathf.Clamp01(speedSmooth / 3f);
+            // Tyre squeal: the level (0..1) comes from the tyre model (TestDriveVehicle.TyreSqueal).
+            float squeal = Mathf.Clamp01(slipSmooth * 1.15f) * Mathf.Clamp01(speedSmooth / 2.5f);
             if (squeal > 0.001f)
             {
                 float n = Noise();
+                // Pitch wanders slowly around 0.9-1.3 kHz and rises with the slip.
+                squealWander += (Noise() * 0.5f - squealWander) * 0.00025f;
+                float pitch = 880f + 380f * squeal + 160f * squealWander;
+                squealPhase += pitch * dt;
+                if (squealPhase > 1.0) squealPhase -= 1.0;
+                float p = (float)squealPhase * 2f * Mathf.PI;
+                float tone = Mathf.Sin(p) + 0.35f * Mathf.Sin(2f * p + 0.7f) + 0.12f * Mathf.Sin(3f * p);
+                // Stick-slip chatter: the howl breaks up at 9-16 Hz.
+                squealChatter += (Noise() - squealChatter) * 0.002f;
+                float chatter = 0.65f + 0.35f * Mathf.Clamp(squealChatter * 3f, -1f, 1f);
+                float band = squealBand.Process(n);
                 float b1 = OnePole(ref bandSqueal1, n, 1400f, rate);
                 float b2 = OnePole(ref bandSqueal2, b1, 900f, rate);
-                sample += (b1 - b2) * 0.9f * squeal;
+                float scrub = OnePole(ref squealRumble, n, 260f, rate);
+                float level = squeal * squeal;
+                sample += (tone * 0.07f * chatter + band * 0.35f + (b1 - b2) * 0.25f) * level + scrub * 0.12f * squeal;
             }
 
             // Horn: two detuned tones, a fifth apart, with a short attack.

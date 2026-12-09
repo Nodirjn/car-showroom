@@ -64,6 +64,23 @@ public sealed class TestDriveFader : MonoBehaviour
         }
     }
 
+    public float Alpha => alpha;
+
+    /// <summary>Moves the black panel towards <paramref name="target"/> alpha at a rate that covers 0..1 in
+    /// <paramref name="seconds"/>; call it every frame (no coroutine). At 0 the panel is hidden again.</summary>
+    public void FadeTo(Transform head, float target, float seconds)
+    {
+        target = Mathf.Clamp01(target);
+        if (Mathf.Abs(alpha - target) < 1e-4f && (target > 0f || canvas == null || !canvas.gameObject.activeSelf)) return;
+        Attach(head);
+        if (!canvas.gameObject.activeSelf) canvas.gameObject.SetActive(true);
+        // Game time (it follows the car's motion; a paused game falls back to real time).
+        float dt = Time.timeScale > 0f ? Time.deltaTime : Time.unscaledDeltaTime;
+        alpha = seconds > 0f ? Mathf.MoveTowards(alpha, target, dt / seconds) : target;
+        black.color = new Color(0f, 0f, 0f, alpha);
+        if (alpha <= 0f) canvas.gameObject.SetActive(false);
+    }
+
     /// <summary>Keeps the panel in front of the current head (the camera can change parents while black).</summary>
     public void Follow(Transform head)
     {

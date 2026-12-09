@@ -22,6 +22,10 @@ using Object = UnityEngine.Object;
 ///   AAC_CAR      profile Key of the car to test-drive (default Tesla; E30, M4, Concept)
 ///   AAC_BEFORE   folder of an earlier run: writes compare/NAME.png (before left, after right) and DIFF lines
 ///   AAC_POSES    comma list of shot prefixes to take, for example 01,07 (default: all)
+///   AAC_SET      'default' (the 20 shots 01..08 by day and night, as before) or 'city' (the city poses 09..16 at
+///                every hour of AAC_HOURS: 8 poses x 4 hours = 32 shots by default)
+///   AAC_HOURS    city set only: comma list of hours (default 13,18.75,20,22, written _day, _golden, _dusk, _night;
+///                any other hour is written h plus the hour with the dot as p, for example h19p5)
 /// The run opens SampleScene, enters Play Mode, starts a test drive of the car through the test drive itself and seats
 /// the visitor; hides pedestrians, cyclists, shoppers and birds, freezes the signals, stages one lead and one oncoming
 /// traffic car and hides the rest; sets the hour (TestDriveDayNight.SetHour, or its backing field) and freezes the clock.
@@ -33,6 +37,9 @@ using Object = UnityEngine.Object;
 /// (see EstimateView), are the numbers to compare. renderTimeMs is the mean wall time of Camera.Render at 1920 x 1080
 /// over 30 frames (renderTimeSource=stopwatch) when UnityStats.renderTime is 0. Then the enabled lights by type, how
 /// many cast shadows, and the playing particle systems.
+/// Every shot also writes 'LUMA shot p5= p50= p95=': percentiles of the linear Rec.709 luminance of the PNG (decoded
+/// from sRGB). City poses: 09 and 13 are seat views (the avenue between the new blocks, Ocean Drive), the others free
+/// cameras with the visitor's car parked at pose A.
 /// Exit code 0 when every requested shot was written, none is black, and no exception was thrown or logged.
 /// </summary>
 public static class TestDriveLookShots
@@ -54,8 +61,11 @@ public static class TestDriveLookShots
     private const string KeyCar = "TestDriveLookShots.Car";
     private const string KeyBefore = "TestDriveLookShots.Before";
     private const string KeyPoses = "TestDriveLookShots.Poses";
+    private const string KeySet = "TestDriveLookShots.Set";
+    private const string KeyHours = "TestDriveLookShots.Hours";
+    private const string DefaultCityHours = "13,18.75,20,22";
     private const int PhaseEntering = 1, PhaseRunning = 2, PhaseLeaving = 3;
-    private const float GlobalTimeout = 1500f, EnterPlayTimeout = 120f, LeaveTimeout = 60f;
+    private const float GlobalTimeout = 1700f, EnterPlayTimeout = 120f, LeaveTimeout = 60f;
     private const int ShotWidth = 1920, ShotHeight = 1080, Supersample = 2, ShotMsaa = 4;
     private const float DayHour = 13f, NightHour = 22f;
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -64,6 +74,9 @@ public static class TestDriveLookShots
     private static readonly string[] PassShots =
         { "01_driver", "02_chase", "03_intersection", "04_street", "05_park", "06_rear_tail", "06_rear_brake", "07_headlights" };
     private static readonly string[] CrashShots = { "08_crash_side", "08_crash_driver" };
+    // The city set (AAC_SET=city), at every hour of AAC_HOURS.
+    private static readonly string[] CityShots =
+        { "09_avenue_seat", "10_facade", "11_shopfront", "12_roofs", "13_ocean_seat", "14_junction_high", "15_vista", "16_north_wide" };
 
     private static Shots runner;
     private static float lastPlayAsk = -100f;
@@ -110,11 +123,17 @@ public static class TestDriveLookShots
                 throw new ArgumentException("AAC_QUALITY is not a whole number: '" + qualityText + "'");
             if (quality < 0 || quality >= QualitySettings.names.Length)
                 throw new ArgumentException("AAC_QUALITY " + quality + " is outside 0.." + (QualitySettings.names.Length - 1));
-            List<string> expected = ExpectedFiles(poses);
+            string set = (Env("AAC_SET") ?? "default").ToLowerInvariant();
+            if (set != "default" && set != "city") throw new ArgumentException("AAC_SET must be 'default' or 'city', not '" + set + "'");
+            string hours = set == "city" ? Env("AAC_HOURS") ?? DefaultCityHours : string.Empty;
+            if (set == "city" && ParseHours(hours).Count == 0) throw new ArgumentException("AAC_HOURS '" + hours + "' holds no hour");
+            List<string> expected = ExpectedFiles(poses, set, hours);
             if (expected.Count == 0) throw new ArgumentException("AAC_POSES '" + poses + "' selects no shot");
 
             SessionState.SetString(KeyOutput, output);
             SessionState.SetString(KeyPoses, poses);
+            SessionState.SetString(KeySet, set);
+            SessionState.SetString(KeyHours, hours);
             SessionState.SetString(KeyCar, carKey);
             SessionState.SetString(KeyBefore, before);
             SessionState.SetInt(KeyQuality, quality);
@@ -132,7 +151,7 @@ public static class TestDriveLookShots
             File.WriteAllText(StatsPath, "# Test drive look shots, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv) +
                                          ", Unity " + Application.unityVersion + ", " + ScenePath + "\n" +
                                          "# car " + carKey + ", quality " + quality + " (" + QualitySettings.names[quality] + "), editor quality before the run " +
-                                         original + " (" + QualitySettings.names[original] + "), poses " + (poses.Length > 0 ? poses : "all") +
+                                         original + " (" + QualitySettings.names[original] + "), set " + set + (set == "city" ? " (hours " + hours + ")" : "") + ", poses " + (poses.Length > 0 ? poses : "all") +
                                          ", before " + (before.Length > 0 ? before : "none") + ", " + expected.Count + " shots\n" +
                                          "# STATS: batches..shadowCasters are render counters ('na' when unavailable, as in batch mode); *Est fields are " +
                                          "counted from the scene for the shot camera (frustum, layers, LOD; main view only); renderTimeMs is the mean " +
@@ -177,9 +196,41 @@ public static class TestDriveLookShots
     private static string StatsPath => Path.Combine(Output, StatsFile);
     private static float Elapsed => (float)(EditorApplication.timeSinceStartup - SessionState.GetFloat(KeyStart, 0f));
 
-    private static List<string> ExpectedFiles(string poses)
+    private static List<float> ParseHours(string hours)
+    {
+        var list = new List<float>();
+        if (string.IsNullOrWhiteSpace(hours)) return list;
+        foreach (string part in hours.Split(',', ';', ' '))
+        {
+            string text = part.Trim();
+            if (text.Length == 0) continue;
+            if (!float.TryParse(text, NumberStyles.Float, Inv, out float h) || h < 0f || h >= 24f)
+                throw new ArgumentException("AAC_HOURS holds '" + text + "', not an hour 0..24");
+            list.Add(h);
+        }
+        return list;
+    }
+
+    /// <summary>The file suffix of a city hour: 13 day, 18.75 golden, 20 dusk, 22 night, else h plus the hour (19.5: h19p5).</summary>
+    private static string HourSuffix(float hour)
+    {
+        if (Mathf.Abs(hour - 13f) < 1e-3f) return "day";
+        if (Mathf.Abs(hour - 18.75f) < 1e-3f) return "golden";
+        if (Mathf.Abs(hour - 20f) < 1e-3f) return "dusk";
+        if (Mathf.Abs(hour - 22f) < 1e-3f) return "night";
+        return "h" + hour.ToString("0.##", Inv).Replace('.', 'p');
+    }
+
+    private static List<string> ExpectedFiles(string poses, string set, string hours)
     {
         var files = new List<string>();
+        if (set == "city")
+        {
+            foreach (float h in ParseHours(hours))
+                foreach (string shot in CityShots)
+                    if (Wanted(shot, poses)) files.Add(shot + "_" + HourSuffix(h) + ".png");
+            return files;
+        }
         foreach (string time in new[] { "day", "night" })
             foreach (string shot in PassShots)
                 if (Wanted(shot, poses)) files.Add(shot + "_" + time + ".png");
@@ -382,6 +433,8 @@ public static class TestDriveLookShots
 
         private readonly string output = Output;
         private readonly string poses = SessionState.GetString(KeyPoses, string.Empty);
+        private readonly string set = SessionState.GetString(KeySet, "default");
+        private readonly string hours = SessionState.GetString(KeyHours, string.Empty);
         private readonly string carKey = SessionState.GetString(KeyCar, "Tesla");
         private readonly string before = SessionState.GetString(KeyBefore, string.Empty);
         private readonly int quality = QualitySettings.GetQualityLevel();
@@ -653,16 +706,24 @@ public static class TestDriveLookShots
             }
             worldWasEnabled = world.enabled;
             WriteLine("seated in " + car.name + " (" + car.Profile.DisplayName + ", half length " + F(car.HalfLength) + " m, half width " +
-                      F(car.HalfWidth) + " m), camera " + view.name + " (field of view " + F(view.fieldOfView) + "), XR " + xr);
+                      F(car.HalfWidth) + " m), camera " + view.name + " (field of view " + F(view.fieldOfView) + ", far plane " +
+                      F(view.farClipPlane) + " m), XR " + xr);
             yield return Wait(1.2f);
 
             Determinism();
             CreateTargets();
             StartCounters();
 
-            yield return Pass("day", DayHour);
-            yield return Pass("night", NightHour);
-            bool side = Wanted(CrashShots[0], poses), driver = Wanted(CrashShots[1], poses);
+            bool city = set == "city";
+            if (city)
+                foreach (float h in ParseHours(hours))
+                    yield return CityPass(HourSuffix(h), h);
+            else
+            {
+                yield return Pass("day", DayHour);
+                yield return Pass("night", NightHour);
+            }
+            bool side = !city && Wanted(CrashShots[0], poses), driver = !city && Wanted(CrashShots[1], poses);
             if (side || driver)
             {
                 // The crash at night, then the same wreck by day (no repair).
@@ -682,7 +743,7 @@ public static class TestDriveLookShots
 
             if (before.Length > 0) yield return Compare();
 
-            List<string> expected = ExpectedFiles(poses);
+            List<string> expected = ExpectedFiles(poses, set, hours);
             int missing = 0;
             foreach (string file in expected)
             {
@@ -727,6 +788,92 @@ public static class TestDriveLookShots
                 yield return Settle();
                 yield return Shot("07_headlights_" + time, HeadlightCamera);
             }
+        }
+
+        // City poses (AAC_SET=city). 09: the avenue's eastbound inner lane between the new blocks; 13: Ocean Drive.
+        private static readonly Vector3 PoseAvenue = new Vector3(165f, 0f, 58.1f), PoseOcean = new Vector3(-40f, 0f, -119.9f);
+        private const float OncomingAhead = 32f, AvenueOncomingZ = 61.9f, OceanOncomingZ = -116.1f;
+
+        /// <summary>The city shots 09..16 at one hour: the free cameras with the car at pose A, then the two seat views.</summary>
+        private IEnumerator CityPass(string suffix, float atHour)
+        {
+            bool any = false;
+            foreach (string shot in CityShots) any |= Wanted(shot, poses);
+            if (!any) yield break;
+            SetHour(atHour);
+            PlaceCar(PoseA, HeadingA);
+            Restage(lead, PoseA + HeadingA * (car.HalfLength + 12.5f), HeadingA);
+            Restage(oncoming, OncomingAt, OncomingHeading);
+            yield return Settle();
+            yield return Wait(2.5f);
+            if (Wanted("10_facade", poses))
+                yield return Shot("10_facade_" + suffix, Fixed(new Vector3(176f, 1.7f, 58f), new Vector3(196f, 9f, 74f)));
+            if (Wanted("11_shopfront", poses))
+                yield return Shot("11_shopfront_" + suffix, Fixed(new Vector3(108f, 1.7f, 39f), new Vector3(124f, 7f, 37f)));
+            if (Wanted("12_roofs", poses))
+                yield return Shot("12_roofs_" + suffix, Fixed(new Vector3(186f, 34f, 34f), new Vector3(226f, 14f, 84f)));
+            if (Wanted("14_junction_high", poses))
+                yield return Shot("14_junction_high_" + suffix, Fixed(new Vector3(84f, 9f, 48f), new Vector3(96f, 0f, 60f)));
+            if (Wanted("15_vista", poses))
+                yield return Shot("15_vista_" + suffix, Fixed(new Vector3(230f, 1.6f, 57.5f), new Vector3(420f, 6f, 60f)));
+            if (Wanted("16_north_wide", poses))
+                yield return Shot("16_north_wide_" + suffix, Fixed(new Vector3(40f, 24f, 40f), new Vector3(130f, 12f, 190f)));
+            if (Wanted("09_avenue_seat", poses))
+            {
+                PlaceCar(PoseAvenue, Vector3.right);
+                Restage(lead, PoseAvenue + Vector3.right * (car.HalfLength + 12.5f), Vector3.right);
+                Restage(oncoming, new Vector3(PoseAvenue.x + OncomingAhead, 0f, AvenueOncomingZ), Vector3.left);
+                yield return Settle();
+                yield return Wait(1f);
+                yield return Shot("09_avenue_seat_" + suffix, null);
+            }
+            if (Wanted("13_ocean_seat", poses))
+            {
+                Vector3 at = OnAsphalt(PoseOcean);
+                PlaceCar(at, Vector3.right);
+                Restage(lead, at + Vector3.right * (car.HalfLength + 12.5f), Vector3.right);
+                Restage(oncoming, new Vector3(at.x + OncomingAhead, 0f, OceanOncomingZ), Vector3.left);
+                yield return Settle();
+                yield return Wait(1f);
+                yield return Shot("13_ocean_seat_" + suffix, null);
+            }
+            WriteLine("city pass " + suffix + " (hour " + F(atHour) + ") done; lead " + Describe(lead) + ", oncoming " + Describe(oncoming));
+        }
+
+        /// <summary>The pose moved along z in 0.5 m steps (up to 2 m either way) until the ground under it is asphalt.</summary>
+        private Vector3 OnAsphalt(Vector3 at)
+        {
+            string first = null;
+            for (int step = 0; step <= 8; step++)
+            {
+                float dz = (step + 1) / 2 * 0.5f * (step % 2 == 1 ? 1f : -1f);
+                Vector3 p = new Vector3(at.x, 0f, at.z + dz);
+                GroundY(p.x, p.z, null, out string what);
+                if (first == null) first = what;
+                if (what.IndexOf("Asphalt", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    WriteLine("ocean seat pose " + V(p) + " on '" + what + "'" + (step > 0 ? " (moved " + F(dz) + " m in z from '" + first + "')" : ""));
+                    return p;
+                }
+            }
+            WriteLine("NOTE ocean seat pose " + V(at) + " found no asphalt within 2 m (ground '" + first + "'); kept");
+            return at;
+        }
+
+        /// <summary>A staged traffic car moved to another pose (its first position is already recorded for Dispose).</summary>
+        private void Restage(Transform t, Vector3 at, Vector3 heading)
+        {
+            if (t == null) return;
+            float offset = Mathf.Clamp(t.position.y - GroundY(t.position.x, t.position.z, t, out _), -0.5f, 1f);
+            at.y = GroundY(at.x, at.z, t, out _) + offset;
+            t.SetPositionAndRotation(at, Quaternion.LookRotation(heading, Vector3.up));
+            Rigidbody body = t.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.position = at;
+                body.rotation = t.rotation;
+            }
+            Physics.SyncTransforms();
         }
 
         private delegate void CameraPose(out Vector3 position, out Vector3 lookAt);
@@ -1180,6 +1327,7 @@ public static class TestDriveLookShots
             double sum = 0;
             for (int i = 0; i < pixels.Length; i++) sum += 0.2126 * pixels[i].r + 0.7152 * pixels[i].g + 0.0722 * pixels[i].b;
             float luminance = (float)(sum / (pixels.Length * 255.0));
+            Luma(file, pixels);
             File.WriteAllBytes(Path.Combine(output, file), image.EncodeToPNG());
             Object.Destroy(image);
             written.Add(file);
@@ -1187,6 +1335,42 @@ public static class TestDriveLookShots
             WriteLine("shot " + file + ": camera " + (freeCamera ? "free" : "seat") + " at " + V(t.position) + " looking " + V(t.forward) +
                       ", field of view " + F(view.fieldOfView) + ", mean luminance " + luminance.ToString("0.0000", Inv));
             if (luminance < 0.01f) Fail("black frame " + file + " (mean luminance " + luminance.ToString("0.0000", Inv) + ")");
+        }
+
+        private static float[] srgbToLinear;
+
+        /// <summary>LUMA line: p5, p50 and p95 of the linear Rec.709 luminance (the PNG's sRGB values decoded).</summary>
+        private static void Luma(string file, Color32[] pixels)
+        {
+            if (srgbToLinear == null)
+            {
+                srgbToLinear = new float[256];
+                for (int i = 0; i < 256; i++)
+                {
+                    float c = i / 255f;
+                    srgbToLinear[i] = c <= 0.04045f ? c / 12.92f : Mathf.Pow((c + 0.055f) / 1.055f, 2.4f);
+                }
+            }
+            const int Bins = 8192;
+            var histogram = new int[Bins];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color32 p = pixels[i];
+                float y = 0.2126f * srgbToLinear[p.r] + 0.7152f * srgbToLinear[p.g] + 0.0722f * srgbToLinear[p.b];
+                histogram[Mathf.Clamp((int)(y * (Bins - 1) + 0.5f), 0, Bins - 1)]++;
+            }
+            float Percentile(float q)
+            {
+                long want = (long)Math.Ceiling(q * pixels.Length), seen = 0;
+                for (int b = 0; b < Bins; b++)
+                {
+                    seen += histogram[b];
+                    if (seen >= want) return b / (float)(Bins - 1);
+                }
+                return 1f;
+            }
+            WriteLine("LUMA " + Path.GetFileNameWithoutExtension(file) + " p5=" + Percentile(0.05f).ToString("0.0000", Inv) + " p50=" +
+                      Percentile(0.5f).ToString("0.0000", Inv) + " p95=" + Percentile(0.95f).ToString("0.0000", Inv));
         }
 
         // Render counters: UnityStats first, then the profiler's render counters. In batch mode both read 0 on every frame
@@ -1295,6 +1479,33 @@ public static class TestDriveLookShots
                       " shadowCastersEst=" + est.ShadowCasters +
                       " lights=" + (directional + point + spot + area) + " directional=" + directional + " point=" + point + " spot=" + spot +
                       " other=" + area + " shadowed=" + shadowed + " particlesPlaying=" + particles);
+            if (est.Parts != null && est.Parts.Count > 0)
+            {
+                var parts = new List<KeyValuePair<string, long[]>>(est.Parts);
+                parts.Sort((a, b) => b.Value[0].CompareTo(a.Value[0]));
+                var line = new StringBuilder("PARTS " + shot);
+                foreach (KeyValuePair<string, long[]> pair in parts)
+                    line.Append(' ').Append(pair.Key.Replace(' ', '_')).Append('=').Append(pair.Value[0].ToString(Inv)).Append('/').Append(pair.Value[1].ToString(Inv));
+                WriteLine(line.ToString());
+            }
+        }
+
+        /// <summary>The part of the city a renderer belongs to, for the PARTS line: the lanterns, the facade kit's
+        /// modules (Aurelle/Kit Lit), the city expansion's top-level groups (New Blocks, Skyline and Backdrop, ...), the
+        /// scene's exterior, or the top-level object.</summary>
+        private static string PartOf(Renderer r, Material material)
+        {
+            if (material != null && material.shader != null && material.shader.name == "Aurelle/Kit Lit") return "kit";
+            Transform t = r.transform;
+            for (Transform a = t; a != null; a = a.parent)
+            {
+                if (a.name.StartsWith("Warm LED Street Lantern", StringComparison.Ordinal)) return "lanterns";
+                Transform parent = a.parent;
+                if (parent == null) return a.name;
+                if (parent.name == "City Expansion") return a.name;
+                if (parent.name == "Exterior Environment") return "Exterior Environment";
+            }
+            return "other";
         }
 
         // ---------------------------------------------------------------- the scene-side estimate
@@ -1303,6 +1514,7 @@ public static class TestDriveLookShots
         {
             public int Renderers, Draws, Batches, ShadowCasters;
             public long Triangles, Vertices;
+            public Dictionary<string, long[]> Parts;   // part -> { triangles, batches }
         }
 
         /// <summary>
@@ -1317,7 +1529,7 @@ public static class TestDriveLookShots
         /// </summary>
         private Estimate EstimateView()
         {
-            var result = new Estimate();
+            var result = new Estimate { Parts = new Dictionary<string, long[]>() };
             Camera cam = view;
             Transform eye = cam.transform;
             Vector3 eyePosition = eye.position;
@@ -1398,16 +1610,22 @@ public static class TestDriveLookShots
                     Material material = materials[slot];
                     if (material == null) continue;
                     result.Draws++;
+                    string part = PartOf(r, material);
+                    if (!result.Parts.TryGetValue(part, out long[] tally)) result.Parts[part] = tally = new long[2];
                     if (r.isPartOfStaticBatch && mesh != null)
                     {
                         long key = ((long)mesh.GetInstanceID() << 32) ^ (uint)material.GetInstanceID();
-                        if (staticGroups.Add(key)) result.Batches++;
+                        if (staticGroups.Add(key)) { result.Batches++; tally[1]++; }
                     }
-                    else result.Batches++;
+                    else { result.Batches++; tally[1]++; }
                     if (subMeshes == 0) continue;
                     // A slot past the last sub-mesh draws the last sub-mesh again.
                     int sub = Mathf.Min(first + slot, subMeshes - 1);
-                    if (mesh.GetTopology(sub) == MeshTopology.Triangles) result.Triangles += (long)(mesh.GetIndexCount(sub) / 3);
+                    if (mesh.GetTopology(sub) == MeshTopology.Triangles)
+                    {
+                        result.Triangles += (long)(mesh.GetIndexCount(sub) / 3);
+                        tally[0] += (long)(mesh.GetIndexCount(sub) / 3);
+                    }
                     result.Vertices += mesh.GetSubMesh(sub).vertexCount;
                 }
             }

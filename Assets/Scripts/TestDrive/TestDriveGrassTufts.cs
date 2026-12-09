@@ -7,12 +7,12 @@ using Debug = UnityEngine.Debug;
 
 /// <summary>
 /// Grass tufts in the test drive city (installed by <see cref="TestDriveCityBuildings"/> once the city is built):
-/// - along both edges of every verge (6.8 m and 9.8 m from a street's centre line) every 0.5 m (1 m on the Quest),
+/// - along both edges of every verge (6.8 m and 9.8 m from a street's centre line) every 0.5 m (1.25 m on the Quest),
 ///   jittered 0.2 m; in rings of 6-10 round tree trunks, lantern poles and bins; along the park kerbs and paths;
 /// - only where a ray down finds the grass ('Ground', 'Lawn' or 'Verge') and <see cref="TestDriveCity.Free"/> finds
 ///   nothing solid, so never on a road, a sidewalk or a kerb. These tests run over the first frames after the city is
 ///   built (batched physics queries, a slice a frame), so the city's load does not wait for them.
-/// One tuft mesh (7 blades on a PC, 4 on the Quest; each blade a tapered strip of 3 triangles, 0.12-0.38 m tall,
+/// One tuft mesh (7 blades on a PC, 3 on the Quest; each blade a tapered strip of 3 triangles, 0.12-0.38 m tall,
 /// leaning 10-30 degrees, dark at the root and light at the tip in its vertex colours, normals bent towards up) drawn
 /// with Graphics.RenderMeshInstanced: 32 m chunks culled against the frustum and the distance, then each tuft within
 /// the distance packed into shared calls of up to 1023 (one or two calls in practice), just before each camera renders, (70 m on a PC, 25 m on the
@@ -22,6 +22,8 @@ public sealed class TestDriveGrassTufts : MonoBehaviour
 {
     private const float ChunkSize = 32f;
     private const int MaxInstancesPerCall = 1023;
+    private const float QuestStep = 1.25f;
+    private const int QuestBlades = 3;
     public static double LastMs { get; private set; }
     public static int Count { get; private set; }
 
@@ -71,7 +73,8 @@ public sealed class TestDriveGrassTufts : MonoBehaviour
         Physics.SyncTransforms();
         var candidates = new List<Vector4>();   // xz position, w: the spot radius for the free test
         var random = new System.Random(4242);
-        float step = quest ? 1f : 0.5f;
+        // The Quest: a tuft every 1.25 m and 3 blades a tuft (about 40 % fewer tuft triangles than 1 m and 4 blades).
+        float step = quest ? QuestStep : 0.5f;
 
         // Verges: both edges of the grass strip between the curb and the sidewalk.
         foreach (TestDriveCity.Street s in TestDriveCity.Streets)
@@ -99,7 +102,7 @@ public sealed class TestDriveGrassTufts : MonoBehaviour
                 else if (n.StartsWith("Warm LED Street Lantern", System.StringComparison.Ordinal)) radius = 0.3f;
                 else if (n == "Street Litter Bin" || n == "City Waste Bin") radius = 0.5f;
                 else continue;
-                int ring = quest ? 4 + random.Next(3) : 6 + random.Next(5);
+                int ring = quest ? 3 + random.Next(2) : 6 + random.Next(5);
                 float turn = (float)random.NextDouble() * Mathf.PI * 2f;
                 for (int i = 0; i < ring; i++)
                 {
@@ -149,13 +152,13 @@ public sealed class TestDriveGrassTufts : MonoBehaviour
         var go = new GameObject("Grass Tufts");
         go.transform.SetParent(root, false);
         TestDriveGrassTufts tufts = go.AddComponent<TestDriveGrassTufts>();
-        tufts.mesh = Tuft(quest ? 4 : 7);
+        tufts.mesh = Tuft(quest ? QuestBlades : 7);
         tufts.material = m;
         tufts.maxDistance = quest ? 25f : 70f;
         tufts.shadows = !quest;
         tufts.candidates = candidates;
         tufts.slice = quest ? 2048 : 4096;
-        tufts.triangles = (quest ? 4 : 7) * 3;
+        tufts.triangles = (quest ? QuestBlades : 7) * 3;
         clock.Stop();
         LastMs = clock.Elapsed.TotalMilliseconds;
     }
